@@ -1,5 +1,6 @@
 Blockworked ("we", "us") makes Blockwork, an open-source app for building
-keyboard and mouse macros out of blocks, and runs the websites around it.
+keyboard and mouse macros out of blocks, and Blockloom, an app for building
+games out of blocks, and runs the websites around them.
 Blockworked is not a company: it is a project run by Ethan Stokes, an
 individual in Arkansas, United States, who is responsible for the personal
 information described here. The websites are:
@@ -11,7 +12,8 @@ information described here. The websites are:
 
 This policy says what each of them collects, why, who else handles it, how
 long it is kept and what you can ask us to do with it. The short version: the
-app and the browser extension keep everything on your device. The websites
+apps and the browser extension keep everything on your device, except crash
+reports you choose to send from Blockloom. The websites
 only collect what you give them when you sign in, post, translate or ask for
 help, plus what is needed to keep them running and free of spam. We don't
 sell personal information, show ads, or use analytics or tracking cookies.
@@ -55,6 +57,29 @@ element's text, the page's address and title, a script's result) only to that
 local app. The pairing key and port are kept in the browser's extension
 storage. The extension has no servers, accounts, analytics or advertising, and
 it does not collect, sell or share your browsing data.
+
+## Blockloom crash reports
+
+Blockloom runs on your device and has no telemetry, analytics or advertising.
+When the Blockloom editor, or the game runtime it starts, crashes, it saves a
+crash report on your device. It sends that report to
+community.blockworked.com only if you say so: after a crash Blockloom asks
+first, unless you turned on "Send crash reports to Blockworked without
+asking" in App settings (off by default). Don't send deletes the report.
+
+A report holds the error message, where in Blockloom it happened (a source
+file, line and stack trace), the thread, your Blockloom version, operating
+system and processor type, the time of the crash, and up to 200 recent
+problem lines from the run log (errors and warnings, never what a game says
+with blocks). Blockloom replaces your home folder's path with `~` before
+saving. Reports aren't tied to an account and we don't keep your IP address
+with them; a keyed hash of it only limits how many reports one network can
+send in an hour. Error messages and log lines can still name a project, an
+actor or a file you made, so read the report on your device first if that
+matters to you. Crash reports are read by Blockworked staff to fix bugs and
+are deleted after 90 days.
+
+Games you build with Blockloom never send crash reports.
 
 ## The websites
 
@@ -169,7 +194,7 @@ for tracking.
 
 ## Who else handles data
 
-We use these services to run Blockwork's sites. Each gets only what it needs:
+We use these services to run Blockworked's sites. Each gets only what it needs:
 
 - **Cloudflare** hosts the community, support and translation sites, their
   database and file storage, routes email, runs Turnstile, and connects our
@@ -179,7 +204,8 @@ We use these services to run Blockwork's sites. Each gets only what it needs:
 - **Google** provides Google sign-in.
 - **SMTP2GO** sends our emails.
 - **ntfy** and **Discord** carry support notifications to staff (ticket text
-  and links, never attachments or ticket access keys).
+  and links, never attachments or ticket access keys), and the first line of
+  each new kind of Blockloom crash.
 - **Have I Been Pwned** answers the password breach check described above.
 - **Our own server** runs the Blockworked mailboxes and Weblate.
 
@@ -198,6 +224,7 @@ who would be bound by this policy.
 - Support tickets are kept so we can help you again later, until you ask us
   to delete them or delete your account.
 - IP hashes are dropped after 90 days, as described above.
+- Blockloom crash reports are deleted after 90 days.
 - Encrypted backups are kept for up to a year, then deleted.
 
 ## Your choices and rights

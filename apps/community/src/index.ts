@@ -22,6 +22,7 @@ import { FAVICON_PNG, LOGO_PNG } from "./logo.ts";
 import { setMainSite, SITE_JS } from "./site-nav.ts";
 import { supportPath, supportRoute, supportUrl } from "./support.ts";
 import { receiveEmail } from "./support-inbound.ts";
+import { expireCrashReports } from "./crash-reports.ts";
 import { bulkVersions, reviewDecision, reviewFile, reviewPage, reviewQueue, setListed } from "./admin.ts";
 import { blocklistAction, bulkAccounts, bulkComments, logPage, moderationPage, reportAction, settingsAction, undoAction, userAction, userPage } from "./moderation-admin.ts";
 import { passedTurnstile, report, TURNSTILE_FAILED, TURNSTILE_ORIGIN, turnstileConfigured, turnstileWidget } from "./moderation.ts";
@@ -121,6 +122,7 @@ export default {
         AND NOT EXISTS (SELECT 1 FROM versions v WHERE v.ip_hash = users.ip_hash)
         AND NOT EXISTS (SELECT 1 FROM tickets k WHERE k.ip_hash = users.ip_hash)
         AND NOT EXISTS (SELECT 1 FROM language_proposals p WHERE p.ip_hash = users.ip_hash)`),
+      expireCrashReports(env),
       env.DB.prepare("DELETE FROM blocklist WHERE expires_at IS NOT NULL AND expires_at <= ?").bind(Date.now()),
       env.DB.prepare("DELETE FROM email_changes WHERE expires_at <= ? OR auth_version != (SELECT auth_version FROM users WHERE id = email_changes.user_id)").bind(Date.now()),
     ]);

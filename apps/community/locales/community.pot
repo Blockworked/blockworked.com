@@ -1595,6 +1595,10 @@ msgid "Queue"
 msgstr ""
 
 #: src/support.ts
+msgid "Crash reports"
+msgstr ""
+
+#: src/support.ts
 msgid "Account recovery"
 msgstr ""
 

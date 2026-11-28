@@ -11,6 +11,7 @@ import type { Env } from "./index.ts";
 import { esc, page, type Shell } from "./pages.ts";
 import { blockedAddress, passedTurnstile, record, screen, TURNSTILE_FAILED, turnstileWidget, type Change } from "./moderation.ts";
 import { commentHtml } from "./comments.ts";
+import { crashList, crashPage } from "./crash-reports.ts";
 import {
   fromAddress,
   isEmail,
@@ -90,7 +91,7 @@ function redirect(location: string): Response {
 function shell(env: Env, user: User | null, staff: boolean): Shell {
   const login = link(env, "/login");
   const nav = user
-    ? `<a href="${link(env, "/")}">${tt('My tickets')}</a><a href="${link(env, "/new")}">${tt('New ticket')}</a><a href="${esc(env.SITE_URL)}/account">${tt('Account settings')}</a>${staff ? `<a href="${link(env, "/queue")}">${tt('Queue')}</a><a href="${esc(env.SITE_URL)}/staff/accounts">${tt('Account recovery')}</a>` : ""}
+    ? `<a href="${link(env, "/")}">${tt('My tickets')}</a><a href="${link(env, "/new")}">${tt('New ticket')}</a><a href="${esc(env.SITE_URL)}/account">${tt('Account settings')}</a>${staff ? `<a href="${link(env, "/queue")}">${tt('Queue')}</a><a href="${link(env, "/crashes")}">${tt('Crash reports')}</a><a href="${esc(env.SITE_URL)}/staff/accounts">${tt('Account recovery')}</a>` : ""}
        <span class="who">${user.avatar ? `<img class="avatar" src="${esc(user.avatar)}" alt="">` : ""}${esc(user.name)}</span>
        <form class="inline" method="post" action="${link(env, "/logout")}"><button class="ghost">${tt('Sign out')}</button></form>`
     : `<a href="${esc(login)}">${tt('Sign in')}</a>`;
@@ -133,6 +134,12 @@ export async function supportRoute(req: Request, env: Env, path: string, user: U
     return queue(env, user!, url.searchParams.get("status"));
   }
   if (method === "POST" && path === "/logout") return logout(req, env, link(env, "/"));
+  if (method === "GET" && (m = path.match(/^\/crashes(?:\/(\d{1,9}))?$/))) {
+    if (!staff) return notFound(env, user, staff);
+    const found = m[1] ? await crashPage(env, supportUrl(env), Number(m[1])) : await crashList(env, supportUrl(env));
+    if (!found) return notFound(env, user, staff);
+    return page(found.title, user, true, found.body, 200, shell(env, user, true));
+  }
   if ((m = path.match(/^\/tickets\/(\d{1,9})(\/reply|\/status)?$/))) {
     const id = Number(m[1]);
     const key = method === "GET" ? url.searchParams.get("k") : null;
