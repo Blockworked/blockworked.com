@@ -61,6 +61,14 @@ test("catalog publishing and exact downloads coexist with installed pack clients
         .bind(pack.id, sha, pack.name, pack.description, pack.version, JSON.stringify(pack.blocks), now).run();
     }
     const get = (path: string) => mf!.dispatchFetch(origin + path);
+    // Uploads go in-process: an early refusal mid-upload would otherwise reset a real socket.
+    const send = async (path: string, form: FormData, headers: Record<string, string>) => {
+      const encoded = new Request(origin, { method: "POST", body: form });
+      return mf!.dispatchFetch(origin + path, {
+        method: "POST", body: await encoded.arrayBuffer(), redirect: "manual",
+        headers: { ...headers, "Content-Type": encoded.headers.get("Content-Type")! },
+      });
+    };
     const existingIndex = await (await get("/index.json")).text();
     assert.equal(JSON.parse(existingIndex).packs.length, packIndex.packs.length);
     const post = (bytes: Buffer, version = "1.0.0", cookie = "fixture-staff", source = origin, slug = "first-run") => {
@@ -68,9 +76,7 @@ test("catalog publishing and exact downloads coexist with installed pack clients
       form.append("slug", slug);
       form.append("version", version);
       form.append("macro", new Blob([bytes]), "fixture.macro");
-      return fetch(origin + "/admin/macros/publish", {
-        method: "POST", body: form, redirect: "manual", headers: { Cookie: `session=${cookie}`, Origin: source },
-      });
+      return send("/admin/macros/publish", form, { Cookie: `session=${cookie}`, Origin: source });
     };
     assert.equal((await post(fixture, undefined, "fixture-member")).status, 404);
     assert.equal((await post(fixture, undefined, undefined, "https://elsewhere.invalid")).status, 403);
@@ -125,9 +131,7 @@ test("catalog publishing and exact downloads coexist with installed pack clients
       const values = { slug: "front-doors", version: "1.0.0", name: "Front doors", description: "Finds doors <fast>", labels: "door, exit sign", input_size: "320", ...fields };
       for (const [key, value] of Object.entries(values)) form.append(key, value);
       form.append("model", new Blob([bytes]), "fixture.onnx");
-      return fetch(origin + "/admin/models/publish", {
-        method: "POST", body: form, redirect: "manual", headers: { Cookie: `session=${cookie}`, Origin: origin },
-      });
+      return send("/admin/models/publish", form, { Cookie: `session=${cookie}`, Origin: origin });
     };
     assert.equal((await postModel(onnx, {}, "fixture-member")).status, 404);
     assert.equal((await postModel(Buffer.from("not a model at all, just text"))).status, 400);
