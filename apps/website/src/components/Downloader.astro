@@ -4,7 +4,7 @@
 // static site never goes stale between deploys), suggests the build for the
 // visitor's OS/arch, and in `full` mode lists every asset by platform.
 import { Check, Download, ExternalLink } from '@lucide/astro';
-import { FLATPAK_REF, RELEASES_URL, PLATFORM_LABELS, type Platform } from '../lib/releases';
+import { FLATPAK_REF, NIGHTLY_RELEASES_URL, RELEASES_URL, PLATFORM_LABELS, type Platform } from '../lib/releases';
 import { locale } from '../lib/i18n';
 
 interface Props {
@@ -14,6 +14,7 @@ interface Props {
 const { mode = 'full', align = 'start' } = Astro.props;
 const { t, th, href } = locale(Astro.url);
 const nightly = Astro.site?.hostname === 'canary.blockworked.com';
+const releasesUrl = nightly ? NIGHTLY_RELEASES_URL : RELEASES_URL;
 const AUR_URL = 'https://aur.archlinux.org/packages/blockwork-bin';
 const COPR_URL = 'https://copr.fedorainfracloud.org/coprs/ethanstokes/Blockwork/';
 const NIX_URL = 'https://github.com/Blockworked/Blockwork#linux';
@@ -25,7 +26,7 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
 <div class:list={['dl', { 'dl-center': align === 'center' }]} data-downloader data-mode={mode} data-nightly={nightly ? '' : undefined}>
   <div class="dl-primary">
     <div class="dl-buttons">
-      <a class="btn btn-primary btn-lg" href={RELEASES_URL} data-recommended>
+      <a class="btn btn-primary btn-lg" href={releasesUrl} data-recommended>
         <Download />
         <span data-recommended-label>{nightly ? t('Get the nightly build') : t('Download Blockwork')}</span>
       </a>
@@ -34,7 +35,7 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
     <div class="dl-info">
       {mode === 'compact' && (
         <p class="dl-other">
-          {t('Not on this platform?')} <a href={href('/download')}>{t('See all downloads')}</a> <a href={RELEASES_URL}>{t('Release history')}</a>
+          {t('Not on this platform?')} <a href={href('/download')}>{t('See all downloads')}</a> <a href={releasesUrl}>{t('Release history')}</a>
         </p>
       )}
     </div>
@@ -43,7 +44,7 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
   {mode === 'full' && (
     <p class="dl-release" data-release hidden>
       <span>{nightly ? t('Latest nightly') : t('Latest release')}</span>
-      <a class="dl-version" data-release-version href={nightly ? RELEASES_URL : href('/changelog')}></a>
+      <a class="dl-version" data-release-version href={nightly ? releasesUrl : href('/changelog')}></a>
       <time data-release-date></time>
       {!nightly && <a href={href('/changelog')}>{t("What's new")}</a>}
     </p>
@@ -140,7 +141,7 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
 
 <script>
   import {
-    FLATPAK_REF, PLATFORM_LABELS, RELEASES_URL, REPO, formatDate, formatSize, parseAsset,
+    FLATPAK_REF, NIGHTLY_RELEASES_URL, NIGHTLY_REPO, PLATFORM_LABELS, RELEASES_URL, REPO, formatDate, formatSize, parseAsset,
     type Arch, type GitHubRelease, type Platform, type ReleaseAsset,
   } from '../lib/releases';
   import { ct, localHref } from '../lib/client-i18n';
@@ -189,7 +190,7 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
   const nightly = document.querySelector('[data-downloader][data-nightly]') !== null;
 
   async function fetchRelease(): Promise<GitHubRelease> {
-    const url = `https://api.github.com/repos/${REPO}/releases`;
+    const url = `https://api.github.com/repos/${nightly ? NIGHTLY_REPO : REPO}/releases`;
     const res = await fetch(nightly ? `${url}?per_page=30` : `${url}/latest`, {
       headers: { Accept: 'application/vnd.github+json' },
     });
@@ -216,7 +217,7 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
       release = await latestRelease;
     } catch {
       recommendedLabel.textContent = ct('View releases on GitHub');
-      recommendedLink.href = RELEASES_URL;
+      recommendedLink.href = nightly ? NIGHTLY_RELEASES_URL : RELEASES_URL;
       const unavailable = root.querySelector<HTMLElement>('[data-nightly-unavailable]');
       if (unavailable) unavailable.hidden = false;
       return;
