@@ -34,16 +34,18 @@ export interface VersionRow {
 }
 
 /** A listed pack's newest approved version, with what the list shows about it. */
-export interface ListedPack extends VersionRow {
+export interface ListedPack extends Pick<VersionRow,
+  "pack_id" | "sha256" | "name" | "description" | "version" | "blocks" | "renders" | "capabilities" | "submitted_at" | "author"
+> {
   owner_id: string;
   author_public_id: string;
   author_username?: string | null;
-  author_avatar: string;
   pack_created_at: number;
   comments: number;
 }
 
-const LISTED = `SELECT v.*, u.name AS author, u.public_id AS author_public_id, u.username AS author_username, u.avatar AS author_avatar,
+const PACK_CARD_COLUMNS = "v.pack_id, v.sha256, v.name, v.description, v.version, v.blocks, v.renders, v.capabilities, v.submitted_at";
+const LISTED = `u.name AS author, u.public_id AS author_public_id, u.username AS author_username,
        p.owner_id AS owner_id, p.created_at AS pack_created_at,
        (SELECT COUNT(*) FROM comments c JOIN users cu ON cu.id = c.user_id
         WHERE c.pack_id = p.id AND ${VISIBLE_COMMENT}) AS comments
@@ -53,12 +55,12 @@ const LISTED = `SELECT v.*, u.name AS author, u.public_id AS author_public_id, u
 
 /** Each listed pack's newest approved version. */
 export async function published(env: Env): Promise<ListedPack[]> {
-  const { results } = await env.DB.prepare(`${LISTED} ORDER BY v.name COLLATE NOCASE`).all<ListedPack>();
+  const { results } = await env.DB.prepare(`SELECT ${PACK_CARD_COLUMNS}, ${LISTED} ORDER BY v.name COLLATE NOCASE`).all<ListedPack>();
   return results;
 }
 
-export async function listedPack(env: Env, id: string): Promise<ListedPack | null> {
-  const p = await env.DB.prepare(`${LISTED} AND p.id = ?`).bind(id).first<ListedPack>();
+export async function listedPack(env: Env, id: string): Promise<(ListedPack & VersionRow) | null> {
+  const p = await env.DB.prepare(`SELECT v.*, ${LISTED} AND p.id = ?`).bind(id).first<ListedPack & VersionRow>();
   return p && (await withBlockViews(env, [p]))[0];
 }
 
@@ -382,7 +384,7 @@ export async function authorPage(env: Env, user: User | null, admin: boolean, sl
   if (!author) return message(user, admin, tp("Not found"), tp("There's no one here by that name."), 404);
   const canonical = `/authors/${author.username || author.public_id}`;
   if (usernameOnly || slug !== (author.username || author.public_id)) return new Response(null, {status:302,headers:{Location:canonical,'Cache-Control':'no-store'}});
-  const { results } = await env.DB.prepare(`${LISTED} AND p.owner_id = ? ORDER BY v.submitted_at DESC`).bind(author.id).all<ListedPack>();
+  const { results } = await env.DB.prepare(`SELECT ${PACK_CARD_COLUMNS}, ${LISTED} AND p.owner_id = ? ORDER BY v.submitted_at DESC`).bind(author.id).all<ListedPack>();
   const official = author.id === OFFICIAL_OWNER;
   const avatar = author.avatar ? `<img class="avatar large" src="${esc(author.avatar)}" alt="">` : "";
   return page(
