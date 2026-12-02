@@ -54,7 +54,7 @@ const LISTED = `SELECT v.*, u.name AS author, u.public_id AS author_public_id, u
 /** Each listed pack's newest approved version. */
 export async function published(env: Env): Promise<ListedPack[]> {
   const { results } = await env.DB.prepare(`${LISTED} ORDER BY v.name COLLATE NOCASE`).all<ListedPack>();
-  return withBlockViews(env, results);
+  return results;
 }
 
 export async function listedPack(env: Env, id: string): Promise<ListedPack | null> {
@@ -172,7 +172,6 @@ const LUCIDE = `xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="non
 const BACK = `<svg ${LUCIDE} width="15" height="15"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>`;
 export const CHECK = `<svg ${LUCIDE}><path d="M20 6 9 17l-5-5"/></svg>`;
 export const PEN = `<svg ${LUCIDE}><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg>`;
-const CHEVRON = `<svg ${LUCIDE} width="13" height="13" class="chevron"><path d="m9 18 6-6-6-6"/></svg>`;
 const COMMENT_ICON = `<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
 
 export function listedCard(p: ListedPack): string {
@@ -191,31 +190,29 @@ function select(name: string, current: string, options: readonly (readonly [stri
     .join("")}</select>`;
 }
 
-function filterForm(f: Filters): string {
+function packFilters(f: Filters): string {
   const uses: [string, string][] = [
     ["", tp("Any permissions")],
     ["none", tp("Needs no permissions")],
     ["safe", tp("Nothing risky")],
     ...CAPABILITIES.map(([k, label]): [string, string] => [k, label]),
   ];
-  return `<form class="filters" method="get" action="/" role="search">
-    ${searchField(f.q, t('Search packs'), t('Search packs, blocks and authors'))}
-    <div class="filter-row">
+  return `<div class="filter-row">
       <label><span class="sr">${t('Permissions')}</span>${select("uses", f.uses, uses)}</label>
       <label><span class="sr">${t('Sort by')}</span>${select("sort", f.sort, SORTS)}</label>
       <label class="check"><input type="checkbox" name="official" value="1"${f.official ? " checked" : ""}> ${t('Official only')}</label>
-      <button class="primary">${t('Search')}</button>
-    </div></form>`;
+    </div>`;
 }
 
 type CatalogPath = "/" | "/macros" | "/models";
 
-function searchField(query: string, label: string, placeholder = label): string {
+function searchField(query: string): string {
+  const label = t("Search Community");
   return `<div class="search"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5l3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-      <input type="search" name="q" value="${esc(query)}" placeholder="${placeholder}" aria-label="${label}" maxlength="100"></div>`;
+      <input type="search" name="q" value="${esc(query)}" placeholder="${label}" aria-label="${label}" maxlength="100"></div>`;
 }
 
-export function catalogTabs(active: CatalogPath): string {
+function catalogTabs(active: CatalogPath): string {
   const links = [
     { href: "/", label: t("Block packs") },
     { href: "/macros", label: t("Macros") },
@@ -225,18 +222,21 @@ export function catalogTabs(active: CatalogPath): string {
     `<a href="${href}"${href === active ? ' aria-current="page"' : ''}>${label}</a>`).join("")}</nav>`;
 }
 
-export function catalogSearch(path: Exclude<CatalogPath, "/">, query: string, label: string): string {
-  return `<form class="catalog-search" method="get" action="${path}" role="search">
-    ${searchField(query, label)}
-    <button class="primary">${t("Search")}</button>
-  </form>`;
+export function catalogHeader(path: CatalogPath, query: string, filters = ""): string {
+  return `<section class="hero catalog-intro"><h1>${t("Community")}</h1>
+    <p>${t("Find block packs, macros, and detection models for Blockwork.")}</p></section>
+    ${catalogTabs(path)}
+    <form class="catalog-search" method="get" action="${path}" role="search">
+      <div class="catalog-search-row">${searchField(query)}<button class="primary">${t("Search")}</button></div>
+      ${filters}
+    </form>`;
 }
 
 // Pages
 
 export async function home(env: Env, user: User | null, admin: boolean, params: URLSearchParams): Promise<Response> {
   const f = readFilters(params);
-  const all = await published(env);
+  const [all, renders] = await Promise.all([published(env), backgroundRenders(env, admin)]);
   const shown = filterPacks(all, f);
   const filtered = !!(f.q || f.uses || f.official);
   const summary = filtered
@@ -246,13 +246,10 @@ export async function home(env: Env, user: User | null, admin: boolean, params: 
     ? shown.map(listedCard).join("")
     : `<div class="empty"><p>${filtered ? tp("No packs match that.") : tp("No packs yet.")}</p>${filtered ? `<p><a href="/">${t('See every pack')}</a></p>` : ""}</div>`;
   return page(
-    f.q ? `Search: ${f.q}` : "Packs",
+    tp("Community"),
     user,
     admin,
-    `<section class="hero catalog-intro"><h1>${t('Community blocks')}</h1>
-     <p>${t('Packs of blocks people made for Blockwork.')}</p>
-     <p class="actions"><span>${t('Install packs in Blockwork from {place}', { place: raw(`<kbd>${t('My Blocks')}${CHEVRON}${t('Browse')}</kbd>`) })}</span></p></section>
-     ${catalogTabs("/")}${filterForm(f)}${summary}<div class="pack-list">${list}</div>${await backgroundRenders(env, admin)}`,
+    `${catalogHeader("/", f.q, packFilters(f))}${summary}<div class="pack-list">${list}</div>${renders}`,
   );
 }
 
