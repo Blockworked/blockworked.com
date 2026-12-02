@@ -120,6 +120,13 @@ export function changelog(ref = 'master'): Promise<ChangelogEntry[]> {
   return entries;
 }
 
+/** Notes link to files beside the changelog ("docs/detector-trainer.md"), so
+ *  point those at the same branch on GitHub instead of this site. */
+function resolveLinks(html: string, ref: string): string {
+  const base = `https://github.com/${REPO}/blob/${ref}/`;
+  return html.replace(/(href=")(?!https?:|#|mailto:|\/|\.{1,2}\/)([^"]+)"/g, `$1${base}$2"`);
+}
+
 async function fetchChangelog(ref: string): Promise<ChangelogEntry[]> {
   const { marked } = await import('marked');
   try {
@@ -136,7 +143,10 @@ async function fetchChangelog(ref: string): Promise<ChangelogEntry[]> {
         version: m[1],
         date: m[2] ?? null,
         // Drop trailing link-reference definitions ("[0.5.3]: https://…").
-        html: marked.parse(body.replace(/^\[[^\]]+\]:\s+\S+\s*$/gm, '').trim(), { async: false }),
+        html: resolveLinks(
+          marked.parse(body.replace(/^\[[^\]]+\]:\s+\S+\s*$/gm, '').trim(), { async: false }),
+          ref,
+        ),
       };
     });
   } catch (e) {
