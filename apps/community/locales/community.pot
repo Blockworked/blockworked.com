@@ -30,7 +30,7 @@ msgid "Deactivate account"
 msgstr ""
 
 #: src/account-lifecycle.ts
-msgid "Hide your profile, packs and comments and sign out every browser and app. Your username and credentials stay reserved. Sign in with your usual credentials and MFA to reactivate."
+msgid "Hide your profile, catalog listings and comments and sign out every browser and app. Your username and credentials stay reserved. Sign in with your usual credentials and MFA to reactivate."
 msgstr ""
 
 #: src/account-lifecycle.ts
@@ -113,7 +113,7 @@ msgstr ""
 msgid "Best match"
 msgstr ""
 
-#: src/browse.ts src/model-catalog.ts
+#: src/browse.ts src/catalog-publishing.ts
 msgid "Name"
 msgstr ""
 
@@ -181,7 +181,7 @@ msgstr ""
 msgid "Search Community"
 msgstr ""
 
-#: src/browse.ts
+#: src/browse.ts src/index.ts
 msgid "Block packs"
 msgstr ""
 
@@ -252,7 +252,7 @@ msgstr ""
 msgid "Pack"
 msgstr ""
 
-#: src/browse.ts src/catalog.ts src/comments.ts src/email-change.ts src/index.ts src/language-proposals.ts src/local-auth.ts src/model-catalog.ts src/oauth.ts src/passkeys.ts src/profile.ts src/support.ts src/totp.ts src/translate.ts
+#: src/browse.ts src/catalog-publishing.ts src/catalog.ts src/comments.ts src/email-change.ts src/index.ts src/language-proposals.ts src/local-auth.ts src/model-catalog.ts src/oauth.ts src/passkeys.ts src/profile.ts src/support.ts src/totp.ts src/translate.ts
 msgid "Not found"
 msgstr ""
 
@@ -369,6 +369,210 @@ msgstr[1] ""
 msgid "No packs listed yet."
 msgstr ""
 
+#: src/catalog-publishing.ts src/catalog.ts
+msgid "Publish a macro"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Submit a macro"
+msgstr ""
+
+#: src/catalog-publishing.ts src/model-catalog.ts
+msgid "Publish a model"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Submit a detection model"
+msgstr ""
+
+#: src/catalog-publishing.ts src/index.ts src/pages.ts
+msgid "Create"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Block pack"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Share custom blocks exported as a pack from Blockwork."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Macro"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Share a workflow exported from Blockwork."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Detection model"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Share an ONNX model that finds objects on screen."
+msgstr ""
+
+#: src/catalog-publishing.ts src/index.ts src/pages.ts
+msgid "My submissions"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Description"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Labels, in class order, separated by commas"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Input size in pixels"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Upload a single exported macro with a manual trigger, waits or log messages. Review the export for credentials and local settings before uploading."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Upload a YOLO-style .onnx detection model, like one trained from Blockwork's detector trainer export."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Use the same listing name and a new version to update a listing you own. After approval, anyone can download the file and see your account name."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Listing name in URL"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Version"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Macro file"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Model file"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Publish"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Submit for review"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Choose a macro file no larger than 256 KiB."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Choose a model file no larger than 64 MiB."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Choose a file and try again."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Enter a lowercase listing name with hyphens and a version such as 1.0.0."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Export a manual macro with literal Wait and Log blocks, default settings, and no external dependencies, credentials or local paths."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Give the model a name, its labels in class order and an input size that's a multiple of 32."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "That file isn't an ONNX model: export the model with format=onnx and try again."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Choose an available listing and version, or wait for your pending submissions to be reviewed."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Choose an unused version of a published listing you own, or a new listing name."
+msgstr ""
+
+#: src/catalog-publishing.ts src/comments.ts
+msgid "Waiting for review"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Approved"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Rejected"
+msgstr ""
+
+#: src/catalog-publishing.ts src/index.ts
+msgid "Macros and detection models"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "No macros or detection models waiting for review."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "From shadowbanned accounts"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "That submission doesn't exist."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Enter a reason for rejection."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "The file couldn't be verified. Try again or reject the submission."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "This account or version is no longer eligible for approval. Check the listed versions and the account status."
+msgstr ""
+
+#: src/catalog-publishing.ts src/language-proposals.ts src/pages.ts
+msgid "Review"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "File"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Download submitted file"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Decision"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "This account can't publish right now."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Reason shown to the submitter (required for rejection)"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Approve"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Reject"
+msgstr ""
+
 #: src/catalog.ts
 msgid "No macros found."
 msgstr ""
@@ -379,10 +583,6 @@ msgstr ""
 
 #: src/catalog.ts src/model-catalog.ts src/translate.ts
 msgid "Next"
-msgstr ""
-
-#: src/catalog.ts
-msgid "Publish a macro"
 msgstr ""
 
 #: src/catalog.ts
@@ -397,6 +597,10 @@ msgstr ""
 #: src/catalog.ts
 #, python-brace-format
 msgid "Log {message}"
+msgstr ""
+
+#: src/catalog.ts
+msgid "Block preview"
 msgstr ""
 
 #: src/catalog.ts
@@ -421,59 +625,11 @@ msgid "Runs when you choose Run in Blockwork."
 msgstr ""
 
 #: src/catalog.ts
-msgid "Block preview"
-msgstr ""
-
-#: src/catalog.ts
 msgid "Setup"
 msgstr ""
 
 #: src/catalog.ts
 msgid "No external apps, devices or settings required."
-msgstr ""
-
-#: src/catalog.ts
-msgid "Upload a single exported macro with a manual trigger, waits or log messages. Review the export for credentials and local settings before uploading."
-msgstr ""
-
-#: src/catalog.ts src/model-catalog.ts
-msgid "Listing name in URL"
-msgstr ""
-
-#: src/catalog.ts src/model-catalog.ts
-msgid "Version"
-msgstr ""
-
-#: src/catalog.ts
-msgid "Macro file"
-msgstr ""
-
-#: src/catalog.ts src/model-catalog.ts
-msgid "Publish"
-msgstr ""
-
-#: src/catalog.ts
-msgid "Couldn't publish macro"
-msgstr ""
-
-#: src/catalog.ts
-msgid "Choose a macro file and try again."
-msgstr ""
-
-#: src/catalog.ts
-msgid "Choose a macro file no larger than 256 KiB."
-msgstr ""
-
-#: src/catalog.ts src/model-catalog.ts
-msgid "Enter a lowercase listing name with hyphens and a version such as 1.0.0."
-msgstr ""
-
-#: src/catalog.ts
-msgid "Export a manual macro with literal Wait and Log blocks, default settings, and no external dependencies, credentials or local paths."
-msgstr ""
-
-#: src/catalog.ts src/model-catalog.ts
-msgid "Choose an unused version of a listing you own."
 msgstr ""
 
 #: src/comments.ts src/support.ts
@@ -494,10 +650,6 @@ msgstr ""
 
 #: src/comments.ts
 msgid "Report this comment as spam or abuse"
-msgstr ""
-
-#: src/comments.ts
-msgid "Waiting for review"
 msgstr ""
 
 #: src/comments.ts
@@ -731,8 +883,12 @@ msgstr ""
 msgid "Submit a pack"
 msgstr ""
 
-#: src/index.ts src/pages.ts
-msgid "My packs"
+#: src/index.ts
+msgid "You haven't submitted a macro or detection model."
+msgstr ""
+
+#: src/index.ts
+msgid "You haven't submitted any packs."
 msgstr ""
 
 #: src/language-proposals.ts
@@ -741,10 +897,6 @@ msgstr ""
 
 #: src/language-proposals.ts
 msgid "I’ll help translate"
-msgstr ""
-
-#: src/language-proposals.ts src/pages.ts
-msgid "Review"
 msgstr ""
 
 #: src/language-proposals.ts
@@ -1298,7 +1450,16 @@ msgid "No models found."
 msgstr ""
 
 #: src/model-catalog.ts
-msgid "Publish a model"
+msgid "What it finds"
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "Input size"
+msgstr ""
+
+#: src/model-catalog.ts
+#, python-brace-format
+msgid "{size} px"
 msgstr ""
 
 #: src/model-catalog.ts
@@ -1315,64 +1476,11 @@ msgid "{size} MB"
 msgstr ""
 
 #: src/model-catalog.ts
-msgid "What it finds"
-msgstr ""
-
-#: src/model-catalog.ts
-msgid "Input size"
-msgstr ""
-
-#: src/model-catalog.ts
-#, python-brace-format
-msgid "{size} px"
-msgstr ""
-
-#: src/model-catalog.ts
 msgid "Using it"
 msgstr ""
 
 #: src/model-catalog.ts
 msgid "Install it from Blockwork's model picker on an object detection block, or download the file and add it there."
-msgstr ""
-
-#: src/model-catalog.ts
-msgid "Upload a YOLO-style .onnx detection model, like one trained from Blockwork's detector trainer export."
-msgstr ""
-
-#: src/model-catalog.ts
-msgid "Description"
-msgstr ""
-
-#: src/model-catalog.ts
-msgid "Labels, in class order, separated by commas"
-msgstr ""
-
-#: src/model-catalog.ts
-msgid "Input size in pixels"
-msgstr ""
-
-#: src/model-catalog.ts
-msgid "Model file"
-msgstr ""
-
-#: src/model-catalog.ts
-msgid "Couldn't publish model"
-msgstr ""
-
-#: src/model-catalog.ts
-msgid "Choose a model file no larger than 64 MB."
-msgstr ""
-
-#: src/model-catalog.ts
-msgid "Choose a model file and try again."
-msgstr ""
-
-#: src/model-catalog.ts
-msgid "Give the model a name, its labels in class order and an input size that's a multiple of 32."
-msgstr ""
-
-#: src/model-catalog.ts
-msgid "That file isn't an ONNX model: export the model with format=onnx and try again."
 msgstr ""
 
 #: src/moderation.ts
@@ -1530,10 +1638,6 @@ msgstr ""
 msgid "The pack's blocks are broken."
 msgstr ""
 
-#: src/pages.ts
-msgid "Create"
-msgstr ""
-
 #: src/pages.ts src/support.ts
 msgid "Sign out"
 msgstr ""
@@ -1564,7 +1668,7 @@ msgid "Sign in with {provider}"
 msgstr ""
 
 #: src/pages.ts
-msgid "An account is needed to submit packs. Browsing doesn't need one."
+msgid "An account is needed to submit to the catalog. Browsing doesn't need one."
 msgstr ""
 
 #: src/passkeys.ts

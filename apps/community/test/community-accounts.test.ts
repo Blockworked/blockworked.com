@@ -81,6 +81,9 @@ test('deletion requires a security grant and confirmation; erases credentials an
  await makeFlow(f.env,'reset',user.id,{});
  assert.equal((await f.request('/account/lifecycle/delete',{confirm:'DELETE'})).status,303);
  assert.equal((await f.request('/account/lifecycle/delete',{confirm:'delete'},session)).status,400);
+ f.sql.prepare("INSERT INTO catalog_artifacts(kind,slug,publisher_id) VALUES('macro','shared',?)").run(user.id);
+ f.sql.prepare(`INSERT INTO catalog_submissions(kind,slug,version,sha256,byte_length,metadata,submitted_by,submitted_at)
+   VALUES('macro','shared','2.0.0','fixture',1,'{}',?,1)`).run(user.id);
  const deleted=await f.request('/account/lifecycle/delete',{confirm:'DELETE'},session);assert.equal(deleted.status,303);
  const row=f.sql.prepare('SELECT * FROM users').get()!;assert.ok(Number(row.deleted_at)>0);assert.equal(row.name,'Deleted account');assert.equal(row.username,null);assert.equal(row.avatar,'');assert.equal(row.support_email,null);
  for(const table of ['sessions','app_codes','auth_flows','email_credentials','oauth_identities','passkeys','totp_credentials','backup_codes','profile_pictures','ticket_attachments']) assert.equal(f.sql.prepare('SELECT count(*) n FROM '+table).get()!.n,0,table);
@@ -89,6 +92,8 @@ test('deletion requires a security grant and confirmation; erases credentials an
  assert.equal(f.sql.prepare('SELECT body FROM comments').get()!.body,'[Removed]');
  assert.throws(()=>f.sql.prepare("INSERT INTO comments(pack_id,user_id,body,created_at) VALUES('pack','local:owner','Late private comment',2)").run(),/Account deleted/);
  assert.throws(()=>f.sql.prepare("INSERT INTO ticket_attachments(id,message_id,name,type,size) VALUES('late',1,'private.png','image/png',1)").run(),/Account deleted/);
+ assert.equal(f.sql.prepare("SELECT listed FROM catalog_artifacts WHERE slug = 'shared'").get()!.listed,0);
+ assert.equal(f.sql.prepare("SELECT status FROM catalog_submissions WHERE slug = 'shared'").get()!.status,'rejected');
  assert.equal((await issueSession(f.env,user.id,1,'primary')).status,401);assert.equal((await authorPage(f.env,null,false,'abcdef123456')).status,404);
 });
 

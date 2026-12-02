@@ -8,6 +8,7 @@ import { blockPictures, redraw } from "./renders.ts";
 import type { Env } from "./index.ts";
 import { note, record, type Change } from "./moderation.ts";
 import { MOD_CSS } from "./moderation-admin.ts";
+import { catalogQueue } from "./catalog-publishing.ts";
 
 export async function reviewQueue(env: Env, user: User, admin: boolean): Promise<Response> {
   const { results } = await env.DB.prepare(
@@ -24,17 +25,20 @@ export async function reviewQueue(env: Env, user: User, admin: boolean): Promise
     );
   const list = results.filter((v) => !v.shadowbanned).map(card).join("");
   const hidden = results.filter((v) => v.shadowbanned).map(card).join("");
-  return page(
+  const response = page(
     "Review",
     user,
     admin,
     `${MOD_CSS}<p class="crumbs"><a href="/admin/moderation">Moderation</a> · <a href="/admin/moderation/log">Moderation log</a></p>
-     <h1>Waiting for review</h1>${list || `<p class="muted">Nothing to review.</p>`}
+     <h1>Waiting for review</h1>${await catalogQueue(env)}
+     <h2>Block packs</h2>${list || `<p class="muted">No block packs waiting for review.</p>`}
      ${hidden ? `<h2>From shadowbanned accounts</h2><p class="muted">They think these are waiting like any other.</p>${hidden}` : ""}
      ${results.length ? `<form id="bulk" method="post" action="/admin/versions" class="mod-actions"><input type="text" name="reason" placeholder="Reason (shown to the submitter)" maxlength="300">
        <button>Reject selected</button></form>` : ""}
      <p class="muted"><a href="/admin/renders">Draw block pictures</a> for versions that don't have them yet.</p>`,
   );
+  response.headers.set("Cache-Control", "no-store");
+  return response;
 }
 
 export async function reviewPage(env: Env, user: User, admin: boolean, id: number, params: URLSearchParams): Promise<Response> {

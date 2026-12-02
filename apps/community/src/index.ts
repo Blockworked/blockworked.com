@@ -1,12 +1,13 @@
 // The Blockwork community block library: serves index.json and the pack files
 // Blockwork downloads, and takes reviewed submissions from signed-in accounts.
 
-import { catalogApi, macroBrowse, macroPage, publishMacro } from "./catalog.ts";
-import { modelBrowse, modelPage, publishModel } from "./model-catalog.ts";
+import { catalogApi, MACROS, macroBrowse, macroPage, MODELS } from "./catalog.ts";
+import { modelBrowse, modelPage } from "./model-catalog.ts";
+import { catalogUpload, createPage, myCatalogSubmissions, reviewCatalog } from "./catalog-publishing.ts";
 import { webLateGithubHook } from './weblate-hooks.ts';
 import { translationSite, translationLink } from './translation-site.ts';
 import { translateRoute } from './translate.ts';
-import { inLanguage, negotiate, tp } from './i18n.ts';
+import { inLanguage, negotiate, t, tp } from './i18n.ts';
 import { cleanupAccountObjects } from './account-lifecycle.ts';
 import { profilePicture } from './profile.ts';
 import { AuthBusyError } from "./account-security.ts";
@@ -271,16 +272,24 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   }
   if (method === "POST" && path === "/auth/logout") return logout(req, env);
 
-  if (path === "/submit" || path === "/me") {
+  if (path === "/submit" || path === "/me" || /^\/submit\/(pack|macro|model)$/.test(path)) {
     if (!user) return new Response(null, { status: 302, headers: { Location: `/login?next=${encodeURIComponent(path)}` } });
-    if (path === "/me") return myPacks(env, user, admin);
-    return method === "POST" ? submit(req, env, user, admin) : submitForm(env, user, admin);
+    if (path === "/me" && method === "GET") return mySubmissions(env, user, admin);
+    if (path === "/submit" && method === "GET") return createPage(user, admin);
+    if (path === "/submit/macro") return catalogUpload(req, env, user, admin, MACROS);
+    if (path === "/submit/model") return catalogUpload(req, env, user, admin, MODELS);
+    if (path !== "/me" && method === "POST") return submit(req, env, user, admin);
+    if (path === "/submit/pack" && method === "GET") return submitForm(env, user, admin);
+    return new Response("Method not allowed", { status: 405 });
   }
 
   if (path.startsWith("/admin")) {
     if (!admin || !user) return message(user, admin, tp("Not found"), tp("There's nothing here."), 404);
-    if (path === "/admin/macros/publish") return publishMacro(req, env, user);
-    if (path === "/admin/models/publish") return publishModel(req, env, user);
+    if (path === "/admin/macros/publish") return catalogUpload(req, env, user, admin, MACROS, true);
+    if (path === "/admin/models/publish") return catalogUpload(req, env, user, admin, MODELS, true);
+    if ((m = /^\/admin\/catalog\/submissions\/(\d{1,12})(\/file)?$/.exec(path))) {
+      return reviewCatalog(req, env, user, Number(m[1]), Boolean(m[2]));
+    }
     if (method === "GET" && path === "/admin") return reviewQueue(env, user, admin);
     if (method === "GET" && path === "/admin/renders") return rendersPage(env, user, admin);
     if (method === "POST" && path === "/admin/renders/redraw") return redraw(env);
@@ -361,7 +370,8 @@ async function submitForm(env: Env, user: User, admin: boolean, error = ""): Pro
   return page(tp("Submit a pack"),
     user,
     admin,
-    `<h1>Submit a pack</h1>
+    `<p class="crumbs"><a href="/submit">${t("Create")}</a></p>
+     <h1>Submit a pack</h1>
      ${error ? `<p class="risky">${esc(error)}</p>` : ""}
      <ol><li>In Blockwork, right-click a custom block in the My Blocks palette and pick "Share blocks as a pack...".</li>
      <li>Upload the file here. To update a pack you've shared, upload the new version with the same id.</li></ol>
@@ -389,7 +399,7 @@ async function submit(req: Request, env: Env, user: User, admin: boolean): Promi
   return new Response(null, { status: 303, headers: { Location: "/me" } });
 }
 
-async function myPacks(env: Env, user: User, admin: boolean): Promise<Response> {
+async function mySubmissions(env: Env, user: User, admin: boolean): Promise<Response> {
   const { results } = await env.DB.prepare(
     "SELECT v.*, ? AS author FROM versions v WHERE submitted_by = ? ORDER BY submitted_at DESC LIMIT 100",
   )
@@ -406,5 +416,12 @@ async function myPacks(env: Env, user: User, admin: boolean): Promise<Response> 
       ),
     )
     .join("");
-  return page(tp("My packs"), user, admin, `<h1>My packs</h1>${list || `<p class="muted">You haven't submitted any packs.</p>`}`);
+  const catalog = await myCatalogSubmissions(env, user);
+  const response = page(tp("My submissions"), user, admin, `<h1>${t("My submissions")}</h1>
+    <h2>${t("Macros and detection models")}</h2>
+    ${catalog || `<p class="muted">${t("You haven't submitted a macro or detection model.")}</p>`}
+    <h2>${t("Block packs")}</h2>
+    ${list || `<p class="muted">${t("You haven't submitted any packs.")}</p>`}`);
+  response.headers.set("Cache-Control", "no-store");
+  return response;
 }
