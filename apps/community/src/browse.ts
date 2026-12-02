@@ -199,14 +199,37 @@ function filterForm(f: Filters): string {
     ...CAPABILITIES.map(([k, label]): [string, string] => [k, label]),
   ];
   return `<form class="filters" method="get" action="/" role="search">
-    <div class="search"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5l3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-      <input type="search" name="q" value="${esc(f.q)}" placeholder="${t('Search packs, blocks and authors')}" aria-label="${t('Search packs')}" maxlength="100"></div>
+    ${searchField(f.q, t('Search packs'), t('Search packs, blocks and authors'))}
     <div class="filter-row">
       <label><span class="sr">${t('Permissions')}</span>${select("uses", f.uses, uses)}</label>
       <label><span class="sr">${t('Sort by')}</span>${select("sort", f.sort, SORTS)}</label>
       <label class="check"><input type="checkbox" name="official" value="1"${f.official ? " checked" : ""}> ${t('Official only')}</label>
       <button class="primary">${t('Search')}</button>
     </div></form>`;
+}
+
+type CatalogPath = "/" | "/macros" | "/models";
+
+function searchField(query: string, label: string, placeholder = label): string {
+  return `<div class="search"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5l3.2 3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      <input type="search" name="q" value="${esc(query)}" placeholder="${placeholder}" aria-label="${label}" maxlength="100"></div>`;
+}
+
+export function catalogTabs(active: CatalogPath): string {
+  const links = [
+    { href: "/", label: t("Block packs") },
+    { href: "/macros", label: t("Macros") },
+    { href: "/models", label: t("Models") },
+  ];
+  return `<nav class="catalog-tabs" aria-label="${t('Catalog')}">${links.map(({href, label}) =>
+    `<a href="${href}"${href === active ? ' aria-current="page"' : ''}>${label}</a>`).join("")}</nav>`;
+}
+
+export function catalogSearch(path: Exclude<CatalogPath, "/">, query: string, label: string): string {
+  return `<form class="catalog-search" method="get" action="${path}" role="search">
+    ${searchField(query, label)}
+    <button class="primary">${t("Search")}</button>
+  </form>`;
 }
 
 // Pages
@@ -226,10 +249,10 @@ export async function home(env: Env, user: User | null, admin: boolean, params: 
     f.q ? `Search: ${f.q}` : "Packs",
     user,
     admin,
-    `<section class="hero"><h1>${t('Community blocks')}</h1>
+    `<section class="hero catalog-intro"><h1>${t('Community blocks')}</h1>
      <p>${t('Packs of blocks people made for Blockwork.')}</p>
-     <p class="actions"><a class="button primary large" href="/submit">${t('Submit a pack')}</a><span>${t('Install packs in Blockwork from {place}', { place: raw(`<kbd>${t('My Blocks')}${CHEVRON}${t('Browse')}</kbd>`) })}</span></p></section>
-     ${filterForm(f)}${summary}<div class="pack-list">${list}</div>${await backgroundRenders(env, admin)}`,
+     <p class="actions"><span>${t('Install packs in Blockwork from {place}', { place: raw(`<kbd>${t('My Blocks')}${CHEVRON}${t('Browse')}</kbd>`) })}</span></p></section>
+     ${catalogTabs("/")}${filterForm(f)}${summary}<div class="pack-list">${list}</div>${await backgroundRenders(env, admin)}`,
   );
 }
 

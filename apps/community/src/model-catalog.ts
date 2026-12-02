@@ -1,4 +1,4 @@
-import { authorLink } from "./browse.ts";
+import { authorLink, catalogSearch, catalogTabs } from "./browse.ts";
 import type { User } from "./auth.ts";
 import { digest, exact, filters, latest, MODELS, objectKey, release, SLUG, VERSION, versions } from "./catalog.ts";
 import type { Env } from "./index.ts";
@@ -42,12 +42,8 @@ export async function modelBrowse(env: Env, user: User | null, admin: boolean, u
   const { items, next_page } = await latest<ModelMetadata>(env, query, pageNumber, MODELS);
   const pageLink = (n: number) => "/models?" + new URLSearchParams({ q: query, page: String(n) }).toString().replaceAll("&", "&amp;");
   return page(tp("Detection models"), user, admin,
-    `<section class="hero"><h1>${t("Detection models")}</h1><p>${t("Models that let Blockwork macros find things on screen.")}</p></section>
-    <form method="get" action="/models">
-      <label for="model-query" class="sr">${t("Search models")}</label>
-      <input type="text" id="model-query" name="q" value="${esc(query)}" maxlength="100" placeholder="${t("Search models")}">
-      <button class="primary">${t("Search")}</button>
-    </form>
+    `<section class="hero catalog-intro"><h1>${t("Detection models")}</h1><p>${t("Models that let Blockwork macros find things on screen.")}</p></section>
+    ${catalogTabs("/models")}${catalogSearch("/models", query, t("Search models"))}
     <div class="pack-list">${items.map(item => `<article class="block-item">
       <h2><a href="/models/${item.slug}">${esc(item.metadata.name)}</a> <span class="version">${item.version}</span></h2>
       <p class="muted">${esc(item.publisher.name)} · ${t("Finds {labels}", { labels: esc(item.metadata.labels.join(", ")) })}</p>

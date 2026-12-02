@@ -166,11 +166,11 @@ msgid "Nothing risky"
 msgstr ""
 
 #: src/browse.ts
-msgid "Search packs, blocks and authors"
+msgid "Search packs"
 msgstr ""
 
 #: src/browse.ts
-msgid "Search packs"
+msgid "Search packs, blocks and authors"
 msgstr ""
 
 #: src/browse.ts src/catalog.ts
@@ -185,8 +185,24 @@ msgstr ""
 msgid "Official only"
 msgstr ""
 
-#: src/browse.ts src/catalog.ts src/model-catalog.ts src/translate.ts
+#: src/browse.ts src/translate.ts
 msgid "Search"
+msgstr ""
+
+#: src/browse.ts
+msgid "Block packs"
+msgstr ""
+
+#: src/browse.ts
+msgid "Macros"
+msgstr ""
+
+#: src/browse.ts
+msgid "Models"
+msgstr ""
+
+#: src/browse.ts
+msgid "Catalog"
 msgstr ""
 
 #: src/browse.ts
@@ -225,10 +241,6 @@ msgstr ""
 
 #: src/browse.ts
 msgid "Packs of blocks people made for Blockwork."
-msgstr ""
-
-#: src/browse.ts src/index.ts
-msgid "Submit a pack"
 msgstr ""
 
 #: src/browse.ts
@@ -742,6 +754,10 @@ msgstr ""
 
 #: src/index.ts
 msgid "We'll take a look. Reports stay private."
+msgstr ""
+
+#: src/index.ts
+msgid "Submit a pack"
 msgstr ""
 
 #: src/index.ts src/pages.ts
@@ -1561,18 +1577,6 @@ msgstr ""
 
 #: src/pages.ts src/support.ts
 msgid "Sign out"
-msgstr ""
-
-#: src/pages.ts
-msgid "Block packs"
-msgstr ""
-
-#: src/pages.ts
-msgid "Macros"
-msgstr ""
-
-#: src/pages.ts
-msgid "Models"
 msgstr ""
 
 #: src/pages.ts
