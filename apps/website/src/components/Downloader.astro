@@ -28,7 +28,7 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
     <div class="dl-buttons">
       <a class="btn btn-primary btn-lg" href={releasesUrl} data-recommended>
         <Download />
-        <span data-recommended-label>{nightly ? t('Get the nightly build') : t('Download Blockwork')}</span>
+        <span data-recommended-label>{nightly ? t('Get the Canary build') : t('Download Blockwork')}</span>
       </a>
       <slot name="actions" />
     </div>
@@ -43,14 +43,14 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
 
   {mode === 'full' && (
     <p class="dl-release" data-release hidden>
-      <span>{nightly ? t('Latest nightly') : t('Latest release')}</span>
+      <span>{nightly ? t('Latest Canary build') : t('Latest release')}</span>
       <a class="dl-version" data-release-version href={nightly ? releasesUrl : href('/changelog')}></a>
       <time data-release-date></time>
       {!nightly && <a href={href('/changelog')}>{t("What's new")}</a>}
     </p>
   )}
 
-  {nightly && <p class="dl-unavailable" data-nightly-unavailable role="status" hidden>{t('Nightly downloads are unavailable right now.')}</p>}
+  {nightly && <p class="dl-unavailable" data-nightly-unavailable role="status" hidden>{t('Canary downloads are unavailable right now.')}</p>}
 
   {mode === 'full' && (
     <div class="dl-groups" data-groups hidden>
@@ -235,7 +235,7 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
     } else if (recommended) {
       recommendedLink.href = recommended.url;
       const name = PLATFORM_LABELS[recommended.platform];
-      recommendedLabel.textContent = nightly ? ct('Nightly for {platform}', { platform: name })
+      recommendedLabel.textContent = nightly ? ct('Canary for {platform}', { platform: name })
         : ct('Download for {platform}', { platform: name });
     } else {
       recommendedLink.href = root.dataset.mode === 'full' ? '#all-downloads' : localHref('/download');

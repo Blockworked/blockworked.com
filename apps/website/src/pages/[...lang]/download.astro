@@ -15,13 +15,13 @@ const link = (url: string, text: string) => `<a href="${url}">${text}</a>`;
 <Base title={t('Download')} description={t('Download Blockwork for Windows, macOS, or Linux.')}>
   <section class="page">
     <div class="container page-column">
-      <h1>{nightly ? t('Blockwork nightly') : t('Get Blockwork')}</h1>
+      <h1>{nightly ? t('Blockwork Canary') : t('Get Blockwork')}</h1>
       {nightly ? (
         <>
           <p class="lede">{t('Download the latest successful build from the Blockwork development branch.')}</p>
           <p class="banner nightly-note">
             <TriangleAlert aria-hidden="true" />
-            <span>{t('Nightly builds can have bugs.')} <a href={stableDownload}>{t('Get the stable release')}</a></span>
+            <span>{t('Canary builds can have bugs.')} <a href={stableDownload}>{t('Get the stable release')}</a></span>
           </p>
         </>
       ) : (

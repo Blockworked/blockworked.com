@@ -6,7 +6,7 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 #: src/components/Downloader.astro
-msgid "Get the nightly build"
+msgid "Get the Canary build"
 msgstr ""
 
 #: src/components/Downloader.astro
@@ -26,7 +26,7 @@ msgid "Release history"
 msgstr ""
 
 #: src/components/Downloader.astro
-msgid "Latest nightly"
+msgid "Latest Canary build"
 msgstr ""
 
 #: src/components/Downloader.astro
@@ -38,7 +38,7 @@ msgid "What's new"
 msgstr ""
 
 #: src/components/Downloader.astro
-msgid "Nightly downloads are unavailable right now."
+msgid "Canary downloads are unavailable right now."
 msgstr ""
 
 #: src/components/Downloader.astro
@@ -100,7 +100,7 @@ msgstr ""
 
 #: src/components/Downloader.astro
 #, python-brace-format
-msgid "Nightly for {platform}"
+msgid "Canary for {platform}"
 msgstr ""
 
 #: src/components/Downloader.astro
@@ -279,7 +279,7 @@ msgid "Download Blockwork for Windows, macOS, or Linux."
 msgstr ""
 
 #: src/pages/[...lang]/download.astro
-msgid "Blockwork nightly"
+msgid "Blockwork Canary"
 msgstr ""
 
 #: src/pages/[...lang]/download.astro src/pages/[...lang]/index.astro
@@ -291,7 +291,7 @@ msgid "Download the latest successful build from the Blockwork development branc
 msgstr ""
 
 #: src/pages/[...lang]/download.astro
-msgid "Nightly builds can have bugs."
+msgid "Canary builds can have bugs."
 msgstr ""
 
 #: src/pages/[...lang]/download.astro
