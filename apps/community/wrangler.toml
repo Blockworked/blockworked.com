@@ -105,8 +105,7 @@ MODEL_PUBLISH_ENABLED = "true"
 [[env.canary.d1_databases]]
 binding = "DB"
 database_name = "blockwork-library-canary"
-# Set after `npx wrangler d1 create blockwork-library-canary`.
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "8ddb1f13-e306-45fe-9150-9804a487f4bb"
 migrations_dir = "migrations"
 
 [[env.canary.r2_buckets]]
