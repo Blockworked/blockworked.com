@@ -13,6 +13,7 @@ interface Props {
 }
 const { mode = 'full', align = 'start' } = Astro.props;
 const { t, th, href } = locale(Astro.url);
+const nightly = Astro.site?.hostname === 'canary.blockworked.com';
 const AUR_URL = 'https://aur.archlinux.org/packages/blockwork-bin';
 const COPR_URL = 'https://copr.fedorainfracloud.org/coprs/ethanstokes/Blockwork/';
 const NIX_URL = 'https://github.com/Blockworked/Blockwork#linux';
@@ -21,12 +22,12 @@ const STORE_URL = 'https://apps.microsoft.com/detail/9PMN4BMXPH54';
 const platforms: Platform[] = ['windows', 'macos', 'linux'];
 ---
 
-<div class:list={['dl', { 'dl-center': align === 'center' }]} data-downloader data-mode={mode}>
+<div class:list={['dl', { 'dl-center': align === 'center' }]} data-downloader data-mode={mode} data-nightly={nightly ? '' : undefined}>
   <div class="dl-primary">
     <div class="dl-buttons">
       <a class="btn btn-primary btn-lg" href={RELEASES_URL} data-recommended>
         <Download />
-        <span data-recommended-label>{t('Download Blockwork')}</span>
+        <span data-recommended-label>{nightly ? t('Get the nightly build') : t('Download Blockwork')}</span>
       </a>
       <slot name="actions" />
     </div>
@@ -41,12 +42,14 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
 
   {mode === 'full' && (
     <p class="dl-release" data-release hidden>
-      <span>{t('Latest release')}</span>
-      <a class="dl-version" data-release-version href={href('/changelog')}></a>
+      <span>{nightly ? t('Latest nightly') : t('Latest release')}</span>
+      <a class="dl-version" data-release-version href={nightly ? RELEASES_URL : href('/changelog')}></a>
       <time data-release-date></time>
-      <a href={href('/changelog')}>{t("What's new")}</a>
+      {!nightly && <a href={href('/changelog')}>{t("What's new")}</a>}
     </p>
   )}
+
+  {nightly && <p class="dl-unavailable" data-nightly-unavailable role="status" hidden>{t('Nightly downloads are unavailable right now.')}</p>}
 
   {mode === 'full' && (
     <div class="dl-groups" data-groups hidden>
@@ -54,7 +57,7 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
         <section class="dl-platform" data-platform={id}>
           <h2>{PLATFORM_LABELS[id]}</h2>
           <ul class="dl-list" data-rows>
-            {id === 'windows' && (
+            {!nightly && id === 'windows' && (
               <li data-static>
                 <a class="dl-row" href={STORE_URL}>
                   <span class="dl-row-main">
@@ -65,7 +68,7 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
                 </a>
               </li>
             )}
-            {id === 'linux' && (
+            {!nightly && id === 'linux' && (
               <li data-static data-lead>
                 <a class="dl-row" href={FLATPAK_REF}>
                   <span class="dl-row-main">
@@ -79,7 +82,7 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
                 </a>
               </li>
             )}
-            {id === 'linux' && (
+            {!nightly && id === 'linux' && (
               <li data-static>
                 <a class="dl-row" href={COPR_URL}>
                   <span class="dl-row-main">
@@ -90,7 +93,7 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
                 </a>
               </li>
             )}
-            {id === 'linux' && (
+            {!nightly && id === 'linux' && (
               <li data-static>
                 <a class="dl-row" href={AUR_URL}>
                   <span class="dl-row-main">
@@ -101,7 +104,7 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
                 </a>
               </li>
             )}
-            {id === 'linux' && (
+            {!nightly && id === 'linux' && (
               <li data-static>
                 <a class="dl-row" href={NIX_URL}>
                   <span class="dl-row-main">
@@ -182,19 +185,29 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
     );
   }
 
-  // One request shared by every downloader on the page (the home page has two),
-  // since unauthenticated GitHub API calls are limited to 60/hour per visitor.
-  const latestRelease: Promise<GitHubRelease> = fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
-    headers: { Accept: 'application/vnd.github+json' },
-  }).then(res => {
+  const downloaders = document.querySelectorAll<HTMLElement>('[data-downloader]');
+  const nightly = document.querySelector('[data-downloader][data-nightly]') !== null;
+
+  async function fetchRelease(): Promise<GitHubRelease> {
+    const url = `https://api.github.com/repos/${REPO}/releases`;
+    const res = await fetch(nightly ? `${url}?per_page=30` : `${url}/latest`, {
+      headers: { Accept: 'application/vnd.github+json' },
+    });
     if (!res.ok) throw new Error(`GitHub API responded ${res.status}`);
-    return res.json();
-  });
+    if (!nightly) return res.json();
+
+    const releases: GitHubRelease[] = await res.json();
+    const release = releases.find(candidate =>
+      candidate.prerelease && !candidate.draft && /^nightly-[0-9a-f]{12}$/.test(candidate.tag_name),
+    );
+    if (!release) throw new Error('No nightly release found');
+    return release;
+  }
 
   const archLabel = (a: ReleaseAsset) =>
     a.platform === 'macos' ? (a.arch === 'arm64' ? ct('Apple silicon') : ct('Intel')) : a.arch === 'arm64' ? 'ARM64' : 'x64';
 
-  async function init(root: HTMLElement) {
+  async function init(root: HTMLElement, latestRelease: Promise<GitHubRelease>) {
     const recommendedLink = root.querySelector<HTMLAnchorElement>('[data-recommended]')!;
     const recommendedLabel = root.querySelector<HTMLElement>('[data-recommended-label]')!;
 
@@ -204,20 +217,25 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
     } catch {
       recommendedLabel.textContent = ct('View releases on GitHub');
       recommendedLink.href = RELEASES_URL;
+      const unavailable = root.querySelector<HTMLElement>('[data-nightly-unavailable]');
+      if (unavailable) unavailable.hidden = false;
       return;
     }
 
     const assets = release.assets.map(parseAsset).filter((a): a is ReleaseAsset => a !== null);
     const { platform, arch } = await detect();
-    const recommended = platform === 'linux' ? null : pickRecommended(assets, platform, arch);
+    const recommended = !nightly && platform === 'linux' ? null
+      : pickRecommended(nightly ? assets.filter(asset => asset.arch === arch) : assets, platform, arch);
 
-    if (platform === 'linux') {
+    if (!nightly && platform === 'linux') {
       // The Flatpak repo is preferred on Linux: it installs and keeps updating.
       recommendedLink.href = FLATPAK_REF;
       recommendedLabel.textContent = ct('Download for {platform}', { platform: PLATFORM_LABELS.linux });
     } else if (recommended) {
       recommendedLink.href = recommended.url;
-      recommendedLabel.textContent = ct('Download for {platform}', { platform: PLATFORM_LABELS[recommended.platform] });
+      const name = PLATFORM_LABELS[recommended.platform];
+      recommendedLabel.textContent = nightly ? ct('Nightly for {platform}', { platform: name })
+        : ct('Download for {platform}', { platform: name });
     } else {
       recommendedLink.href = root.dataset.mode === 'full' ? '#all-downloads' : localHref('/download');
       recommendedLabel.textContent = ct('Choose a download');
@@ -227,7 +245,7 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
     if (releaseLine) {
       const version = releaseLine.querySelector<HTMLAnchorElement>('[data-release-version]')!;
       version.textContent = release.tag_name;
-      version.href += `#${release.tag_name}`;
+      version.href = nightly ? release.html_url : `${version.href}#${release.tag_name}`;
       const date = releaseLine.querySelector<HTMLTimeElement>('[data-release-date]')!;
       date.dateTime = release.published_at.slice(0, 10);
       date.textContent = formatDate(release.published_at, document.documentElement.lang || 'en-US');
@@ -254,7 +272,7 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
       }
       // The visitor's own platform goes first.
       if (id === platform) groups.prepend(section);
-      if (id === 'linux' && platform === 'linux') {
+      if (!nightly && id === 'linux' && platform === 'linux') {
         section.querySelector<HTMLElement>('[data-lead] [data-suggested]')!.hidden = false;
       }
       for (const asset of list) {
@@ -274,7 +292,10 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
     groups.hidden = false;
   }
 
-  document.querySelectorAll<HTMLElement>('[data-downloader]').forEach(init);
+  if (downloaders.length) {
+    const latestRelease = fetchRelease();
+    for (const root of downloaders) void init(root, latestRelease);
+  }
 </script>
 
 <style>
@@ -315,6 +336,8 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
     color: var(--blockstitch-text-dim);
   }
   .dl-release[hidden] { display: none; }
+  .dl-unavailable { margin-top: 12px; color: var(--blockstitch-text-dim); font-size: 14px; }
+  .dl-unavailable[hidden] { display: none; }
   .dl-release a { color: var(--blockstitch-accent); text-decoration: none; }
   .dl-release a:hover { text-decoration: underline; }
   /* The version sits in the same box a block's value does. */

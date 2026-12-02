@@ -1,23 +1,36 @@
 ---
+import { TriangleAlert } from '@lucide/astro';
 import Base from '../../layouts/Base.astro';
 import Downloader from '../../components/Downloader.astro';
 import { REPO_URL } from '../../lib/releases';
 import { languagePaths, locale } from '../../lib/i18n';
 
 export const getStaticPaths = languagePaths;
-const { t, th } = locale(Astro.url);
+const { t, th, href } = locale(Astro.url);
+const nightly = Astro.site?.hostname === 'canary.blockworked.com';
+const stableDownload = new URL(href('/download'), 'https://blockworked.com');
 const link = (url: string, text: string) => `<a href="${url}">${text}</a>`;
 ---
 
 <Base title={t('Download')} description={t('Download Blockwork for Windows, macOS, or Linux.')}>
   <section class="page">
     <div class="container page-column">
-      <h1>{t('Get Blockwork')}</h1>
-      <p class="lede" set:html={th('Free and open source under the GPL-3.0. Every build below comes straight from the latest {release}.', { release: link(`${REPO_URL}/releases/latest`, th('GitHub release')) })} />
+      <h1>{nightly ? t('Blockwork nightly') : t('Get Blockwork')}</h1>
+      {nightly ? (
+        <>
+          <p class="lede">{t('Download the latest successful build from the Blockwork development branch.')}</p>
+          <p class="banner nightly-note">
+            <TriangleAlert aria-hidden="true" />
+            <span>{t('Nightly builds can have bugs.')} <a href={stableDownload}>{t('Get the stable release')}</a></span>
+          </p>
+        </>
+      ) : (
+        <p class="lede" set:html={th('Free and open source under the GPL-3.0. Every build below comes straight from the latest {release}.', { release: link(`${REPO_URL}/releases/latest`, th('GitHub release')) })} />
+      )}
       <div class="dl-wrap">
         <Downloader mode="full" />
       </div>
-      <p class="build-note" set:html={th('Prefer to build it yourself? Clone the {repository} and run {command}.', { repository: link(REPO_URL, th('repository')), command: '<code>just</code>' })} />
+      <p class="build-note" set:html={th('Prefer to build it yourself? Clone the {repository} and run {command}.', { repository: link(nightly ? `${REPO_URL}/tree/dev` : REPO_URL, th('repository')), command: '<code>just</code>' })} />
     </div>
   </section>
 </Base>
@@ -42,6 +55,8 @@ const link = (url: string, text: string) => `<a href="${url}">${text}</a>`;
   }
   .lede :global(a), .build-note :global(a) { color: var(--blockstitch-accent); text-decoration: none; }
   .lede :global(a:hover), .build-note :global(a:hover) { text-decoration: underline; }
+  .nightly-note { margin-top: 20px; }
+  .nightly-note a { color: inherit; text-decoration: underline; }
   .dl-wrap { margin-top: 28px; }
   .build-note {
     margin-top: 40px;
