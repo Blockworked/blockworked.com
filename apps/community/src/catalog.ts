@@ -1,10 +1,11 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { json } from "./api.ts";
 import { authorLink, catalogHeader } from "./browse.ts";
 import type { User } from "./auth.ts";
 import type { Env } from "./index.ts";
 import { t, tp } from "./i18n.ts";
-import { inspectMacro, MAX_MACRO_BYTES, type MacroMetadata } from "./macro-release.ts";
-import { note } from "./moderation.ts";
+import { MAX_MACRO_BYTES, type MacroMetadata } from "./macro-release.ts";
 import { capabilityList, esc, message, page } from "./pages.ts";
 
 export const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -76,27 +77,34 @@ export function objectKey(hash: string, spec: Kind = MACROS): string {
   return `catalog/${spec.kind}/${hash}.${spec.extension}`;
 }
 
-export async function digest(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return Array.from(hash, byte => byte.toString(16).padStart(2, "0")).join("");
+type FileRow = Pick<ReleaseRow, "slug" | "version" | "sha256" | "byte_length">;
+
+export async function verifiedCatalogObject(env: Env, row: FileRow, spec: Kind): Promise<R2Object | null> {
+  if (row.byte_length <= 0 || row.byte_length > spec.maxBytes || !/^[a-f0-9]{64}$/.test(row.sha256)) return null;
+  const object = await env.PACKS.get(objectKey(row.sha256, spec));
+  if (!object || object.size !== row.byte_length) return null;
+  const hash = sha256.create();
+  let bytesRead = 0;
+  for await (const chunk of object.body) {
+    hash.update(chunk);
+    bytesRead += chunk.byteLength;
+  }
+  const actual = bytesToHex(hash.digest());
+  return bytesRead === row.byte_length && actual === row.sha256 ? object : null;
 }
 
-async function download(env: Env, row: ReleaseRow, spec: Kind): Promise<Response> {
-  const failed = `The ${spec.noun} file failed verification: try again later or pick another version.`;
-  if (row.byte_length <= 0 || row.byte_length > spec.maxBytes || !/^[a-f0-9]{64}$/.test(row.sha256)) {
-    return json({ error: failed }, 502);
+export async function catalogDownload(env: Env, row: FileRow, spec: Kind): Promise<Response> {
+  const verified = await verifiedCatalogObject(env, row, spec);
+  // Stream only the object whose size and hash we just checked.
+  const object = verified && await env.PACKS.get(verified.key, { onlyIf: { etagMatches: verified.etag } });
+  if (!object || !("body" in object)) {
+    return json({ error: `The ${spec.noun} file failed verification: try again later or pick another version.` }, 502);
   }
-  const object = await env.PACKS.get(objectKey(row.sha256, spec));
-  if (!object || object.size !== row.byte_length) return json({ error: `The ${spec.noun} file is unavailable: try again later or pick another version.` }, 502);
-  const bytes = await object.arrayBuffer();
-  if (bytes.byteLength !== row.byte_length || await digest(new Uint8Array(bytes)) !== row.sha256) {
-    return json({ error: failed }, 502);
-  }
-  return new Response(bytes, {
+  return new Response(object.body, {
     headers: {
       "Cache-Control": "no-store",
       "Content-Type": "application/octet-stream",
-      "Content-Length": String(bytes.byteLength),
+      "Content-Length": String(row.byte_length),
       "Content-Disposition": `attachment; filename="${row.slug}-${row.version}.${spec.extension}"`,
     },
   });
@@ -132,7 +140,7 @@ export async function catalogApi(req: Request, env: Env, url: URL): Promise<Resp
   }
   if (selection === "versions" && VERSION.test(version ?? "") && (file === undefined || file === "download")) {
     const row = await exact(env, slug, version, spec);
-    if (row) return file ? download(env, row, spec) : json(release(row, spec));
+    if (row) return file ? catalogDownload(env, row, spec) : json(release(row, spec));
   }
   return json({ error: `${Noun} version not found: pick a version from the listing.` }, 404);
 }
@@ -160,6 +168,12 @@ function blockLabel(block: MacroMetadata["preview"][number][number]): string {
   }
 }
 
+export function macroPreview(metadata: MacroMetadata): string {
+  return `<h2>${t("Block preview")}</h2>
+    ${metadata.preview.map(stack => `<ol>${stack.map(block => `<li>${blockLabel(block)}</li>`).join("")}</ol>`).join("")}
+    <h2>${t("Permissions")}</h2>${capabilityList(metadata.permissions)}`;
+}
+
 export async function macroPage(env: Env, user: User | null, admin: boolean, slug: string, version: string | null): Promise<Response> {
   if (!SLUG.test(slug) || slug.length > 64 || (version !== null && !VERSION.test(version))) {
     return message(user, admin, tp("Not found"), tp("That macro version doesn't exist."), 404);
@@ -176,74 +190,8 @@ export async function macroPage(env: Env, user: User | null, admin: boolean, slu
     <p><a class="button primary" href="${api}/${slug}/versions/${selected.version}/download">${t("Download {version}", { version: selected.version })}</a></p>
     <p class="muted mono">SHA-256 ${selected.sha256}</p>
     <h2>${t("Trigger")}</h2><p>${t("Runs when you choose Run in Blockwork.")}</p>
-    <h2>${t("Block preview")}</h2>
-    ${metadata.preview.map(stack => `<ol>${stack.map(block => `<li>${blockLabel(block)}</li>`).join("")}</ol>`).join("")}
-    <h2>${t("Permissions")}</h2>${capabilityList(metadata.permissions)}
+    ${macroPreview(metadata)}
     <h2>${t("Setup")}</h2><p>${t("No external apps, devices or settings required.")}</p>
     <h2>${t("Versions")}</h2>
     <ul>${history.map(row => `<li><a href="/macros/${slug}?version=${row.version}"${row.version === selected.version ? ' aria-current="page"' : ""}>${row.version}</a></li>`).join("")}</ul>`);
-}
-
-export async function publishMacro(req: Request, env: Env, user: User): Promise<Response> {
-  if (env.MACRO_PUBLISH_ENABLED !== "true") return new Response("Not found", { status: 404 });
-  if (req.method === "GET") {
-    return page(tp("Publish a macro"), user, true, `<h1>${t("Publish a macro")}</h1>
-      <p>${t("Upload a single exported macro with a manual trigger, waits or log messages. Review the export for credentials and local settings before uploading.")}</p>
-      <form method="post" enctype="multipart/form-data">
-        <p><label>${t("Listing name in URL")} <input required type="text" name="slug" maxlength="64" pattern="[a-z0-9]+(?:-[a-z0-9]+)*"></label></p>
-        <p><label>${t("Version")} <input required type="text" name="version" maxlength="20" placeholder="1.0.0"></label></p>
-        <p><label>${t("Macro file")} <input required type="file" name="macro" accept=".macro"></label></p>
-        <button class="primary">${t("Publish")}</button>
-      </form>`);
-  }
-  if (req.method !== "POST") return new Response("Method not allowed", { status: 405 });
-  if (req.headers.get("Origin") !== new URL(env.SITE_URL).origin) return new Response("Cross-site request refused", { status: 403 });
-  const reader = req.body?.getReader();
-  const fail = (text: string, status = 400) => message(user, true, tp("Couldn't publish macro"), text, status);
-  if (!reader) return fail(tp("Choose a macro file and try again."));
-  const buffer = new Uint8Array(MAX_MACRO_BYTES + 8192);
-  let length = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (length + value.byteLength > buffer.length) {
-      await reader.cancel();
-      return fail(tp("Choose a macro file no larger than 256 KiB."), 413);
-    }
-    buffer.set(value, length);
-    length += value.byteLength;
-  }
-  let form: FormData;
-  try {
-    form = await new Response(buffer.subarray(0, length), { headers: { "Content-Type": req.headers.get("Content-Type") ?? "" } }).formData();
-  } catch {
-    return fail(tp("Choose a macro file and try again."));
-  }
-  const slug = form.get("slug"), version = form.get("version"), file = form.get("macro");
-  if (typeof slug !== "string" || slug.length > 64 || !SLUG.test(slug) || typeof version !== "string" || !VERSION.test(version)) {
-    return fail(tp("Enter a lowercase listing name with hyphens and a version such as 1.0.0."));
-  }
-  if (!(file instanceof File) || !file.size || file.size > MAX_MACRO_BYTES) return fail(tp("Choose a macro file no larger than 256 KiB."));
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const metadata = inspectMacro(bytes);
-  if (!metadata) return fail(tp("Export a manual macro with literal Wait and Log blocks, default settings, and no external dependencies, credentials or local paths."));
-  const existing = await env.DB.prepare(`SELECT publisher_id,
-    EXISTS (SELECT 1 FROM catalog_releases WHERE kind = ? AND slug = ? AND version = ?) AS taken
-    FROM catalog_artifacts WHERE kind = ? AND slug = ?`).bind(kind, slug, version, kind, slug)
-    .first<{ publisher_id: string; taken: number }>();
-  if (existing && (existing.publisher_id !== user.id || existing.taken)) {
-    return fail(tp("Choose an unused version of a listing you own."), 409);
-  }
-  const sha = await digest(bytes);
-  await env.PACKS.put(objectKey(sha), bytes);
-  const now = Date.now();
-  const [, inserted] = await env.DB.batch([
-    env.DB.prepare("INSERT OR IGNORE INTO catalog_artifacts (kind, slug, publisher_id) VALUES (?, ?, ?)").bind(kind, slug, user.id),
-    env.DB.prepare(`INSERT OR IGNORE INTO catalog_releases (kind, slug, version, sha256, byte_length, metadata, published_at)
-      SELECT kind, slug, ?, ?, ?, ?, ? FROM catalog_artifacts WHERE kind = ? AND slug = ? AND publisher_id = ?`)
-      .bind(version, sha, bytes.byteLength, JSON.stringify(metadata), now, kind, slug, user.id),
-  ]);
-  if (!inserted.meta.changes) return fail(tp("Choose an unused version of a listing you own."), 409);
-  await note(env, user.id, "publish-macro", { kind: "macro", id: slug }, version);
-  return new Response(null, { status: 303, headers: { Location: `/macros/${slug}?version=${version}` } });
 }

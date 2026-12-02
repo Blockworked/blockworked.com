@@ -199,7 +199,7 @@ export function accountMenu(user: User | null, admin: boolean, community: string
     ? `<details class="library-account">
          <summary>${user.avatar ? `<img class="avatar" src="${esc(user.avatar.startsWith("/") ? community + user.avatar : user.avatar)}" alt="">` : `<svg ${LIBRARY_ICON}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`}<span>${esc(user.name)}</span><svg ${LIBRARY_ICON}><path d="m6 9 6 6 6-6"/></svg></summary>
          <div class="library-account-menu">
-           <a href="${esc(community)}/me">${t('My packs')}</a>
+           <a href="${esc(community)}/me">${t('My submissions')}</a>
            <a href="${esc(community)}/account">${t('Account settings')}</a>
            ${admin ? `<a href="${esc(community)}/admin">${t('Review')}</a>` : ''}
            <form method="post" action="${esc(logout)}"><button type="submit">${t('Sign out')}</button></form>
@@ -256,7 +256,7 @@ export function loginPage(user: User | null, next: string, local = false): Respo
   return page(tp("Sign in"),
     user,
     false,
-    `<h1>${t('Sign in')}</h1><p class="muted">${t('An account is needed to submit packs. Browsing doesn\'t need one.')}</p><div class="signin">${buttons}</div>${local ? emailLogin(next) : ""}${agreement()}`,
+    `<h1>${t('Sign in')}</h1><p class="muted">${t('An account is needed to submit to the catalog. Browsing doesn\'t need one.')}</p><div class="signin">${buttons}</div>${local ? emailLogin(next) : ""}${agreement()}`,
   );
 }
 

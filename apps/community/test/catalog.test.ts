@@ -12,7 +12,7 @@ const hash = (bytes: string | Buffer) => createHash("sha256").update(bytes).dige
 const catalog = "/api/catalog/v1/macros";
 const packIndex = JSON.parse(readFileSync("index.json", "utf8"));
 
-test("catalog publishing and exact downloads coexist with installed pack clients", { timeout: 120_000 }, async () => {
+test("catalog publishing and exact downloads coexist with installed pack clients", { timeout: 120_000 }, async t => {
   const build = mkdtempSync(join(tmpdir(), "community-catalog-"));
   let mf: Miniflare | undefined;
   try {
@@ -46,8 +46,8 @@ test("catalog publishing and exact downloads coexist with installed pack clients
       assert.equal(statement.trim(), "");
     }
     const now = Date.now();
-    for (const [id, name, publicId] of [["staff", "Fixture staff", "staff"], ["staff2", "Other staff", "other_staff"], ["member", "Fixture member", "fixture_member"]]) {
-      await db.prepare("INSERT INTO users (id, name, public_id, created_at) VALUES (?, ?, ?, ?)").bind(`local:${id}`, name, publicId, now).run();
+    for (const [id, name, publicId] of [["staff", "Fixture staff", "staff"], ["staff2", "Other staff", "other_staff"], ["member", "Fixture member", "fixture_member"], ["other", "Other member", "other_member"]]) {
+      await db.prepare("INSERT INTO users (id, name, public_id, created_at) VALUES (?, ?, ?, ?)").bind(`local:${id}`, name, publicId, now - 7 * 86400_000).run();
       await db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
         .bind(hash(`fixture-${id}`), `local:${id}`, now + 60_000).run();
     }
@@ -163,6 +163,121 @@ test("catalog publishing and exact downloads coexist with installed pack clients
     assert.match(modelHtml, /Finds doors &#60;fast&#62;/);
     assert.match(modelHtml, /exit sign/);
     assert.match(await (await get("/models")).text(), /href="\/models\/front-doors"/);
+
+    await t.test("members submit macros and models for private review", async () => {
+      const session = (id: string) => ({ Cookie: `session=fixture-${id}` });
+      const read = (path: string, id: string) => mf!.dispatchFetch(origin + path, { headers: session(id), redirect: "manual" });
+      const submit = (kind: "macro" | "model", slug: string, id = "member", version = "1.0.0", headers = {}) => {
+        const form = new FormData();
+        form.set("slug", slug);
+        form.set("version", version);
+        form.set(kind, new Blob([kind === "macro" ? fixture : onnx]), kind === "macro" ? "fixture.macro" : "fixture.onnx");
+        if (kind === "model") {
+          form.set("name", "Community doors");
+          form.set("description", "Finds doors");
+          form.set("labels", "door");
+          form.set("input_size", "320");
+        }
+        return send(`/submit/${kind}`, form, { ...session(id), Origin: origin, ...headers });
+      };
+      const reviewPath = async (slug: string, id = "member") => {
+        const row = await db.prepare("SELECT id FROM catalog_submissions WHERE slug = ? AND submitted_by = ? ORDER BY id DESC LIMIT 1")
+          .bind(slug, `local:${id}`).first<{ id: number }>();
+        assert.ok(row, slug);
+        return `/admin/catalog/submissions/${row.id}`;
+      };
+      const decide = (path: string, action: string, reason = "", id = "staff", source = origin) => {
+        const form = new URLSearchParams({ action, reason });
+        return mf!.dispatchFetch(origin + path, {
+          method: "POST", body: form, headers: { ...session(id), Origin: source }, redirect: "manual",
+        });
+      };
+      const main = async (path: string, id: string) => (await (await read(path, id)).text()).split("<main>")[1].split("</main>")[0];
+
+      const login = await read("/submit/macro", "missing");
+      assert.equal(login.status, 302);
+      assert.equal(login.headers.get("Location"), "/login?next=%2Fsubmit%2Fmacro");
+      for (const kind of ["pack", "macro", "model"]) {
+        assert.match(await main("/submit", "member"), new RegExp(`href="/submit/${kind}"`));
+        assert.match(await main(`/submit/${kind}`, "member"), /Submit for review/);
+      }
+      assert.equal((await submit("macro", "cross-site", "member", "1.0.0", { Origin: "https://elsewhere.invalid" })).status, 403);
+      assert.equal((await submit("macro", "first-run")).status, 409);
+      assert.equal((await submit("model", "member-model", "member", "01.0.0")).status, 400);
+
+      const duplicate = await Promise.all([submit("macro", "member-macro"), submit("macro", "member-macro")]);
+      assert.deepEqual(duplicate.map(response => response.status).sort(), [303, 409]);
+      const accepted = duplicate.find(response => response.status === 303)!;
+      assert.equal(accepted.headers.get("Location"), "/me");
+      const modelAccepted = await submit("model", "member-model");
+      assert.equal(modelAccepted.status, 303, await modelAccepted.text());
+      const reviewMacro = await reviewPath("member-macro");
+      const reviewModel = await reviewPath("member-model");
+      assert.match(await main("/admin", "staff"), new RegExp(reviewMacro));
+      assert.match(await main("/admin", "staff"), new RegExp(reviewModel));
+      assert.match(await main("/me", "member"), /Waiting for review/);
+      assert.doesNotMatch(await main("/me", "other"), /Community doors|Waiting for review/);
+      assert.match(await main(reviewMacro, "staff"), /Log Started/);
+
+      for (const [kind, review, bytes] of [["macro", reviewMacro, fixture], ["model", reviewModel, onnx]] as const) {
+        const download = `/api/catalog/v1/${kind}s/member-${kind}/versions/1.0.0/download`;
+        assert.equal((await get(download)).status, 404);
+        assert.equal((await get(`/${kind}s/member-${kind}`)).status, 404);
+        assert.equal((await read(`${review}/file`, "member")).status, 404);
+        assert.equal((await decide(review, "approve", "", "member")).status, 404);
+        const artifact = await read(`${review}/file`, "staff");
+        assert.equal(artifact.status, 200);
+        assert.equal(artifact.headers.get("Cache-Control"), "no-store");
+        assert.deepEqual(Buffer.from(await artifact.arrayBuffer()), bytes);
+      }
+      assert.equal((await decide(reviewMacro, "approve", "", "staff", "https://elsewhere.invalid")).status, 403);
+      assert.equal((await decide(reviewModel, "reject")).status, 400);
+      assert.equal((await decide(reviewModel, "reject", "Wrong labels <check>")).status, 303);
+      assert.match(await main("/me", "member"), /Wrong labels &#60;check&#62;/);
+      assert.equal((await get(models + "/member-model/versions/1.0.0/download")).status, 404);
+      assert.equal((await submit("model", "member-model")).status, 303);
+      const corrected = await reviewPath("member-model");
+      assert.notEqual(corrected, reviewModel);
+      assert.equal((await decide(corrected, "approve")).status, 303);
+      assert.deepEqual(Buffer.from(await (await get(models + "/member-model/versions/1.0.0/download")).arrayBuffer()), onnx);
+
+      const approvals = await Promise.all([decide(reviewMacro, "approve"), decide(reviewMacro, "approve", "", "staff2")]);
+      assert.deepEqual(approvals.map(response => response.status), [303, 303]);
+      const detail = await (await get(catalog + "/member-macro")).json();
+      assert.deepEqual(detail.versions, ["1.0.0"]);
+      assert.deepEqual(detail.latest.publisher, { name: "Fixture member", id: "fixture_member" });
+      assert.equal((await submit("macro", "member-macro", "other", "1.0.1")).status, 409);
+      assert.equal((await submit("macro", "member-macro", "member", "1.0.1")).status, 303);
+      assert.equal((await get(catalog + "/member-macro/versions/1.0.1/download")).status, 404);
+      assert.deepEqual((await (await get(catalog + "/member-macro")).json()).versions, ["1.0.0"]);
+      assert.match(await main("/me", "member"), /Approved/);
+
+      assert.equal((await submit("macro", "ownership-race")).status, 303);
+      assert.equal((await submit("macro", "ownership-race", "other", "2.0.0")).status, 303);
+      const firstReview = await reviewPath("ownership-race");
+      const secondReview = await reviewPath("ownership-race", "other");
+      const owners = await Promise.all([decide(firstReview, "approve"), decide(secondReview, "approve")]);
+      assert.deepEqual(owners.map(response => response.status).sort(), [303, 409]);
+      const winning = await (await get(catalog + "/ownership-race")).json();
+      assert.equal(winning.versions.length, 1);
+      assert.equal((await decide(owners[0].status === 409 ? firstReview : secondReview, "reject", "Listing name taken")).status, 303);
+
+      const inactiveReview = await reviewPath("member-macro");
+      await db.prepare("UPDATE users SET deactivated_at = ? WHERE id = 'local:member'").bind(now).run();
+      assert.equal((await decide(inactiveReview, "approve")).status, 409);
+      assert.equal((await get(catalog + "/member-macro/versions/1.0.0/download")).status, 404);
+      assert.equal((await read("/me", "member")).status, 302);
+      await db.prepare("UPDATE users SET deactivated_at = 0, shadowbanned = 1 WHERE id = 'local:member'").run();
+      assert.equal((await decide(inactiveReview, "approve")).status, 409);
+      assert.match(await main("/admin", "staff"), /From shadowbanned accounts/);
+      assert.equal((await get(models + "/member-model")).status, 404);
+      await db.prepare("UPDATE users SET shadowbanned = 0 WHERE id = 'local:member'").run();
+
+      const network = "192.0.2.50";
+      await db.prepare("INSERT INTO blocklist(kind, value, created_at) VALUES ('ip', ?, ?)")
+        .bind(hash(`ip::${network}`).slice(0, 32), now).run();
+      assert.equal((await submit("model", "blocked-model", "member", "1.0.0", { "CF-Connecting-IP": network })).status, 403);
+    });
 
     // A prebuilt app test can consume the exact fixture from this same Worker.
     const appTest = process.env.COMMUNITY_MACRO_APP_TEST;
