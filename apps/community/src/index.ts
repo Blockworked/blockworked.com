@@ -15,7 +15,7 @@ import { localAuth } from "./local-auth.ts";
 import { login, callback } from "./oauth.ts";
 import { currentUser, shareSession, isAdmin, logout, PROVIDERS, type Provider, type User } from "./auth.ts";
 import { esc, loginPage, message, page } from "./pages.ts";
-import { authorPage, home, packCard, packPage, published, sourcePage, withBlockViews, type VersionRow } from "./browse.ts";
+import { authorPage, home, packCard, packPage, published, sourcePage, type VersionRow } from "./browse.ts";
 import { deleteComment, postComment } from "./comments.ts";
 import { BROWSE_JS, redraw, renderFile, rendersPage, saveRenders, viewerUrl } from "./renders.ts";
 import { idPart, OFFICIAL_OWNER } from "./packs.ts";
@@ -400,12 +400,11 @@ async function submit(req: Request, env: Env, user: User, admin: boolean): Promi
 }
 
 async function mySubmissions(env: Env, user: User, admin: boolean): Promise<Response> {
-  const { results } = await env.DB.prepare(
-    "SELECT v.*, ? AS author FROM versions v WHERE submitted_by = ? ORDER BY submitted_at DESC LIMIT 100",
-  )
-    .bind(user.name, user.id)
-    .all<VersionRow>();
-  await withBlockViews(env, results);
+  const [{ results }, catalog] = await Promise.all([
+    env.DB.prepare("SELECT v.*, ? AS author FROM versions v WHERE submitted_by = ? ORDER BY submitted_at DESC LIMIT 100")
+      .bind(user.name, user.id).all<VersionRow>(),
+    myCatalogSubmissions(env, user),
+  ]);
   const label: Record<string, string> = { pending: "Waiting for review", approved: "Listed", rejected: "Not listed" };
   const list = results
     .map((v) =>
@@ -416,7 +415,6 @@ async function mySubmissions(env: Env, user: User, admin: boolean): Promise<Resp
       ),
     )
     .join("");
-  const catalog = await myCatalogSubmissions(env, user);
   const response = page(tp("My submissions"), user, admin, `<h1>${t("My submissions")}</h1>
     <h2>${t("Macros and detection models")}</h2>
     ${catalog || `<p class="muted">${t("You haven't submitted a macro or detection model.")}</p>`}
