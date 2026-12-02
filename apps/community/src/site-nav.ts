@@ -175,6 +175,17 @@ export const SITE_JS = `(function () {
     document.cookie = 'bw-theme=' + next + '; path=/; max-age=31536000; samesite=lax' + domain;
   });
 
+  document.addEventListener('click', function (e) {
+    var account = document.querySelector('.library-account[open]');
+    if (account && !account.contains(e.target)) account.open = false;
+  });
+  document.addEventListener('keydown', function (e) {
+    var account = e.target.closest && e.target.closest('.library-account[open]');
+    if (e.key !== 'Escape' || !account) return;
+    account.open = false;
+    account.querySelector('summary').focus();
+  });
+
   // The language both sites show; the main site keeps it in its paths too.
   document.addEventListener('change', function (e) {
     if (!e.target.matches || !e.target.matches('[data-language-picker]')) return;

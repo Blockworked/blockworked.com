@@ -94,15 +94,31 @@ test('email verification, passwords, browser passkeys, backup codes and reset in
     const backupCodes = (await page.locator('pre').innerText()).split('\n');
     assert.equal(backupCodes.length, 10);
     await page.getByRole('link', {name: 'I saved my codes'}).click();
+    const communityNav = page.locator('.subbar nav');
+    const accountMenu = communityNav.locator('summary');
+    await expect(communityNav.getByRole('link', {name: 'Create', exact: true})).toHaveAttribute('href', '/submit');
+    await expect(communityNav.getByRole('link', {name: 'Translate', exact: true})).toHaveCount(0);
+    await expect(communityNav.getByRole('link', {name: 'My packs', exact: true})).toBeHidden();
+    await accountMenu.focus();
+    await page.keyboard.press('Enter');
+    await expect(communityNav.getByRole('link', {name: 'My packs', exact: true})).toHaveAttribute('href', '/me');
+    await expect(communityNav.getByRole('link', {name: 'Account settings', exact: true})).toBeVisible();
+    await communityNav.getByRole('link', {name: 'My packs', exact: true}).focus();
+    await page.keyboard.press('Escape');
+    await expect(accountMenu).toBeFocused();
+    await expect(communityNav.getByRole('link', {name: 'My packs', exact: true})).toBeHidden();
+    await page.locator('.library-account summary').click();
     await page.getByRole('button', {name: 'Sign out', exact: true}).click();
     await login(initial);
     await expect(page.getByRole('heading', {name: 'Verify your sign-in'})).toBeVisible();
     await page.getByRole('button', {name: 'Use a passkey', exact: true}).click();
     await expect(page).toHaveURL(origin + '/account/security');
+    await page.locator('.library-account summary').click();
     await page.getByRole('button', {name: 'Sign out', exact: true}).click();
     await page.goto(origin + '/login');
     await page.getByRole('button', {name: 'Sign in with a passkey'}).click();
     await expect(page).toHaveURL(origin + '/account/security');
+    await page.locator('.library-account summary').click();
     await page.getByRole('button', {name: 'Sign out', exact: true}).click();
     await login(initial);
     await page.getByLabel('Backup code', {exact: true}).fill(backupCodes[0]);
@@ -136,6 +152,7 @@ test('email verification, passwords, browser passkeys, backup codes and reset in
     await page.getByRole('button', {name: 'Confirm authenticator app'}).click();
     await expect(page).toHaveURL(origin + '/account/security');
     await expect(page.getByText('Enabled. Your app generates a new six-digit code every 30 seconds.')).toBeVisible();
+    await page.locator('.library-account summary').click();
     await page.getByRole('button', {name: 'Sign out', exact: true}).click();
     await login(next);
     await page.getByLabel('Six-digit code', {exact: true}).fill(totp(appSecret).generate({timestamp: Date.now() + 30000}));
@@ -175,6 +192,7 @@ test('email verification, passwords, browser passkeys, backup codes and reset in
     await expect(page.getByText('changed@example.com', {exact: true})).toBeVisible();
     assert.equal((await db.prepare('SELECT count(*) AS n FROM passkeys').first())!.n, 1);
     assert.equal((await db.prepare('SELECT count(*) AS n FROM totp_credentials').first())!.n, 1);
+    await page.locator('.library-account summary').click();
     await page.getByRole('button', {name: 'Sign out', exact: true}).click();
     await login(next);
     await expect(page.getByRole('alert')).toHaveText('Email or password is incorrect.');
@@ -183,6 +201,7 @@ test('email verification, passwords, browser passkeys, backup codes and reset in
     await page.getByRole('button', {name: 'Use a passkey', exact: true}).click();
     await expect(page).toHaveURL(origin + '/account/security');
     // Profile edits are separate from the security grant and work on narrow screens.
+    await page.locator('.library-account summary').click();
     await page.getByRole('link', {name:'Account settings',exact:true}).click();
     await expect(page).toHaveURL(origin + '/account/profile');
     await page.getByLabel('Display name',{exact:true}).fill('Updated Browser User');
