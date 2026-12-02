@@ -136,7 +136,6 @@ export async function catalogUpload(req: Request, env: Env, user: User, admin: b
   const sha = await hashFile(file);
   await saveFile(env, file, sha, spec);
   if (direct) {
-    await saveFile(env, file, sha, spec);
     const [, inserted] = await env.DB.batch([
       env.DB.prepare(`INSERT OR IGNORE INTO catalog_artifacts (kind, slug, publisher_id)
         SELECT ?, ?, id FROM users u WHERE id = ? AND ${activeAccount("u")} AND u.shadowbanned = 0`)
