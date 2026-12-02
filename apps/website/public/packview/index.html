@@ -31,6 +31,7 @@
 (() => {
   // Who may embed this and hand it packs.
   const allowed = origin => origin === 'https://community.blockworked.com'
+    || origin === 'https://community.canary.blockworked.com'
     || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
   let parentOrigin = null;
   let module = null;
@@ -98,30 +99,40 @@
       document.head.appendChild(script);
     });
   }
-  const base = '../demo/';
-  // Fetch and compile the wasm alongside the two scripts rather than after them.
-  const url = base + 'blockwork-demo.wasm';
-  const wasm = typeof WebAssembly.compileStreaming === 'function'
-    ? WebAssembly.compileStreaming(fetch(url)).catch(() => fetch(url).then(r => r.arrayBuffer()).then(b => WebAssembly.compile(b)))
-    : fetch(url).then(r => r.arrayBuffer()).then(b => WebAssembly.compile(b));
-  Promise.all([load(base + 'qtloader.js'), load(base + 'blockwork-demo.js')])
-    .then(() => window.qtLoad({
-      locateFile: path => base + path,
-      qt: {
-        module: wasm,
-        containerElements: [document.getElementById('screen')],
-        entryFunction: async config => {
-          module = await window.blockwork_demo_entry(config);
-          return module;
+  // qt-demo/build.sh writes the editor here. Canary builds skip it and use the
+  // real site's copy, which GitHub Pages serves with Access-Control-Allow-Origin: *.
+  const local = '../demo/';
+  const real = 'https://blockworked.com/demo/';
+  const FILES = ['qtloader.js', 'blockwork-demo.js', 'blockwork-demo.wasm'];
+  const built = base => Promise.all(FILES.map(name =>
+    fetch(base + name, { method: 'HEAD' }).then(response => response.ok).catch(() => false)))
+    .then(found => found.every(Boolean));
+
+  built(local).then(has => {
+    const base = has ? local : real;
+    // Fetch and compile the wasm alongside the two scripts rather than after them.
+    const url = base + 'blockwork-demo.wasm';
+    const wasm = typeof WebAssembly.compileStreaming === 'function'
+      ? WebAssembly.compileStreaming(fetch(url)).catch(() => fetch(url).then(r => r.arrayBuffer()).then(b => WebAssembly.compile(b)))
+      : fetch(url).then(r => r.arrayBuffer()).then(b => WebAssembly.compile(b));
+    return Promise.all([load(base + 'qtloader.js'), load(base + 'blockwork-demo.js')])
+      .then(() => window.qtLoad({
+        locateFile: path => base + path,
+        qt: {
+          module: wasm,
+          containerElements: [document.getElementById('screen')],
+          entryFunction: async config => {
+            module = await window.blockwork_demo_entry(config);
+            return module;
+          },
+          onLoaded: () => { hello(); drain(); },
+          onExit: exit => {
+            if (!exit.crashed) return;
+            window.blockworkPackView.failed(exit.text || 'The viewer stopped.');
+          },
         },
-        onLoaded: () => { hello(); drain(); },
-        onExit: exit => {
-          if (!exit.crashed) return;
-          window.blockworkPackView.failed(exit.text || 'The viewer stopped.');
-        },
-      },
-    }))
-    .catch(error => window.blockworkPackView.failed(String(error.message || error)));
+      }));
+  }).catch(error => window.blockworkPackView.failed(String(error.message || error)));
 })();
 </script>
 </body>
