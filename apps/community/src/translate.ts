@@ -1,9 +1,9 @@
 import { translationSite, translationPath, translationLink, translationLogin } from './translation-site.ts';
-import { isAdmin, type User } from './auth.ts';
+import { isAdmin, logout, type User } from './auth.ts';
 import { boundedBody, limit } from './account-security.ts';
 import { screen } from './moderation.ts';
 import type { Env } from './index.ts';
-import { esc, page, type Shell } from './pages.ts';
+import { accountMenu, esc, page, toolbarAction, type Shell } from './pages.ts';
 import { t, tn, tp, raw } from './i18n.ts';
 import {
   belongsTo, comments, components, glossary, idFrom, otherLanguages, screenshotFile, screenshots, snapshot, suggestions,
@@ -14,8 +14,9 @@ import { PROPOSAL_CSS, proposalAction, proposalForm, proposalsPage, proposeLangu
 
 const ROOT = '/translate';
 function shell(env: Env, user: User | null): Shell {
-  return { name: tp('Translations'), href: translationLink(env), site: tp('Blockworked Translations'), place: {community: `${env.SITE_URL}/`, section: 'translations'},
-    nav: (user ? `<a href="${esc(env.SITE_URL)}/account">${t('Account settings')}</a><span class="who">${esc(user.name)}</span>` : `<a href="${esc(translationLogin(env))}">${t('Sign in with Blockworked')}</a>`) };
+  const nav = toolbarAction(`${env.SITE_URL}/submit`, t('Create')) +
+    accountMenu(user, isAdmin(env, user), env.SITE_URL, translationLogin(env), translationLink(env, '/translate/logout'));
+  return { name: tp('Translations'), href: translationLink(env), site: tp('Blockworked Translations'), place: {community: `${env.SITE_URL}/`, section: 'translations'}, nav };
 }
 function render(env: Env, user: User | null, title: string, body: string, status = 200): Response {
   const response = page(title, user, isAdmin(env, user), `<style>${TRANSLATE_CSS}${PROPOSAL_CSS}</style><div class="translations">${body}</div><script src="/translate.js" defer></script>`, status, shell(env,user));
@@ -100,6 +101,7 @@ export async function translateRoute(req: Request, env: Env, user: User | null):
   if (req.method === 'GET' && url.pathname === '/translate.js') return new Response(TRANSLATE_JS, {headers:{'Content-Type':'text/javascript; charset=utf-8'}});
   if (!['GET','POST'].includes(req.method)) return new Response('Method not allowed', {status:405,headers:{Allow:'GET, POST'}});
   if (req.method === 'POST' && req.headers.get('Origin') !== translationSite(env).origin) return new Response('Cross-site request refused', {status:403});
+  if (req.method === 'POST' && path === '/translate/logout') return logout(req, env, translationLink(env));
   const available = components(env);
   if (!env.WEBLATE_URL || !available.length) return render(env,user,tp('Translations'),`<h1>${t('Translations')}</h1><p class="muted">${t('Translations aren’t open yet.')}</p>`,503);
   if (req.method === 'POST' && !user) return redirect(translationLogin(env,path + url.search));

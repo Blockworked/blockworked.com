@@ -8,7 +8,7 @@ import { formImages, imageField, mailImages, storeImages, type ImageAttachment, 
 
 import { hash, isAdmin, logout, PROVIDERS, randomToken, type User } from "./auth.ts";
 import type { Env } from "./index.ts";
-import { esc, page, type Shell } from "./pages.ts";
+import { accountMenu, esc, page, toolbarAction, type Shell } from "./pages.ts";
 import { blockedAddress, passedTurnstile, record, screen, TURNSTILE_FAILED, turnstileWidget, type Change } from "./moderation.ts";
 import { commentHtml } from "./comments.ts";
 import { crashList, crashPage } from "./crash-reports.ts";
@@ -89,12 +89,11 @@ function redirect(location: string): Response {
 }
 
 function shell(env: Env, user: User | null, staff: boolean): Shell {
-  const login = link(env, "/login");
-  const nav = user
-    ? `<a href="${link(env, "/")}">${tt('My tickets')}</a><a href="${link(env, "/new")}">${tt('New ticket')}</a><a href="${esc(env.SITE_URL)}/account">${tt('Account settings')}</a>${staff ? `<a href="${link(env, "/queue")}">${tt('Queue')}</a><a href="${link(env, "/crashes")}">${tt('Crash reports')}</a><a href="${esc(env.SITE_URL)}/staff/accounts">${tt('Account recovery')}</a>` : ""}
-       <span class="who">${user.avatar ? `<img class="avatar" src="${esc(user.avatar)}" alt="">` : ""}${esc(user.name)}</span>
-       <form class="inline" method="post" action="${link(env, "/logout")}"><button class="ghost">${tt('Sign out')}</button></form>`
-    : `<a href="${esc(login)}">${tt('Sign in')}</a>`;
+  const actions = user
+    ? `<a href="${link(env, "/")}">${tt('My tickets')}</a>${staff ? `<a href="${link(env, "/queue")}">${tt('Queue')}</a><a href="${link(env, "/crashes")}">${tt('Crash reports')}</a><a href="${esc(env.SITE_URL)}/staff/accounts">${tt('Account recovery')}</a>` : ""}
+       ${toolbarAction(link(env, "/new"), tt('New ticket'))}`
+    : "";
+  const nav = actions + accountMenu(user, isAdmin(env, user), env.SITE_URL, link(env, "/login"), link(env, "/logout"));
   return { name: "Support", href: link(env, "/"), nav, site: tp("Blockworked Support"), place: { community: `${env.SITE_URL}/`, section: "support" } };
 }
 
