@@ -18,11 +18,26 @@ a.author { color: inherit; font-weight: 600; }
 .crumbs a:hover svg { transform: translateX(-2px); }
 kbd .chevron { vertical-align: -1px; margin: 0 3px; }
 
+/* Catalog navigation and search. */
+.hero.catalog-intro { padding-bottom: 0; margin-bottom: 16px; border-bottom: 0; }
+.catalog-tabs {
+  display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: 12px;
+  border-bottom: 1px solid var(--glass-border);
+}
+.catalog-tabs a {
+  padding: 8px 12px; margin-bottom: -1px; color: var(--muted);
+  border-bottom: 2px solid transparent; font-size: 14px; font-weight: 600;
+}
+.catalog-tabs a:hover { color: var(--fg); text-decoration: none; }
+.catalog-tabs a[aria-current="page"] { color: var(--fg); border-bottom-color: var(--accent); }
+.catalog-search { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.catalog-search .search { flex: 1; min-width: 0; }
+
 /* Search and filters. */
 .filters { display: flex; flex-direction: column; gap: 10px; margin: 0 0 8px; }
 .search { position: relative; }
-.search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
-.search input { width: 100%; font: inherit; font-size: 15px; padding: 10px 12px 10px 36px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg2); color: var(--fg); }
+.search svg { position: absolute; inset-inline-start: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.search input { width: 100%; font: inherit; font-size: 15px; padding: 10px 12px; padding-inline-start: 36px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg2); color: var(--fg); }
 .search input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.28); }
 .filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 select { font: inherit; font-size: 13px; min-height: 32px; padding: 0 28px 0 10px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg2); color: var(--fg); max-width: 100%;

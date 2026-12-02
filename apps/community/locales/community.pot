@@ -166,11 +166,11 @@ msgid "Nothing risky"
 msgstr ""
 
 #: src/browse.ts
-msgid "Search packs, blocks and authors"
+msgid "Search packs"
 msgstr ""
 
 #: src/browse.ts
-msgid "Search packs"
+msgid "Search packs, blocks and authors"
 msgstr ""
 
 #: src/browse.ts src/catalog.ts
@@ -185,8 +185,24 @@ msgstr ""
 msgid "Official only"
 msgstr ""
 
-#: src/browse.ts src/catalog.ts src/model-catalog.ts src/translate.ts
+#: src/browse.ts src/translate.ts
 msgid "Search"
+msgstr ""
+
+#: src/browse.ts
+msgid "Block packs"
+msgstr ""
+
+#: src/browse.ts
+msgid "Macros"
+msgstr ""
+
+#: src/browse.ts
+msgid "Models"
+msgstr ""
+
+#: src/browse.ts
+msgid "Catalog"
 msgstr ""
 
 #: src/browse.ts
@@ -1561,18 +1577,6 @@ msgstr ""
 
 #: src/pages.ts src/translate.ts
 msgid "Create"
-msgstr ""
-
-#: src/pages.ts
-msgid "Block packs"
-msgstr ""
-
-#: src/pages.ts
-msgid "Macros"
-msgstr ""
-
-#: src/pages.ts
-msgid "Models"
 msgstr ""
 
 #: src/pages.ts

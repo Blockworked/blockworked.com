@@ -69,6 +69,14 @@ test("catalog publishing and exact downloads coexist with installed pack clients
         headers: { ...headers, "Content-Type": encoded.headers.get("Content-Type")! },
       });
     };
+    for (const path of ["/", "/macros", "/models"]) {
+      const html = await (await get(path + "?q=fixture")).text();
+      const tabs = html.match(/<nav class="catalog-tabs"[^>]*>(.*?)<\/nav>\s*<form[^>]*role="search">/)?.[1];
+      assert.ok(tabs, `Catalog tabs must sit immediately above search for ${path}`);
+      assert.ok(tabs.includes(`href="${path}" aria-current="page"`));
+      assert.equal(tabs.match(/aria-current="page"/g)?.length, 1);
+      assert.match(html, /type="search" name="q" value="fixture"/);
+    }
     const existingIndex = await (await get("/index.json")).text();
     assert.equal(JSON.parse(existingIndex).packs.length, packIndex.packs.length);
     const post = (bytes: Buffer, version = "1.0.0", cookie = "fixture-staff", source = origin, slug = "first-run") => {
