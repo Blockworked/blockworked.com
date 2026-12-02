@@ -53,7 +53,7 @@ const STYLE = `
 @font-face { font-family: "Atkinson Hyperlegible Next"; font-style: italic; font-weight: 200 800; font-display: swap; src: url(/fonts/atkinson-hyperlegible-next-italic-latin.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: "Atkinson Hyperlegible Next"; font-style: italic; font-weight: 200 800; font-display: swap; src: url(/fonts/atkinson-hyperlegible-next-italic-latin-ext.woff2) format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 * { box-sizing: border-box; }
-html { scrollbar-width: thin; }
+html { scrollbar-width: thin; scrollbar-gutter: stable; }
 body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--font); -webkit-font-smoothing: antialiased; }
 ::selection { background: rgba(var(--accent-rgb), 0.35); }
 .container { width: 100%; max-width: 920px; margin: 0 auto; padding: 0 24px; }
@@ -103,7 +103,6 @@ code, pre { font-family: var(--mono); }
 .library-account-menu button:hover { background: var(--hover); }
 .library-account-menu form { border-top: 1px solid var(--glass-border); margin-top: 4px; padding-top: 4px; }
 
-.who { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px 0 10px; font-size: 13px; font-weight: 600; }
 ${SITE_NAV_CSS}
 .settings-layout { display: grid; grid-template-columns: 150px minmax(0,1fr); gap: 24px; margin-top: 24px; }
 .settings-nav { display: flex; flex-direction: column; gap: 6px; align-self: start; position: sticky; top: 16px; }
@@ -172,7 +171,6 @@ img.avatar { width: 22px; height: 22px; border-radius: 50%; }
 @media (max-width: 560px) {
   .container { padding: 0 16px; }
   .site-header .container, .site-footer .container { padding: 0 16px; }
-  .who { display: none; }
   .subbar nav a { padding: 6px 8px; }
 }
 ${BROWSE_CSS}
@@ -192,20 +190,27 @@ export interface Shell {
 
 const LIBRARY_ICON = 'width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
 
-export function libraryShell(user: User | null, admin: boolean): Shell {
-  const create = `<a class="button primary library-create" href="/submit"><svg ${LIBRARY_ICON}><path d="M5 12h14M12 5v14"/></svg>${t('Create')}</a>`;
-  const account = user
+export function toolbarAction(href: string, label: string): string {
+  return `<a class="button primary library-create" href="${esc(href)}"><svg ${LIBRARY_ICON}><path d="M5 12h14M12 5v14"/></svg>${label}</a>`;
+}
+
+export function accountMenu(user: User | null, admin: boolean, community: string, login: string, logout: string): string {
+  return user
     ? `<details class="library-account">
-         <summary>${user.avatar ? `<img class="avatar" src="${esc(user.avatar)}" alt="">` : `<svg ${LIBRARY_ICON}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`}<span>${esc(user.name)}</span><svg ${LIBRARY_ICON}><path d="m6 9 6 6 6-6"/></svg></summary>
+         <summary>${user.avatar ? `<img class="avatar" src="${esc(user.avatar.startsWith("/") ? community + user.avatar : user.avatar)}" alt="">` : `<svg ${LIBRARY_ICON}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`}<span>${esc(user.name)}</span><svg ${LIBRARY_ICON}><path d="m6 9 6 6 6-6"/></svg></summary>
          <div class="library-account-menu">
-           <a href="/me">${t('My submissions')}</a>
-           <a href="/account">${t('Account settings')}</a>
-           ${admin ? `<a href="/admin">${t('Review')}</a>` : ''}
-           <form method="post" action="/auth/logout"><button type="submit">${t('Sign out')}</button></form>
+           <a href="${esc(community)}/me">${t('My submissions')}</a>
+           <a href="${esc(community)}/account">${t('Account settings')}</a>
+           ${admin ? `<a href="${esc(community)}/admin">${t('Review')}</a>` : ''}
+           <form method="post" action="${esc(logout)}"><button type="submit">${t('Sign out')}</button></form>
          </div>
        </details>`
-    : `<a href="/login">${t('Sign in')}</a>`;
-  return { name: tp("Community"), href: "/", nav: create + account, site: "Blockworked" };
+    : `<a href="${esc(login)}">${t('Sign in')}</a>`;
+}
+
+export function libraryShell(user: User | null, admin: boolean): Shell {
+  const nav = toolbarAction("/submit", t("Create")) + accountMenu(user, admin, "", "/login", "/auth/logout");
+  return { name: tp("Community"), href: "/", nav, site: "Blockworked" };
 }
 
 export function page(title: string, user: User | null, admin: boolean, body: string, status = 200, shell = libraryShell(user, admin)): Response {

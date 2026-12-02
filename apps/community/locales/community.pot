@@ -93,7 +93,7 @@ msgstr ""
 msgid "Password safety checks are temporarily unavailable. Try again later."
 msgstr ""
 
-#: src/account-views.ts src/pages.ts src/support.ts src/translate.ts
+#: src/account-views.ts src/pages.ts
 msgid "Account settings"
 msgstr ""
 
@@ -385,7 +385,7 @@ msgstr ""
 msgid "Submit a detection model"
 msgstr ""
 
-#: src/catalog-publishing.ts src/index.ts src/pages.ts
+#: src/catalog-publishing.ts src/index.ts src/pages.ts src/translate.ts
 msgid "Create"
 msgstr ""
 
@@ -1638,7 +1638,7 @@ msgstr ""
 msgid "The pack's blocks are broken."
 msgstr ""
 
-#: src/pages.ts src/support.ts
+#: src/pages.ts
 msgid "Sign out"
 msgstr ""
 
@@ -1880,10 +1880,6 @@ msgid "My tickets"
 msgstr ""
 
 #: src/support.ts
-msgid "New ticket"
-msgstr ""
-
-#: src/support.ts
 msgid "Queue"
 msgstr ""
 
@@ -1893,6 +1889,10 @@ msgstr ""
 
 #: src/support.ts
 msgid "Account recovery"
+msgstr ""
+
+#: src/support.ts
+msgid "New ticket"
 msgstr ""
 
 #: src/support.ts
@@ -2116,10 +2116,6 @@ msgstr ""
 
 #: src/translate.ts
 msgid "Blockworked Translations"
-msgstr ""
-
-#: src/translate.ts
-msgid "Sign in with Blockworked"
 msgstr ""
 
 #: src/translate.ts

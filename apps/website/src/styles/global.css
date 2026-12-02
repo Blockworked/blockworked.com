@@ -30,6 +30,7 @@ html {
   scroll-padding-top: 72px;
   color-scheme: dark;
   scrollbar-width: thin;
+  scrollbar-gutter: stable;
   scrollbar-color: var(--blockstitch-scrollbar-thumb) transparent;
 }
 :root[data-theme="light"] { color-scheme: light; }
