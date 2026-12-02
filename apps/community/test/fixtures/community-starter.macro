@@ -1,0 +1,19 @@
+{
+  "id": "community-starter",
+  "name": "First run",
+  "description": "Write two messages to the run log with a short pause.",
+  "format_version": 7,
+  "strands": [
+    {
+      "id": "starter-strand",
+      "x": 0,
+      "y": 0,
+      "instructions": [
+        { "id": "trigger", "kind": "WhenRan" },
+        { "id": "first-message", "kind": { "Log": { "kind": "Text", "value": "Started" } } },
+        { "id": "pause", "kind": { "Wait": { "kind": "Number", "value": 250.0 } } },
+        { "id": "last-message", "kind": { "Log": { "kind": "Text", "value": "Finished" } } }
+      ]
+    }
+  ]
+}

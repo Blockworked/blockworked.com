@@ -173,7 +173,7 @@ msgstr ""
 msgid "Search packs"
 msgstr ""
 
-#: src/browse.ts
+#: src/browse.ts src/catalog.ts
 msgid "Permissions"
 msgstr ""
 
@@ -185,7 +185,7 @@ msgstr ""
 msgid "Official only"
 msgstr ""
 
-#: src/browse.ts src/translate.ts
+#: src/browse.ts src/catalog.ts src/translate.ts
 msgid "Search"
 msgstr ""
 
@@ -257,7 +257,7 @@ msgstr ""
 msgid "Pack"
 msgstr ""
 
-#: src/browse.ts src/comments.ts src/email-change.ts src/index.ts src/language-proposals.ts src/local-auth.ts src/oauth.ts src/passkeys.ts src/profile.ts src/support.ts src/totp.ts src/translate.ts
+#: src/browse.ts src/catalog.ts src/comments.ts src/email-change.ts src/index.ts src/language-proposals.ts src/local-auth.ts src/oauth.ts src/passkeys.ts src/profile.ts src/support.ts src/totp.ts src/translate.ts
 msgid "Not found"
 msgstr ""
 
@@ -281,7 +281,7 @@ msgstr ""
 msgid "See how they work"
 msgstr ""
 
-#: src/browse.ts
+#: src/browse.ts src/catalog.ts
 msgid "Versions"
 msgstr ""
 
@@ -372,6 +372,125 @@ msgstr[1] ""
 
 #: src/browse.ts
 msgid "No packs listed yet."
+msgstr ""
+
+#: src/catalog.ts
+msgid "Community macros"
+msgstr ""
+
+#: src/catalog.ts
+msgid "Browse workflows for Blockwork."
+msgstr ""
+
+#: src/catalog.ts
+msgid "Search macros"
+msgstr ""
+
+#: src/catalog.ts
+msgid "No macros found."
+msgstr ""
+
+#: src/catalog.ts src/translate.ts
+msgid "Previous"
+msgstr ""
+
+#: src/catalog.ts src/translate.ts
+msgid "Next"
+msgstr ""
+
+#: src/catalog.ts
+msgid "Publish a macro"
+msgstr ""
+
+#: src/catalog.ts
+msgid "WHEN RUN"
+msgstr ""
+
+#: src/catalog.ts
+#, python-brace-format
+msgid "Wait {duration} ms"
+msgstr ""
+
+#: src/catalog.ts
+#, python-brace-format
+msgid "Log {message}"
+msgstr ""
+
+#: src/catalog.ts
+msgid "That macro version doesn't exist."
+msgstr ""
+
+#: src/catalog.ts
+msgid "All macros"
+msgstr ""
+
+#: src/catalog.ts
+#, python-brace-format
+msgid "Download {version}"
+msgstr ""
+
+#: src/catalog.ts
+msgid "Trigger"
+msgstr ""
+
+#: src/catalog.ts
+msgid "Runs when you choose Run in Blockwork."
+msgstr ""
+
+#: src/catalog.ts
+msgid "Block preview"
+msgstr ""
+
+#: src/catalog.ts
+msgid "Setup"
+msgstr ""
+
+#: src/catalog.ts
+msgid "No external apps, devices or settings required."
+msgstr ""
+
+#: src/catalog.ts
+msgid "Upload a single exported macro with a manual trigger, waits or log messages. Review the export for credentials and local settings before uploading."
+msgstr ""
+
+#: src/catalog.ts
+msgid "Listing name in URL"
+msgstr ""
+
+#: src/catalog.ts
+msgid "Version"
+msgstr ""
+
+#: src/catalog.ts
+msgid "Macro file"
+msgstr ""
+
+#: src/catalog.ts
+msgid "Publish"
+msgstr ""
+
+#: src/catalog.ts
+msgid "Couldn't publish macro"
+msgstr ""
+
+#: src/catalog.ts
+msgid "Choose a macro file and try again."
+msgstr ""
+
+#: src/catalog.ts
+msgid "Choose a macro file no larger than 256 KiB."
+msgstr ""
+
+#: src/catalog.ts
+msgid "Enter a lowercase listing name with hyphens and a version such as 1.0.0."
+msgstr ""
+
+#: src/catalog.ts
+msgid "Export a manual macro with literal Wait and Log blocks, default settings, and no external dependencies, credentials or local paths."
+msgstr ""
+
+#: src/catalog.ts
+msgid "Choose an unused version of a listing you own."
 msgstr ""
 
 #: src/comments.ts src/support.ts
@@ -1346,6 +1465,14 @@ msgid "Sign out"
 msgstr ""
 
 #: src/pages.ts
+msgid "Block packs"
+msgstr ""
+
+#: src/pages.ts
+msgid "Macros"
+msgstr ""
+
+#: src/pages.ts
 msgid "Blockwork community blocks"
 msgstr ""
 
@@ -2085,16 +2212,8 @@ msgid "Pages"
 msgstr ""
 
 #: src/translate.ts
-msgid "Previous"
-msgstr ""
-
-#: src/translate.ts
 #, python-brace-format
 msgid "Page {page} of {pages}"
-msgstr ""
-
-#: src/translate.ts
-msgid "Next"
 msgstr ""
 
 #: src/translate.ts

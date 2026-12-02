@@ -1,6 +1,7 @@
 // The Blockwork community block library: serves index.json and the pack files
 // Blockwork downloads, and takes reviewed submissions from signed-in accounts.
 
+import { catalogApi, macroBrowse, macroPage, publishMacro } from "./catalog.ts";
 import { webLateGithubHook } from './weblate-hooks.ts';
 import { translationSite, translationLink } from './translation-site.ts';
 import { translateRoute } from './translate.ts';
@@ -48,6 +49,7 @@ export interface Env {
   AUTH_TOTP_KEY?: string;
   PACKS: R2Bucket;
   SITE_URL: string;
+  MACRO_PUBLISH_ENABLED?: string;
   /** blockworked.com, which the shared top nav links to. */
   MAIN_SITE_URL?: string;
   LIBRARY_NAME: string;
@@ -178,7 +180,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   const account = await localAuth(req, env, ctx);
   if (account) return account;
   // The app's API takes bearer tokens, never the cookie, so it can't be forged from another site.
-  if (path.startsWith("/api/")) return api(req, env, path);
+  if (path.startsWith("/api/")) return (await catalogApi(req, env, url)) ?? api(req, env, path);
   // Forms only come from this site, or the helpdesk's own pages.
   const origin = req.headers.get("Origin");
   if (method === "POST" && origin !== new URL(env.SITE_URL).origin && origin !== new URL(supportUrl(env)).origin) {
@@ -212,6 +214,10 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   if (path === "/translate" || path.startsWith("/translate/") || path === "/translate.js") return translateRoute(req, env, user);
   const admin = isAdmin(env, user);
   if (method === "GET" && path === "/") return home(env, user, admin, url.searchParams);
+  if (method === "GET" && path === "/macros") return macroBrowse(env, user, admin, url);
+  if (method === "GET" && (m = /^\/macros\/([a-z0-9-]{1,64})$/.exec(path))) {
+    return macroPage(env, user, admin, m[1], url.searchParams.get("version"));
+  }
   if (method === "GET" && (m = path.match(/^\/renders\/([0-9a-f]{64})\/([A-Za-z0-9_-]{1,64})\.(dark|light)\.(png|webp)$/))) {
     return renderFile(env, admin, m[1], m[2], m[3], m[4] as "png" | "webp");
   }
@@ -267,6 +273,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
 
   if (path.startsWith("/admin")) {
     if (!admin || !user) return message(user, admin, tp("Not found"), tp("There's nothing here."), 404);
+    if (path === "/admin/macros/publish") return publishMacro(req, env, user);
     if (method === "GET" && path === "/admin") return reviewQueue(env, user, admin);
     if (method === "GET" && path === "/admin/renders") return rendersPage(env, user, admin);
     if (method === "POST" && path === "/admin/renders/redraw") return redraw(env);
