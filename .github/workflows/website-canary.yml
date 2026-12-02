@@ -1,0 +1,48 @@
+name: Website canary
+
+# Builds `dev` against the canary Community site and serves it at canary.blockworked.com.
+on:
+  push:
+    branches: [dev]
+    paths:
+      - 'apps/website/**'
+      - '.github/workflows/website-canary.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: website-canary
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: apps/website
+
+jobs:
+  deploy:
+    # Turn on with the WEBSITE_CANARY_ENABLED repo variable.
+    if: github.repository == 'Blockworked/blockworked.com' && vars.WEBSITE_CANARY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    env:
+      SITE_URL: https://canary.blockworked.com
+      PUBLIC_COMMUNITY_URL: https://community.canary.blockworked.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/website/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/website/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      # The Qt/Wasm editor demo is built only for the real site; canary links to it there.
+      - run: pnpm run build
+      - name: Deploy
+        run: npx --yes wrangler@4 deploy --config wrangler.canary.toml
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

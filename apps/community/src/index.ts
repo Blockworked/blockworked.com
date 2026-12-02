@@ -2,6 +2,7 @@
 // Blockwork downloads, and takes reviewed submissions from signed-in accounts.
 
 import { catalogApi, macroBrowse, macroPage, publishMacro } from "./catalog.ts";
+import { modelBrowse, modelPage, publishModel } from "./model-catalog.ts";
 import { webLateGithubHook } from './weblate-hooks.ts';
 import { translationSite, translationLink } from './translation-site.ts';
 import { translateRoute } from './translate.ts';
@@ -50,6 +51,7 @@ export interface Env {
   PACKS: R2Bucket;
   SITE_URL: string;
   MACRO_PUBLISH_ENABLED?: string;
+  MODEL_PUBLISH_ENABLED?: string;
   /** blockworked.com, which the shared top nav links to. */
   MAIN_SITE_URL?: string;
   LIBRARY_NAME: string;
@@ -218,6 +220,10 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   if (method === "GET" && (m = /^\/macros\/([a-z0-9-]{1,64})$/.exec(path))) {
     return macroPage(env, user, admin, m[1], url.searchParams.get("version"));
   }
+  if (method === "GET" && path === "/models") return modelBrowse(env, user, admin, url);
+  if (method === "GET" && (m = /^\/models\/([a-z0-9-]{1,64})$/.exec(path))) {
+    return modelPage(env, user, admin, m[1], url.searchParams.get("version"));
+  }
   if (method === "GET" && (m = path.match(/^\/renders\/([0-9a-f]{64})\/([A-Za-z0-9_-]{1,64})\.(dark|light)\.(png|webp)$/))) {
     return renderFile(env, admin, m[1], m[2], m[3], m[4] as "png" | "webp");
   }
@@ -274,6 +280,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   if (path.startsWith("/admin")) {
     if (!admin || !user) return message(user, admin, tp("Not found"), tp("There's nothing here."), 404);
     if (path === "/admin/macros/publish") return publishMacro(req, env, user);
+    if (path === "/admin/models/publish") return publishModel(req, env, user);
     if (method === "GET" && path === "/admin") return reviewQueue(env, user, admin);
     if (method === "GET" && path === "/admin/renders") return rendersPage(env, user, admin);
     if (method === "POST" && path === "/admin/renders/redraw") return redraw(env);

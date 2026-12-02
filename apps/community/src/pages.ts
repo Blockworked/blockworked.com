@@ -170,7 +170,7 @@ export function libraryShell(user: User | null, admin: boolean): Shell {
        <span class="who">${user.avatar ? `<img class="avatar" src="${esc(user.avatar)}" alt="">` : ""}${esc(user.name)}</span>
        <form class="inline" method="post" action="/auth/logout"><button class="ghost">${t('Sign out')}</button></form>`
     : `<a href="/translate">${t('Translate')}</a><a href="/login">${t('Sign in')}</a>`;
-  return { name: tp("Community blocks"), href: "/", nav: `<a href="/">${t("Block packs")}</a><a href="/macros">${t("Macros")}</a>${nav}`, site: tp("Blockwork community blocks") };
+  return { name: tp("Community blocks"), href: "/", nav: `<a href="/">${t("Block packs")}</a><a href="/macros">${t("Macros")}</a><a href="/models">${t("Models")}</a>${nav}`, site: tp("Blockwork community blocks") };
 }
 
 export function page(title: string, user: User | null, admin: boolean, body: string, status = 200, shell = libraryShell(user, admin)): Response {

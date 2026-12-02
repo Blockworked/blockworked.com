@@ -28,6 +28,7 @@ const clientStrings = JSON.stringify(L.client()).replace(/</g, '\\u003c');
 <html lang={L.tag} dir={L.dir} data-theme="dark" data-lang-prefix={L.prefix}>
   <head>
     <meta charset="utf-8" />
+    {Astro.site?.host !== 'blockworked.com' && <meta name="robots" content="noindex" />}
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{fullTitle}</title>
     <meta name="description" content={description} />

@@ -1,0 +1,9 @@
+# canary.blockworked.com: the `dev` build of this site, served as static assets.
+name = "blockworked-website-canary"
+compatibility_date = "2026-10-01"
+workers_dev = false
+routes = [{ pattern = "canary.blockworked.com", custom_domain = true }]
+
+[assets]
+directory = "./dist"
+not_found_handling = "404-page"

@@ -113,7 +113,7 @@ msgstr ""
 msgid "Best match"
 msgstr ""
 
-#: src/browse.ts
+#: src/browse.ts src/model-catalog.ts
 msgid "Name"
 msgstr ""
 
@@ -185,7 +185,7 @@ msgstr ""
 msgid "Official only"
 msgstr ""
 
-#: src/browse.ts src/catalog.ts src/translate.ts
+#: src/browse.ts src/catalog.ts src/model-catalog.ts src/translate.ts
 msgid "Search"
 msgstr ""
 
@@ -257,7 +257,7 @@ msgstr ""
 msgid "Pack"
 msgstr ""
 
-#: src/browse.ts src/catalog.ts src/comments.ts src/email-change.ts src/index.ts src/language-proposals.ts src/local-auth.ts src/oauth.ts src/passkeys.ts src/profile.ts src/support.ts src/totp.ts src/translate.ts
+#: src/browse.ts src/catalog.ts src/comments.ts src/email-change.ts src/index.ts src/language-proposals.ts src/local-auth.ts src/model-catalog.ts src/oauth.ts src/passkeys.ts src/profile.ts src/support.ts src/totp.ts src/translate.ts
 msgid "Not found"
 msgstr ""
 
@@ -281,7 +281,7 @@ msgstr ""
 msgid "See how they work"
 msgstr ""
 
-#: src/browse.ts src/catalog.ts
+#: src/browse.ts src/catalog.ts src/model-catalog.ts
 msgid "Versions"
 msgstr ""
 
@@ -390,11 +390,11 @@ msgstr ""
 msgid "No macros found."
 msgstr ""
 
-#: src/catalog.ts src/translate.ts
+#: src/catalog.ts src/model-catalog.ts src/translate.ts
 msgid "Previous"
 msgstr ""
 
-#: src/catalog.ts src/translate.ts
+#: src/catalog.ts src/model-catalog.ts src/translate.ts
 msgid "Next"
 msgstr ""
 
@@ -424,7 +424,7 @@ msgstr ""
 msgid "All macros"
 msgstr ""
 
-#: src/catalog.ts
+#: src/catalog.ts src/model-catalog.ts
 #, python-brace-format
 msgid "Download {version}"
 msgstr ""
@@ -453,11 +453,11 @@ msgstr ""
 msgid "Upload a single exported macro with a manual trigger, waits or log messages. Review the export for credentials and local settings before uploading."
 msgstr ""
 
-#: src/catalog.ts
+#: src/catalog.ts src/model-catalog.ts
 msgid "Listing name in URL"
 msgstr ""
 
-#: src/catalog.ts
+#: src/catalog.ts src/model-catalog.ts
 msgid "Version"
 msgstr ""
 
@@ -465,7 +465,7 @@ msgstr ""
 msgid "Macro file"
 msgstr ""
 
-#: src/catalog.ts
+#: src/catalog.ts src/model-catalog.ts
 msgid "Publish"
 msgstr ""
 
@@ -481,7 +481,7 @@ msgstr ""
 msgid "Choose a macro file no larger than 256 KiB."
 msgstr ""
 
-#: src/catalog.ts
+#: src/catalog.ts src/model-catalog.ts
 msgid "Enter a lowercase listing name with hyphens and a version such as 1.0.0."
 msgstr ""
 
@@ -489,7 +489,7 @@ msgstr ""
 msgid "Export a manual macro with literal Wait and Log blocks, default settings, and no external dependencies, credentials or local paths."
 msgstr ""
 
-#: src/catalog.ts
+#: src/catalog.ts src/model-catalog.ts
 msgid "Choose an unused version of a listing you own."
 msgstr ""
 
@@ -1301,6 +1301,105 @@ msgstr ""
 msgid "Add a replacement passkey or authenticator app before removing the last one."
 msgstr ""
 
+#: src/model-catalog.ts
+msgid "Detection models"
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "Models that let Blockwork macros find things on screen."
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "Search models"
+msgstr ""
+
+#: src/model-catalog.ts
+#, python-brace-format
+msgid "Finds {labels}"
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "No models found."
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "Publish a model"
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "That model version doesn't exist."
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "All models"
+msgstr ""
+
+#: src/model-catalog.ts
+#, python-brace-format
+msgid "{size} MB"
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "What it finds"
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "Input size"
+msgstr ""
+
+#: src/model-catalog.ts
+#, python-brace-format
+msgid "{size} px"
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "Using it"
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "Install it from Blockwork's model picker on an object detection block, or download the file and add it there."
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "Upload a YOLO-style .onnx detection model, like one trained from Blockwork's detector trainer export."
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "Description"
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "Labels, in class order, separated by commas"
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "Input size in pixels"
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "Model file"
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "Couldn't publish model"
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "Choose a model file no larger than 64 MB."
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "Choose a model file and try again."
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "Give the model a name, its labels in class order and an input size that's a multiple of 32."
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "That file isn't an ONNX model: export the model with format=onnx and try again."
+msgstr ""
+
 #: src/moderation.ts
 msgid "This account can't post."
 msgstr ""
@@ -1470,6 +1569,10 @@ msgstr ""
 
 #: src/pages.ts
 msgid "Macros"
+msgstr ""
+
+#: src/pages.ts
+msgid "Models"
 msgstr ""
 
 #: src/pages.ts

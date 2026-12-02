@@ -70,3 +70,48 @@ cpu_ms = 30000
 [triggers]
 crons = ["17 * * * *"]
 
+
+# Canary: the in-development site at community.canary.blockworked.com, deployed
+# from `dev` (.github/workflows/community-canary.yml). Its own database and
+# bucket, so testing never touches real accounts or packs. Environments don't
+# inherit vars or bindings, so everything is listed again.
+[env.canary]
+name = "blockwork-library-canary"
+workers_dev = false
+routes = [{ pattern = "community.canary.blockworked.com", custom_domain = true }]
+
+[env.canary.vars]
+TRANSLATE_URL = "https://translate.blockworked.com"
+WEBLATE_URL = "https://weblate.blockworked.com"
+WEBLATE_COMPONENTS = "blockwork/ui,blockworked/website,blockworked/community"
+WEBLATE_TRANSLATION_LICENSE = "GPL-3.0-only"
+USERNAME_COOLDOWN_DAYS = "0"
+LOCAL_AUTH_ENABLED = "true"
+AUTH_FROM = "noreply@blockworked.com"
+SITE_URL = "https://community.canary.blockworked.com"
+MAIN_SITE_URL = "https://canary.blockworked.com"
+LIBRARY_NAME = "Blockwork community blocks (canary)"
+ADMINS = "github:39657565"
+# The helpdesk stays on the real site; canary has no support host of its own.
+SUPPORT_URL = "https://support.blockworked.com"
+SUPPORT_FROM = "support@blockworked.com"
+SUPPORT_NOTIFY = ""
+SUPPORT_STAFF = ""
+# Canary sign-ins stay on canary hosts, apart from the real site's cookies.
+COOKIE_DOMAIN = "canary.blockworked.com"
+MACRO_PUBLISH_ENABLED = "true"
+MODEL_PUBLISH_ENABLED = "true"
+
+[[env.canary.d1_databases]]
+binding = "DB"
+database_name = "blockwork-library-canary"
+# Set after `npx wrangler d1 create blockwork-library-canary`.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[env.canary.r2_buckets]]
+binding = "PACKS"
+bucket_name = "blockwork-library-canary"
+
+[env.canary.limits]
+cpu_ms = 30000

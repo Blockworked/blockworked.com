@@ -1,0 +1,53 @@
+name: Community canary
+
+# Deploys `dev` to community.canary.blockworked.com, with its own database and bucket.
+on:
+  push:
+    branches: [dev]
+    paths:
+      - 'apps/community/**'
+      - '.github/workflows/community-canary.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: community-canary
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: apps/community
+
+jobs:
+  deploy:
+    # Turn on with the COMMUNITY_CANARY_ENABLED repo variable once the canary D1 and R2 exist.
+    if: github.repository == 'Blockworked/blockworked.com' && vars.COMMUNITY_CANARY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/community/package-lock.json
+      - run: npm ci
+      - run: npm run i18n:check
+      - run: npm run typecheck
+      - run: npm test
+      - name: Migrate the canary database
+        run: npm run migrate:canary
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Deploy the canary Worker
+        run: npm run deploy:canary
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Seed the official packs
+        run: npm run seed:canary
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
