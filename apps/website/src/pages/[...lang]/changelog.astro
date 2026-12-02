@@ -1,7 +1,8 @@
 ---
 // Rendered at build time from Blockwork's CHANGELOG.md (Keep a Changelog
-// format) on its master branch, richer than the GitHub release bodies,
-// which are generated from it at tag time and are sometimes just a stub.
+// format), richer than the GitHub release bodies, which are generated from it
+// at tag time and are sometimes just a stub. Canary is built from Blockwork's
+// dev branch, so it shows that branch's notes, including the next version.
 import Base from '../../layouts/Base.astro';
 import { Check } from '@lucide/astro';
 import { RELEASES_URL, REPO_URL, changelog, formatDate } from '../../lib/releases';
@@ -9,8 +10,9 @@ import { languagePaths, locale } from '../../lib/i18n';
 
 export const getStaticPaths = languagePaths;
 const { t, th, tag } = locale(Astro.url);
+const canary = Astro.site?.hostname === 'canary.blockworked.com';
 // The notes themselves stay in English: they come from Blockwork's CHANGELOG.md.
-const entries = (await changelog()).map(e => {
+const entries = (await changelog(canary ? 'dev' : 'master')).map(e => {
   const unreleased = e.version.toLowerCase() === 'unreleased';
   return { ...e, unreleased, id: unreleased ? 'unreleased' : e.version, latest: false };
 });

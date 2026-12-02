@@ -103,21 +103,27 @@ export interface ChangelogEntry {
   html: string;
 }
 
-let changelogEntries: Promise<ChangelogEntry[]> | null = null;
+const changelogEntries = new Map<string, Promise<ChangelogEntry[]>>();
 
-/** Blockwork's CHANGELOG.md (Keep a Changelog format) on its master branch,
- *  richer than the GitHub release bodies, which are generated from it at tag
- *  time and are sometimes just a stub. Fetched once per build, for every
- *  language's changelog page. */
-export function changelog(): Promise<ChangelogEntry[]> {
-  changelogEntries ??= fetchChangelog();
-  return changelogEntries;
+/** Blockwork's CHANGELOG.md (Keep a Changelog format) on `ref`, the branch
+ *  behind this site's builds: master for the stable site, dev for canary, so
+ *  canary shows the notes for the code it is built from. Richer than the
+ *  GitHub release bodies, which are generated from it at tag time and are
+ *  sometimes just a stub. Fetched once per build and ref, for every language's
+ *  changelog page. */
+export function changelog(ref = 'master'): Promise<ChangelogEntry[]> {
+  let entries = changelogEntries.get(ref);
+  if (!entries) {
+    entries = fetchChangelog(ref);
+    changelogEntries.set(ref, entries);
+  }
+  return entries;
 }
 
-async function fetchChangelog(): Promise<ChangelogEntry[]> {
+async function fetchChangelog(ref: string): Promise<ChangelogEntry[]> {
   const { marked } = await import('marked');
   try {
-    const res = await fetch(`https://raw.githubusercontent.com/${REPO}/master/CHANGELOG.md`);
+    const res = await fetch(`https://raw.githubusercontent.com/${REPO}/${ref}/CHANGELOG.md`);
     if (!res.ok) throw new Error(`GitHub responded ${res.status}`);
     // The site avoids em-dashes, including in text pulled from Blockwork's changelog.
     const md = (await res.text()).replace(/\s*\u2014\s*/g, ', ');
