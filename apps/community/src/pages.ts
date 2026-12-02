@@ -77,6 +77,32 @@ code, pre { font-family: var(--mono); }
 .subbar nav { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
 .subbar nav a { padding: 6px 10px; border-radius: var(--radius); font-size: 13px; color: var(--muted); transition: background 120ms var(--ease), color 120ms var(--ease); }
 .subbar nav a:hover { background: var(--hover); color: var(--fg); text-decoration: none; }
+.subbar nav .library-create { margin-inline-start: 4px; color: #fff; padding: 0 10px; }
+.subbar nav .library-create:hover { background: var(--accent-light); color: #fff; }
+.library-account { position: relative; margin-inline-start: 4px; }
+.library-account summary {
+  display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 8px;
+  border-radius: var(--radius); font-size: 13px; font-weight: 600; list-style: none; cursor: pointer;
+}
+.library-account summary::-webkit-details-marker { display: none; }
+.library-account summary:hover, .library-account[open] summary { background: var(--hover); }
+.library-account summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.library-account summary span { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library-account summary svg, .library-account summary img { flex-shrink: 0; }
+.library-account summary img { object-fit: cover; }
+.library-account-menu {
+  position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 2;
+  display: grid; min-width: 178px; padding: 5px; background: var(--bg3);
+  border: 1px solid var(--border); border-radius: 8px;
+}
+.subbar nav .library-account-menu a, .library-account-menu button {
+  display: flex; justify-content: flex-start; align-items: center; width: 100%; min-height: 34px;
+  padding: 0 8px; border: 0; border-radius: var(--radius); background: transparent;
+  color: var(--fg); font-size: 13px; white-space: nowrap;
+}
+.library-account-menu button:hover { background: var(--hover); }
+.library-account-menu form { border-top: 1px solid var(--glass-border); margin-top: 4px; padding-top: 4px; }
+
 .who { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px 0 10px; font-size: 13px; font-weight: 600; }
 ${SITE_NAV_CSS}
 .settings-layout { display: grid; grid-template-columns: 150px minmax(0,1fr); gap: 24px; margin-top: 24px; }
@@ -148,6 +174,7 @@ img.avatar { width: 22px; height: 22px; border-radius: 50%; }
   .site-header .container, .site-footer .container { padding: 0 16px; }
   .who { display: none; }
   .subbar nav a { padding: 6px 8px; }
+  .library-account { margin-inline-start: auto; }
 }
 ${BROWSE_CSS}
 ${SUPPORT_CSS}
@@ -164,12 +191,21 @@ export interface Shell {
   place?: NavPlace;
 }
 
+const LIBRARY_ICON = 'width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
+
 export function libraryShell(user: User | null, admin: boolean): Shell {
   const nav = user
-    ? `<a href="/translate">${t('Translate')}</a><a href="/submit">${t('Submit a pack')}</a><a href="/me">${t('My packs')}</a><a href="/account">${t('Account settings')}</a>${admin ? `<a href="/admin">${t('Review')}</a>` : ""}
-       <span class="who">${user.avatar ? `<img class="avatar" src="${esc(user.avatar)}" alt="">` : ""}${esc(user.name)}</span>
-       <form class="inline" method="post" action="/auth/logout"><button class="ghost">${t('Sign out')}</button></form>`
-    : `<a href="/translate">${t('Translate')}</a><a href="/login">${t('Sign in')}</a>`;
+    ? `<a class="button primary library-create" href="/submit"><svg ${LIBRARY_ICON}><path d="M5 12h14M12 5v14"/></svg>${t('Create')}</a>
+       <details class="library-account">
+         <summary>${user.avatar ? `<img class="avatar" src="${esc(user.avatar)}" alt="">` : `<svg ${LIBRARY_ICON}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`}<span>${esc(user.name)}</span><svg ${LIBRARY_ICON}><path d="m6 9 6 6 6-6"/></svg></summary>
+         <div class="library-account-menu">
+           <a href="/me">${t('My packs')}</a>
+           <a href="/account">${t('Account settings')}</a>
+           ${admin ? `<a href="/admin">${t('Review')}</a>` : ''}
+           <form method="post" action="/auth/logout"><button type="submit">${t('Sign out')}</button></form>
+         </div>
+       </details>`
+    : `<a href="/login">${t('Sign in')}</a>`;
   return { name: tp("Community blocks"), href: "/", nav: `<a href="/">${t("Block packs")}</a><a href="/macros">${t("Macros")}</a><a href="/models">${t("Models")}</a>${nav}`, site: tp("Blockwork community blocks") };
 }
 

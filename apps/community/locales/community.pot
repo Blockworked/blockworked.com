@@ -227,7 +227,7 @@ msgstr ""
 msgid "Packs of blocks people made for Blockwork."
 msgstr ""
 
-#: src/browse.ts src/index.ts src/pages.ts
+#: src/browse.ts src/index.ts
 msgid "Submit a pack"
 msgstr ""
 
@@ -1555,8 +1555,8 @@ msgstr ""
 msgid "The pack's blocks are broken."
 msgstr ""
 
-#: src/pages.ts src/site-nav.ts
-msgid "Translate"
+#: src/pages.ts
+msgid "Create"
 msgstr ""
 
 #: src/pages.ts src/support.ts
@@ -1749,6 +1749,10 @@ msgstr ""
 
 #: src/site-nav.ts src/support.ts
 msgid "Support"
+msgstr ""
+
+#: src/site-nav.ts
+msgid "Translate"
 msgstr ""
 
 #: src/site-nav.ts
