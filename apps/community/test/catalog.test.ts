@@ -164,6 +164,17 @@ test("catalog publishing and exact downloads coexist with installed pack clients
     assert.match(modelHtml, /exit sign/);
     assert.match(await (await get("/models")).text(), /href="\/models\/front-doors"/);
 
+    // A prebuilt app test can consume the exact fixture from this same Worker.
+    const appTest = process.env.COMMUNITY_MACRO_APP_TEST;
+    if (appTest) {
+      await new Promise<void>((resolve, reject) => {
+        const child = spawn(appTest, ["--ignored", "--exact", "community_macros::tests::worker_catalog_import_reopens_an_editable_copy"],
+          { stdio: "inherit", env: { ...process.env, BLOCKWORK_COMMUNITY_URL: origin } });
+        child.on("error", reject);
+        child.on("exit", code => code === 0 ? resolve() : reject(new Error(`App fixture test exited with ${code}`)));
+      });
+    }
+
     await t.test("members submit macros and models for private review", async () => {
       const session = (id: string) => ({ Cookie: `session=fixture-${id}` });
       const read = (path: string, id: string) => mf!.dispatchFetch(origin + path, { headers: session(id), redirect: "manual" });
@@ -278,17 +289,6 @@ test("catalog publishing and exact downloads coexist with installed pack clients
         .bind(hash(`ip::${network}`).slice(0, 32), now).run();
       assert.equal((await submit("model", "blocked-model", "member", "1.0.0", { "CF-Connecting-IP": network })).status, 403);
     });
-
-    // A prebuilt app test can consume the exact fixture from this same Worker.
-    const appTest = process.env.COMMUNITY_MACRO_APP_TEST;
-    if (appTest) {
-      await new Promise<void>((resolve, reject) => {
-        const child = spawn(appTest, ["--ignored", "--exact", "community_macros::tests::worker_catalog_import_reopens_an_editable_copy"],
-          { stdio: "inherit", env: { ...process.env, BLOCKWORK_COMMUNITY_URL: origin } });
-        child.on("error", reject);
-        child.on("exit", code => code === 0 ? resolve() : reject(new Error(`App fixture test exited with ${code}`)));
-      });
-    }
 
     await r2.put(`catalog/macro/${first.sha256}.macro`, Buffer.alloc(fixture.byteLength));
     assert.equal((await get(dl)).status, 502);
