@@ -228,7 +228,7 @@ export async function home(env: Env, user: User | null, admin: boolean, params: 
     admin,
     `<section class="hero"><h1>${t('Community blocks')}</h1>
      <p>${t('Packs of blocks people made for Blockwork.')}</p>
-     <p class="actions"><a class="button primary large" href="/submit">${t('Submit a pack')}</a><span>${t('Install packs in Blockwork from {place}', { place: raw(`<kbd>${t('My Blocks')}${CHEVRON}${t('Browse')}</kbd>`) })}</span></p></section>
+     <p class="actions"><span>${t('Install packs in Blockwork from {place}', { place: raw(`<kbd>${t('My Blocks')}${CHEVRON}${t('Browse')}</kbd>`) })}</span></p></section>
      ${filterForm(f)}${summary}<div class="pack-list">${list}</div>${await backgroundRenders(env, admin)}`,
   );
 }

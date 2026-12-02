@@ -227,10 +227,6 @@ msgstr ""
 msgid "Packs of blocks people made for Blockwork."
 msgstr ""
 
-#: src/browse.ts src/index.ts
-msgid "Submit a pack"
-msgstr ""
-
 #: src/browse.ts
 #, python-brace-format
 msgid "Install packs in Blockwork from {place}"
@@ -623,6 +619,10 @@ msgstr ""
 
 #: src/index.ts
 msgid "We'll take a look. Reports stay private."
+msgstr ""
+
+#: src/index.ts
+msgid "Submit a pack"
 msgstr ""
 
 #: src/index.ts src/pages.ts

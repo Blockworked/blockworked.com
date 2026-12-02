@@ -174,7 +174,6 @@ img.avatar { width: 22px; height: 22px; border-radius: 50%; }
   .site-header .container, .site-footer .container { padding: 0 16px; }
   .who { display: none; }
   .subbar nav a { padding: 6px 8px; }
-  .library-account { margin-inline-start: auto; }
 }
 ${BROWSE_CSS}
 ${SUPPORT_CSS}
@@ -194,9 +193,9 @@ export interface Shell {
 const LIBRARY_ICON = 'width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
 
 export function libraryShell(user: User | null, admin: boolean): Shell {
-  const nav = user
-    ? `<a class="button primary library-create" href="/submit"><svg ${LIBRARY_ICON}><path d="M5 12h14M12 5v14"/></svg>${t('Create')}</a>
-       <details class="library-account">
+  const create = `<a class="button primary library-create" href="/submit"><svg ${LIBRARY_ICON}><path d="M5 12h14M12 5v14"/></svg>${t('Create')}</a>`;
+  const account = user
+    ? `<details class="library-account">
          <summary>${user.avatar ? `<img class="avatar" src="${esc(user.avatar)}" alt="">` : `<svg ${LIBRARY_ICON}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`}<span>${esc(user.name)}</span><svg ${LIBRARY_ICON}><path d="m6 9 6 6 6-6"/></svg></summary>
          <div class="library-account-menu">
            <a href="/me">${t('My packs')}</a>
@@ -206,7 +205,7 @@ export function libraryShell(user: User | null, admin: boolean): Shell {
          </div>
        </details>`
     : `<a href="/login">${t('Sign in')}</a>`;
-  return { name: tp("Community blocks"), href: "/", nav, site: tp("Blockwork community blocks") };
+  return { name: tp("Community blocks"), href: "/", nav: create + account, site: tp("Blockwork community blocks") };
 }
 
 export function page(title: string, user: User | null, admin: boolean, body: string, status = 200, shell = libraryShell(user, admin)): Response {
