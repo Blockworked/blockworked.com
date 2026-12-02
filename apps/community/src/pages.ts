@@ -206,7 +206,7 @@ export function libraryShell(user: User | null, admin: boolean): Shell {
          </div>
        </details>`
     : `<a href="/login">${t('Sign in')}</a>`;
-  return { name: tp("Community blocks"), href: "/", nav: `<a href="/">${t("Block packs")}</a><a href="/macros">${t("Macros")}</a><a href="/models">${t("Models")}</a>${nav}`, site: tp("Blockwork community blocks") };
+  return { name: tp("Community blocks"), href: "/", nav, site: tp("Blockwork community blocks") };
 }
 
 export function page(title: string, user: User | null, admin: boolean, body: string, status = 200, shell = libraryShell(user, admin)): Response {

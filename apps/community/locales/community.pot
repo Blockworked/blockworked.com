@@ -1346,18 +1346,6 @@ msgid "Sign out"
 msgstr ""
 
 #: src/pages.ts
-msgid "Block packs"
-msgstr ""
-
-#: src/pages.ts
-msgid "Macros"
-msgstr ""
-
-#: src/pages.ts
-msgid "Models"
-msgstr ""
-
-#: src/pages.ts
 msgid "Blockwork community blocks"
 msgstr ""
 
