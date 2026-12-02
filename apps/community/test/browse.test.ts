@@ -8,9 +8,9 @@ import { blockPicture, blockPictures, decodePicture } from "../src/renders.ts";
 import type { Env } from "../src/index.ts";
 
 const row = (o: Partial<ListedPack>): ListedPack => ({
-  id: 1, pack_id: "p", sha256: "", name: "P", description: "", version: "1", blocks: "[]", capabilities: "[]",
-  status: "approved", reason: "", submitted_by: "u", submitted_at: 0, author: "someone", owner_id: "u",
-  author_public_id: "x", author_avatar: "", pack_created_at: 0, comments: 0, ...o,
+  pack_id: "p", sha256: "", name: "P", description: "", version: "1", blocks: "[]", renders: "", capabilities: "[]",
+  submitted_at: 0, author: "someone", owner_id: "u",
+  author_public_id: "x", pack_created_at: 0, comments: 0, ...o,
 });
 const packs = [
   row({ pack_id: "clipboard", name: "Clipboard tools", blocks: '["clean clipboard whitespace"]', capabilities: '["clipboard"]', submitted_at: 3, comments: 1 }),
@@ -33,9 +33,12 @@ test("Community shares the masthead and search across catalog tabs", () => {
 });
 
 test("pack listings skip legacy block view hydration", async () => {
-  const legacy = row({ block_views: "", sha256: "a".repeat(64) });
+  const legacy = { ...row({ sha256: "a".repeat(64) }), block_views: "" };
   const env = {
-    DB: { prepare: () => ({ all: async () => ({ results: [legacy] }) }) },
+    DB: { prepare: (sql: string) => {
+      assert.doesNotMatch(sql, /v\.\*|v\.block_views/);
+      return { all: async () => ({ results: [legacy] }) };
+    } },
   } as unknown as Env;
   assert.deepEqual(await published(env), [legacy]);
 });
