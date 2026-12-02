@@ -23,7 +23,7 @@ test("catalog publishing and exact downloads coexist with installed pack clients
       rootPath: build, modulesRoot: build, modules: [{ type: "ESModule", path: join(build, "index.js") }],
       compatibilityDate: "2026-10-01", compatibilityFlags: ["nodejs_als"],
       d1Databases: ["DB"], r2Buckets: ["PACKS"],
-      bindings: { SITE_URL: "http://localhost", ADMINS: "local:staff,local:staff2", LIBRARY_NAME: "Fixture library", MACRO_PUBLISH_ENABLED: "true" },
+      bindings: { SITE_URL: "http://localhost", ADMINS: "local:staff,local:staff2", LIBRARY_NAME: "Fixture library", MACRO_PUBLISH_ENABLED: "true", MODEL_PUBLISH_ENABLED: "true" },
       outboundService: () => new Response("Unexpected outbound request", { status: 502 }),
     };
     mf = new Miniflare(convertV4MiniflareOptions(opts));
@@ -116,6 +116,41 @@ test("catalog publishing and exact downloads coexist with installed pack clients
     assert.match(await (await get("/macros/first-run?version=1.0.0")).text(), /Log Finished/);
     const dl = catalog + "/first-run/versions/1.0.0/download";
     assert.deepEqual(Buffer.from(await (await get(dl)).arrayBuffer()), fixture);
+
+    // Detection models share the catalog tables under their own kind.
+    const models = "/api/catalog/v1/models";
+    const onnx = Buffer.concat([Buffer.from([0x08, 0x07]), Buffer.alloc(64, 1)]);
+    const postModel = (bytes: Buffer, fields: Record<string, string> = {}, cookie = "fixture-staff") => {
+      const form = new FormData();
+      const values = { slug: "front-doors", version: "1.0.0", name: "Front doors", description: "Finds doors <fast>", labels: "door, exit sign", input_size: "320", ...fields };
+      for (const [key, value] of Object.entries(values)) form.append(key, value);
+      form.append("model", new Blob([bytes]), "fixture.onnx");
+      return fetch(origin + "/admin/models/publish", {
+        method: "POST", body: form, redirect: "manual", headers: { Cookie: `session=${cookie}`, Origin: origin },
+      });
+    };
+    assert.equal((await postModel(onnx, {}, "fixture-member")).status, 404);
+    assert.equal((await postModel(Buffer.from("not a model at all, just text"))).status, 400);
+    assert.equal((await postModel(onnx, { labels: "" })).status, 400);
+    assert.equal((await postModel(onnx, { input_size: "300" })).status, 400);
+    assert.equal((await postModel(onnx, { slug: "first-run" })).status, 303);
+    const published = await postModel(onnx);
+    assert.equal(published.status, 303, (await published.text()).match(/<main>.*<\/main>/)?.[0]);
+    assert.equal((await postModel(onnx)).status, 409);
+    const model = await (await get(models + "/front-doors/versions/1.0.0")).json();
+    assert.equal(model.kind, "model");
+    assert.equal(model.sha256, hash(onnx));
+    assert.deepEqual(model.metadata, { name: "Front doors", description: "Finds doors <fast>", labels: ["door", "exit sign"], input_size: 320 });
+    assert.deepEqual((await (await get(models + "?q=door")).json()).items.map((i: { slug: string }) => i.slug), ["front-doors", "first-run"]);
+    assert.deepEqual(Buffer.from(await (await get(models + "/front-doors/versions/1.0.0/download")).arrayBuffer()), onnx);
+    // A model listing never shows up as a macro, and the reverse.
+    assert.equal((await get(catalog + "/front-doors")).status, 404);
+    assert.equal((await (await get(models + "/first-run")).json()).latest.kind, "model");
+    assert.equal((await (await get(catalog + "/first-run")).json()).latest.kind, "macro");
+    const modelHtml = (await (await get("/models/front-doors")).text()).split("<main>")[1].split("</main>")[0];
+    assert.match(modelHtml, /Finds doors &#60;fast&#62;/);
+    assert.match(modelHtml, /exit sign/);
+    assert.match(await (await get("/models")).text(), /href="\/models\/front-doors"/);
 
     // A prebuilt app test can consume the exact fixture from this same Worker.
     const appTest = process.env.COMMUNITY_MACRO_APP_TEST;

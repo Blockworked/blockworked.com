@@ -7,12 +7,22 @@ import { inspectMacro, MAX_MACRO_BYTES, type MacroMetadata } from "./macro-relea
 import { note } from "./moderation.ts";
 import { capabilityList, esc, message, page } from "./pages.ts";
 
-const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const VERSION = /^(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})$/;
-const kind = "macro";
-const api = "/api/catalog/v1/macros";
+export const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const VERSION = /^(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})$/;
+// What each catalog section stores: its kind column, API path, file and size cap.
+export interface Kind {
+  kind: "macro" | "model";
+  api: string;
+  extension: string;
+  maxBytes: number;
+  noun: string;
+}
+export const MACROS: Kind = { kind: "macro", api: "/api/catalog/v1/macros", extension: "macro", maxBytes: MAX_MACRO_BYTES, noun: "macro" };
+export const MODELS: Kind = { kind: "model", api: "/api/catalog/v1/models", extension: "onnx", maxBytes: 64 * 1024 * 1024, noun: "model" };
+const kind = MACROS.kind;
+const api = MACROS.api;
 
-interface ReleaseRow {
+export interface ReleaseRow {
   slug: string;
   version: string;
   sha256: string;
@@ -30,16 +40,17 @@ const visible = `SELECT r.*, u.name AS publisher, coalesce(u.username, u.public_
   WHERE a.kind = ? AND a.listed = 1 AND u.banned = 0 AND u.shadowbanned = 0
     AND u.deactivated_at = 0 AND u.deleted_at = 0`;
 
-function release(row: ReleaseRow) {
+export function release<M = MacroMetadata>(row: ReleaseRow, spec: Kind = MACROS) {
   const { slug, version, sha256, byte_length, published_at } = row;
   return {
-    kind, slug, version, sha256, byte_length, published_at,
+    kind: spec.kind, slug, version, sha256, byte_length, published_at,
     publisher: { name: row.publisher, id: row.publisher_slug },
-    metadata: JSON.parse(row.metadata) as MacroMetadata,
+    metadata: JSON.parse(row.metadata) as M,
   };
 }
 
-async function latest(env: Env, query: string, pageNumber: number) {
+export async function latest<M = MacroMetadata>(env: Env, query: string, pageNumber: number, spec: Kind = MACROS) {
+  const kind = spec.kind;
   const { results } = await env.DB.prepare(`${visible}
     AND r.id = (SELECT max(id) FROM catalog_releases WHERE kind = a.kind AND slug = a.slug)
     AND (instr(lower(json_extract(r.metadata, '$.name')), lower(?)) > 0
@@ -47,50 +58,51 @@ async function latest(env: Env, query: string, pageNumber: number) {
       OR instr(lower(u.name), lower(?)) > 0 OR instr(a.slug, lower(?)) > 0)
     ORDER BY r.id DESC LIMIT 51 OFFSET ?`)
     .bind(kind, query, query, query, query, (pageNumber - 1) * 50).all<ReleaseRow>();
-  return { items: results.slice(0, 50).map(release), next_page: results.length > 50 ? pageNumber + 1 : null };
+  return { items: results.slice(0, 50).map(row => release<M>(row, spec)), next_page: results.length > 50 ? pageNumber + 1 : null };
 }
 
-async function versions(env: Env, slug: string) {
+export async function versions<M = MacroMetadata>(env: Env, slug: string, spec: Kind = MACROS) {
   const { results } = await env.DB.prepare(`${visible} AND a.slug = ? ORDER BY r.id DESC LIMIT 50`)
-    .bind(kind, slug).all<ReleaseRow>();
-  return results.map(release);
+    .bind(spec.kind, slug).all<ReleaseRow>();
+  return results.map(row => release<M>(row, spec));
 }
 
-async function exact(env: Env, slug: string, version: string) {
+export async function exact(env: Env, slug: string, version: string, spec: Kind = MACROS) {
   return env.DB.prepare(`${visible} AND a.slug = ? AND r.version = ?`)
-    .bind(kind, slug, version).first<ReleaseRow>();
+    .bind(spec.kind, slug, version).first<ReleaseRow>();
 }
 
-function objectKey(hash: string): string {
-  return `catalog/${kind}/${hash}.macro`;
+export function objectKey(hash: string, spec: Kind = MACROS): string {
+  return `catalog/${spec.kind}/${hash}.${spec.extension}`;
 }
 
-async function digest(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+export async function digest(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return Array.from(hash, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function download(env: Env, row: ReleaseRow): Promise<Response> {
-  if (row.byte_length <= 0 || row.byte_length > MAX_MACRO_BYTES || !/^[a-f0-9]{64}$/.test(row.sha256)) {
-    return json({ error: "The macro file failed verification: try again later or pick another version." }, 502);
+async function download(env: Env, row: ReleaseRow, spec: Kind): Promise<Response> {
+  const failed = `The ${spec.noun} file failed verification: try again later or pick another version.`;
+  if (row.byte_length <= 0 || row.byte_length > spec.maxBytes || !/^[a-f0-9]{64}$/.test(row.sha256)) {
+    return json({ error: failed }, 502);
   }
-  const object = await env.PACKS.get(objectKey(row.sha256));
-  if (!object || object.size !== row.byte_length) return json({ error: "The macro file is unavailable: try again later or pick another version." }, 502);
+  const object = await env.PACKS.get(objectKey(row.sha256, spec));
+  if (!object || object.size !== row.byte_length) return json({ error: `The ${spec.noun} file is unavailable: try again later or pick another version.` }, 502);
   const bytes = await object.arrayBuffer();
   if (bytes.byteLength !== row.byte_length || await digest(new Uint8Array(bytes)) !== row.sha256) {
-    return json({ error: "The macro file failed verification: try again later or pick another version." }, 502);
+    return json({ error: failed }, 502);
   }
   return new Response(bytes, {
     headers: {
       "Cache-Control": "no-store",
       "Content-Type": "application/octet-stream",
       "Content-Length": String(bytes.byteLength),
-      "Content-Disposition": `attachment; filename="${row.slug}-${row.version}.macro"`,
+      "Content-Disposition": `attachment; filename="${row.slug}-${row.version}.${spec.extension}"`,
     },
   });
 }
 
-function filters(url: URL) {
+export function filters(url: URL) {
   const number = Number(url.searchParams.get("page"));
   return {
     query: url.searchParams.get("q")?.trim().slice(0, 100) ?? "",
@@ -100,26 +112,29 @@ function filters(url: URL) {
 
 export async function catalogApi(req: Request, env: Env, url: URL): Promise<Response | null> {
   const path = url.pathname;
-  if (path !== api && !path.startsWith(api + "/")) return null;
+  const spec = [MACROS, MODELS].find(k => path === k.api || path.startsWith(k.api + "/"));
+  if (!spec) return null;
+  const api = spec.api;
+  const Noun = spec.noun[0].toUpperCase() + spec.noun.slice(1);
   if (req.method !== "GET") return json({ error: "Method not allowed: use GET." }, 405);
   if (path === api) {
     const { query, pageNumber } = filters(url);
-    return json(await latest(env, query, pageNumber));
+    return json(await latest(env, query, pageNumber, spec));
   }
   const [, slug, selection, version, file, extra] = path.slice(api.length).split("/");
   if (!slug || slug.length > 64 || !SLUG.test(slug) || extra !== undefined) {
-    return json({ error: "Macro not found: check the listing name or search the catalog." }, 404);
+    return json({ error: `${Noun} not found: check the listing name or search the catalog.` }, 404);
   }
   if (selection === undefined) {
-    const releases = await versions(env, slug);
+    const releases = await versions(env, slug, spec);
     return releases.length ? json({ latest: releases[0], versions: releases.map(r => r.version) })
-      : json({ error: "Macro not found: check the listing name or search the catalog." }, 404);
+      : json({ error: `${Noun} not found: check the listing name or search the catalog.` }, 404);
   }
   if (selection === "versions" && VERSION.test(version ?? "") && (file === undefined || file === "download")) {
-    const row = await exact(env, slug, version);
-    if (row) return file ? download(env, row) : json(release(row));
+    const row = await exact(env, slug, version, spec);
+    if (row) return file ? download(env, row, spec) : json(release(row, spec));
   }
-  return json({ error: "Macro version not found: pick a version from the listing." }, 404);
+  return json({ error: `${Noun} version not found: pick a version from the listing.` }, 404);
 }
 
 export async function macroBrowse(env: Env, user: User | null, admin: boolean, url: URL): Promise<Response> {

@@ -100,6 +100,8 @@ SUPPORT_NOTIFY = ""
 SUPPORT_STAFF = ""
 # Canary sign-ins stay on canary hosts, apart from the real site's cookies.
 COOKIE_DOMAIN = "canary.blockworked.com"
+MACRO_PUBLISH_ENABLED = "true"
+MODEL_PUBLISH_ENABLED = "true"
 
 [[env.canary.d1_databases]]
 binding = "DB"
