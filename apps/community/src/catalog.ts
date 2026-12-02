@@ -1,5 +1,5 @@
 import { json } from "./api.ts";
-import { authorLink, catalogSearch, catalogTabs } from "./browse.ts";
+import { authorLink, catalogHeader } from "./browse.ts";
 import type { User } from "./auth.ts";
 import type { Env } from "./index.ts";
 import { t, tp } from "./i18n.ts";
@@ -141,9 +141,8 @@ export async function macroBrowse(env: Env, user: User | null, admin: boolean, u
   const { query, pageNumber } = filters(url);
   const { items, next_page } = await latest(env, query, pageNumber);
   const pageLink = (n: number) => "/macros?" + new URLSearchParams({ q: query, page: String(n) }).toString().replaceAll("&", "&amp;");
-  return page(tp("Community macros"), user, admin,
-    `<section class="hero catalog-intro"><h1>${t("Community macros")}</h1><p>${t("Browse workflows for Blockwork.")}</p></section>
-    ${catalogTabs("/macros")}${catalogSearch("/macros", query, t("Search macros"))}
+  return page(tp("Community"), user, admin,
+    `${catalogHeader("/macros", query)}
     <div class="pack-list">${items.map(item => `<article class="block-item">
       <h2><a href="/macros/${item.slug}">${esc(item.metadata.name)}</a> <span class="version">${item.version}</span></h2>
       <p class="muted">${esc(item.publisher.name)}</p><p>${esc(item.metadata.description)}</p>

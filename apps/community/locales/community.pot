@@ -165,14 +165,6 @@ msgstr ""
 msgid "Nothing risky"
 msgstr ""
 
-#: src/browse.ts
-msgid "Search packs"
-msgstr ""
-
-#: src/browse.ts
-msgid "Search packs, blocks and authors"
-msgstr ""
-
 #: src/browse.ts src/catalog.ts
 msgid "Permissions"
 msgstr ""
@@ -185,8 +177,8 @@ msgstr ""
 msgid "Official only"
 msgstr ""
 
-#: src/browse.ts src/translate.ts
-msgid "Search"
+#: src/browse.ts
+msgid "Search Community"
 msgstr ""
 
 #: src/browse.ts
@@ -203,6 +195,18 @@ msgstr ""
 
 #: src/browse.ts
 msgid "Catalog"
+msgstr ""
+
+#: src/browse.ts src/catalog.ts src/model-catalog.ts src/pages.ts src/site-nav.ts
+msgid "Community"
+msgstr ""
+
+#: src/browse.ts
+msgid "Find block packs, macros, and detection models for Blockwork."
+msgstr ""
+
+#: src/browse.ts src/translate.ts
+msgid "Search"
 msgstr ""
 
 #: src/browse.ts
@@ -233,27 +237,6 @@ msgstr ""
 
 #: src/browse.ts
 msgid "See every pack"
-msgstr ""
-
-#: src/browse.ts src/pages.ts
-msgid "Community blocks"
-msgstr ""
-
-#: src/browse.ts
-msgid "Packs of blocks people made for Blockwork."
-msgstr ""
-
-#: src/browse.ts
-#, python-brace-format
-msgid "Install packs in Blockwork from {place}"
-msgstr ""
-
-#: src/browse.ts
-msgid "My Blocks"
-msgstr ""
-
-#: src/browse.ts
-msgid "Browse"
 msgstr ""
 
 #: src/browse.ts src/site-nav.ts
@@ -384,18 +367,6 @@ msgstr[1] ""
 
 #: src/browse.ts
 msgid "No packs listed yet."
-msgstr ""
-
-#: src/catalog.ts
-msgid "Community macros"
-msgstr ""
-
-#: src/catalog.ts
-msgid "Browse workflows for Blockwork."
-msgstr ""
-
-#: src/catalog.ts
-msgid "Search macros"
 msgstr ""
 
 #: src/catalog.ts
@@ -1318,18 +1289,6 @@ msgid "Add a replacement passkey or authenticator app before removing the last o
 msgstr ""
 
 #: src/model-catalog.ts
-msgid "Detection models"
-msgstr ""
-
-#: src/model-catalog.ts
-msgid "Models that let Blockwork macros find things on screen."
-msgstr ""
-
-#: src/model-catalog.ts
-msgid "Search models"
-msgstr ""
-
-#: src/model-catalog.ts
 #, python-brace-format
 msgid "Finds {labels}"
 msgstr ""
@@ -1580,10 +1539,6 @@ msgid "Sign out"
 msgstr ""
 
 #: src/pages.ts
-msgid "Blockwork community blocks"
-msgstr ""
-
-#: src/pages.ts
 msgid "Doesn't use any blocks that need permission."
 msgstr ""
 
@@ -1745,10 +1700,6 @@ msgstr ""
 
 #: src/site-nav.ts
 msgid "Changelog"
-msgstr ""
-
-#: src/site-nav.ts
-msgid "Community"
 msgstr ""
 
 #: src/site-nav.ts src/support.ts

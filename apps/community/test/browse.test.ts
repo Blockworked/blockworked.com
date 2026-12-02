@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { filterPacks, matchScore, readFilters, type ListedPack } from "../src/browse.ts";
+import { catalogHeader, filterPacks, matchScore, published, readFilters, type ListedPack } from "../src/browse.ts";
 import { checkComment, commentHtml, MAX_COMMENT } from "../src/comments.ts";
 import { highlightJson, packSource } from "../src/source.ts";
 import { blockPicture, blockPictures, decodePicture } from "../src/renders.ts";
+import type { Env } from "../src/index.ts";
 
 const row = (o: Partial<ListedPack>): ListedPack => ({
   id: 1, pack_id: "p", sha256: "", name: "P", description: "", version: "1", blocks: "[]", capabilities: "[]",
@@ -17,6 +18,27 @@ const packs = [
   row({ pack_id: "math", name: "Math", blocks: '["clamp (n)"]', owner_id: "blockwork:team", comments: 4 }),
 ];
 const names = (f: string) => filterPacks(packs, readFilters(new URLSearchParams(f))).map((p) => p.pack_id);
+
+test("Community shares the masthead and search across catalog tabs", () => {
+  for (const path of ["/", "/macros", "/models"] as const) {
+    const html = catalogHeader(path, '"<test>"');
+    assert.match(html, /<h1>Community<\/h1>/);
+    assert.ok(html.includes(`href="${path}" aria-current="page"`));
+    assert.equal(html.match(/aria-current="page"/g)?.length, 1);
+    assert.ok(html.indexOf('class="catalog-tabs"') < html.indexOf('role="search"'));
+    assert.ok(html.includes(`action="${path}" role="search"`));
+    assert.ok(html.includes('aria-label="Search Community"'));
+    assert.ok(html.includes('value="&#34;&#60;test&#62;&#34;"'));
+  }
+});
+
+test("pack listings skip legacy block view hydration", async () => {
+  const legacy = row({ block_views: "", sha256: "a".repeat(64) });
+  const env = {
+    DB: { prepare: () => ({ all: async () => ({ results: [legacy] }) }) },
+  } as unknown as Env;
+  assert.deepEqual(await published(env), [legacy]);
+});
 
 test("filters read from the query string fall back to safe values", () => {
   assert.deepEqual(readFilters(new URLSearchParams("")), { q: "", uses: "", official: false, sort: "name" });
