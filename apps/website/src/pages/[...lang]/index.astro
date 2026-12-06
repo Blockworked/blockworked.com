@@ -219,17 +219,10 @@ const ctaLogo = await logoAt(88);
     color: color-mix(in srgb, var(--blockstitch-text) 85%, var(--blockstitch-text-dim));
     text-wrap: pretty;
   }
-  /* The capture is the strand alone on a transparent background (4x the
-     editor's size), so the card supplies the canvas color and even padding. */
-  .hero-script {
-    margin: 0;
-    padding: 28px 32px;
-    border-radius: 14px;
-    background: var(--blockstitch-canvas);
-    border: 1px solid var(--blockstitch-glass-border);
-    box-shadow: var(--blockstitch-shadow-md);
-  }
-  .hero-script img { display: block; width: 346px; max-width: 100%; height: auto; margin: 0 auto; }
+  /* The strand alone on a transparent background (4x the editor's size),
+     sitting straight on the page. */
+  .hero-script { margin: 0; }
+  .hero-script img { display: block; width: 346px; max-width: 100%; height: auto; }
   :root[data-theme="light"] .hero-script .on-dark,
   :root:not([data-theme="light"]) .hero-script .on-light { display: none; }
   /* Spacing grows between groups: logo + tagline, then the description, then the actions. */
