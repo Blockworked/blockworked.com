@@ -198,9 +198,14 @@ const platforms: Platform[] = ['windows', 'macos', 'linux'];
     if (!nightly) return res.json();
 
     const releases: GitHubRelease[] = await res.json();
-    const release = releases.find(candidate =>
-      candidate.prerelease && !candidate.draft && /^nightly-[0-9a-f]{12}$/.test(candidate.tag_name),
-    );
+    // The releases API orders by created_at, and every nightly release shares
+    // one (they were created together), so the first match can be the oldest
+    // nightly. Pick the most recently published one instead.
+    const release = releases
+      .filter(candidate =>
+        candidate.prerelease && !candidate.draft && /^nightly-[0-9a-f]{12}$/.test(candidate.tag_name),
+      )
+      .sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))[0];
     if (!release) throw new Error('No nightly release found');
     return release;
   }
