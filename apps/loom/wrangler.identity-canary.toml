@@ -1,0 +1,21 @@
+# Private RPC bridge until the Community canary exports LoomIdentity.
+name = "blockloom-identity-canary"
+main = "scripts/cloudflare-identity.ts"
+compatibility_date = "2026-10-01"
+compatibility_flags = ["nodejs_als"]
+workers_dev = false
+preview_urls = false
+routes = []
+
+[vars]
+SITE_URL = "https://community.canary.blockworked.com"
+LOOM_URL = "https://loom.canary.blockworked.com"
+ADMINS = "github:39657565"
+
+# Existing Community canary. The identity method only issues SELECTs.
+# Never run migrations using this config.
+[[d1_databases]]
+binding = "DB"
+database_name = "blockwork-library-canary"
+database_id = "8ddb1f13-e306-45fe-9150-9804a487f4bb"
+migrations_dir = "no-identity-migrations"

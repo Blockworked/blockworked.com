@@ -1,0 +1,99 @@
+# Blockloom Community canary
+
+The public canary address is `https://loom.canary.blockworked.com`. Run commands from
+`apps/loom`. The standalone editor and local development configs have no canary
+bindings. No workflow deploys this directory on push.
+
+| Purpose | Canary resource |
+| --- | --- |
+| HTTP and static assets | `blockloom-community-canary`, configured by `wrangler.canary.toml` |
+| Project metadata | D1 `blockloom-projects-canary`, binding `DB` |
+| Private project bytes | R2 `blockloom-projects-canary`, binding `PROJECTS` |
+| Account RPC | `blockloom-identity-canary#LoomIdentity`, binding `ACCOUNT` |
+| Existing sign-in UI | `https://community.canary.blockworked.com` |
+
+The private bridge re-exports Community's session lookup. The only data binding
+is the existing Community canary D1. The lookup performs reads only. D1 bindings
+can technically write, so review any changes to this method before rollout.
+Never run migrations against the bridge config. There are no routes, previews,
+workers.dev hostname, mail handler or scheduled jobs on the bridge. Neither Worker
+needs a copy of sign-in secrets.
+
+Use a separate canary account and test projects. The parent domain cookie may
+arrive alongside the canary cookie. The lookup matches only the canary session
+table. If signing in leaves you at Community, return to Loom and reload. Automatic
+return and cross-host sign-out require the updated Community canary with its
+exact Loom origin configured. Once Community itself exports the RPC, the extra
+bridge can be retired after switching the service binding, updating preflight
+and testing sign-in on the direct binding.
+
+## Verification
+
+Install the dependencies of both apps, compile Community translations and build
+the editor as described in the app README. Use a current Wrangler 4 login scoped
+to the account containing the active `blockworked.com` zone.
+
+```sh
+npm --prefix ../community ci
+npm --prefix ../community run i18n:compile
+npm ci
+npm run build
+npm test
+wrangler deploy --dry-run -c wrangler.identity-canary.toml
+wrangler deploy --dry-run -c wrangler.canary.toml
+node scripts/cloudflare.mjs check
+wrangler d1 migrations list blockloom-projects-canary --remote -c wrangler.canary.toml
+```
+
+The check reads Cloudflare metadata using the current Wrangler session. It checks
+the zone, service names, Community host, database UUIDs, bucket privacy and
+Workers routes. It fails closed on incomplete inventories and requires review
+if the zone starts using path or wildcard routes. It cannot inspect zone redirects,
+private DNS records or certificates without those API permissions. Independently
+check DNS before attachment and verify actual TLS and HTTP afterward.
+
+## Provisioning and first deployment
+
+The dedicated resources already exist. For a fresh authorized setup, first
+verify the account, ensure the two resource names are unused, then create D1
+and R2 with `wrangler d1 create blockloom-projects-canary --update-config=false`
+and `wrangler r2 bucket create blockloom-projects-canary --update-config=false`.
+Set the returned database UUID only in the site config. Keep the R2 development
+URL disabled and leave bucket custom domains empty. Never upload a project into
+`public/`. Review every asset there, including ignored build files.
+
+Test each migration locally with a temporary persistence directory before applying
+it to the canary. Review the SQL, verify preflight, and apply approved migrations
+only to the named project database.
+
+```sh
+wrangler d1 migrations apply blockloom-projects-canary --local --persist-to "$(mktemp -d)" -c wrangler.canary.toml
+wrangler d1 migrations apply blockloom-projects-canary --remote -c wrangler.canary.toml
+```
+
+The creation commands are for authorized first deployments after local tests.
+Use an interactive terminal. Decline any prompt to replace a Worker, DNS record
+or origin. Wrangler can override conflicting records without prompting in a
+noninteractive deployment. These commands deliberately refuse an existing Worker.
+
+```sh
+node scripts/cloudflare.mjs create-identity
+node scripts/cloudflare.mjs create-site
+node scripts/cloudflare.mjs check
+```
+
+After DNS and certificate issuance, test HTTPS on the exact hostname without
+bypassing certificate checks. Expect a signed-out session from `/api/session`,
+401 from `/api/projects`, and only approved releases from `/api/discover`. Verify
+that a fabricated cookie still produces a signed-out session. Check the editor,
+Game View and private drafts with disposable canary data. Never automate logins
+using production sessions. Check migration and schema compatibility separately
+before rolling back a Worker version. Keep both data stores intact.
+
+## Production remains separate
+
+The eventual `loom.blockworked.com` host needs its own route review, service,
+D1, private R2, account origin and explicit authorization. Do not repoint this
+canary or copy test data. Resolve moderation and account lifecycle coverage,
+storage quotas, request limits and isolation for untrusted project execution
+before opening production.

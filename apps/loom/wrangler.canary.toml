@@ -1,0 +1,34 @@
+# Isolated Loom canary only. See docs/cloudflare.md before deploying.
+name = "blockloom-community-canary"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "loom.canary.blockworked.com", custom_domain = true }]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+[vars]
+COMMUNITY_URL = "https://community.canary.blockworked.com"
+SITE_URL = "https://loom.canary.blockworked.com"
+
+[[services]]
+binding = "ACCOUNT"
+service = "blockloom-identity-canary"
+entrypoint = "LoomIdentity"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "blockloom-projects-canary"
+database_id = "d9f86945-e65c-425c-9a58-6483d0b19dca"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "PROJECTS"
+bucket_name = "blockloom-projects-canary"
+
+[triggers]
+crons = ["23 3 * * *"]
