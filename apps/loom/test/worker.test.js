@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
+import { decode } from "fast-png";
 import { local } from "../scripts/local.js";
 
 async function setup(t) {
@@ -28,7 +29,7 @@ async function setup(t) {
     assert.equal(auth.user.name, user);
     tokens[user] = auth.csrf;
   }
-  return { request, db, mf, users, tokens };
+  return { request, db, mf, users, tokens, origin, sessions };
 }
 
 test("Community sessions protect D1 drafts and immutable reviewed app releases", async (t) => {
@@ -147,4 +148,63 @@ test("a pending game needs fresh publication consent and keeps its original snap
   await request("submissions/" + release + "/withdraw", "creator", "POST", {});
   await request(path, "creator", "POST", consent, 409);
   assert.deepEqual(await request("discover"), []);
+});
+
+test("chat previews show only public listings and their PNGs, without cookies or JavaScript", async (t) => {
+  const { request, mf, origin, sessions } = await setup(t);
+  const owner = "creator";
+  const project = await request("starter");
+  const game = { title: 'Jump "high" & <win>', description: 'Try <b>up</b> "now"', kind: "game", project };
+  const { id } = await request("projects", owner, "POST", game, 201);
+  const get = (path, headers = {}) => mf.dispatchFetch(origin + path, { headers });
+  const page = async (path, headers) => {
+    const response = await get(path, headers);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("cache-control"), /no-store/);
+    return response.text();
+  };
+  const png = async (path) => {
+    const response = await get(path);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "image/png");
+    const image = decode(new Uint8Array(await response.arrayBuffer()), { checkCrc: true });
+    assert.deepEqual([image.width, image.height], [960, 540]);
+    assert.ok(new Set(image.data).size >= 3);
+    return image;
+  };
+  const privateHtml = await page("/?draft=" + id, { Cookie: "session=" + sessions.creator });
+  assert.ok(privateHtml.includes('property="og:title" content="Blockloom Community"'));
+  assert.doesNotMatch(privateHtml, /Jump|Try |creator/);
+  assert.equal((await get("/preview/share/" + id + ".png")).status, 404);
+  assert.equal((await get("/preview/draft/" + id + ".png")).status, 404);
+
+  const release = await request(
+    "projects/" + id + "/publish",
+    owner,
+    "POST",
+    { revision: 1, shareSource: true },
+    201,
+  );
+  await request("projects/" + id, owner, "PUT", { ...game, revision: 1, title: "Unpublished" });
+  const path = "/?share=" + release.id;
+  const imagePath = "/preview/share/" + release.id + ".png";
+  const html = await page(path);
+  assert.ok(html.includes('property="og:title" content="Jump &quot;high&quot; &amp; &lt;win&gt;"'));
+  assert.ok(
+    html.includes(
+      'property="og:description" content="By creator · Try &lt;b&gt;up&lt;/b&gt; &quot;now&quot;"',
+    ),
+  );
+  assert.ok(html.includes('property="og:url" content="' + origin + path + '"'));
+  assert.ok(html.includes('property="og:image" content="' + origin + imagePath + '"'));
+  assert.doesNotMatch(html, /Unpublished|<win>|<b>up|object_key|strands/);
+  await png(imagePath);
+  await request("submissions/" + release.id + "/withdraw", owner, "POST", {});
+  assert.doesNotMatch(await page(path), /Jump|Try |creator/);
+  assert.equal((await get(imagePath)).status, 404);
+  const starter = await page("/?example=sunset-hop&play=1");
+  assert.ok(starter.includes('property="og:url" content="' + origin + '/?example=sunset-hop"'));
+  assert.ok(starter.includes('property="og:title" content="Sunset Hop"'));
+  const sunset = await png("/preview/example/sunset-hop.png");
+  assert.deepEqual(sunset.palette[sunset.data[365 * 960 + 135]], [255, 252, 223]);
 });

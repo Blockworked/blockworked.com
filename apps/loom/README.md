@@ -7,7 +7,10 @@ Production `loom.blockworked.com` is reserved for later.
 
 ## Using the canary
 
-- Choose Play or Edit on a starter. Each starter has its own browser copy.
+- Select a project card in Discover or My projects to open its play page.
+  Fullscreen keeps the same game session running. Edit opens Studio on
+  your draft or your browser copy of a starter. Playing a starter from
+  Discover always loads the original.
   Create opens a separate browser draft for guests. Download a copy before
   clearing site data.
 - Sign in on Community canary, then return to Loom. If the tab still shows
@@ -120,6 +123,12 @@ The private draft remains editable. This action does not ban the creator
 or prevent publication of a new revision.
 
 ## Shared player
+
+Public share and starter links include Open Graph metadata in the initial
+HTML. Their 960 × 540 PNG previews use the gallery cover, without loading
+project source or running scripts. Draft links only get the generic site
+preview. Removing a release disables its preview image, though chat services
+may keep their own copies.
 
 Shared project pages start the VM only when a viewer selects Play. A
 sandboxed iframe with an opaque origin creates a dedicated worker. The
