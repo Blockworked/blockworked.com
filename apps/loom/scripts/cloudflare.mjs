@@ -2,15 +2,18 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { resolve4 } from "node:dns/promises";
+import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 
 process.chdir(fileURLToPath(new URL("../", import.meta.url)));
 const require = createRequire(new URL("../../community/package.json", import.meta.url));
 const { experimental_readRawConfig } = require("wrangler");
 const [mode = "check", ...extra] = process.argv.slice(2);
-assert(!extra.length && ["check", "create-identity", "create-site"].includes(mode),
-  "Expected check, create-identity or create-site");
+assert(!extra.length && ["check", "check-assets", "create-identity", "create-site"].includes(mode),
+  "Expected check, check-assets, create-identity or create-site");
 const hostname = "loom.canary.blockworked.com";
 const community = "community.canary.blockworked.com";
 const projects = "blockloom-projects-canary";
@@ -47,6 +50,27 @@ assert(!rpc.services && !rpc.r2_buckets && !rpc.assets && !rpc.triggers);
 const existing = experimental_readRawConfig({ config: "../community/wrangler.toml" }).rawConfig.env.canary;
 assert.equal(rpc.vars.ADMINS, existing.vars.ADMINS);
 assert.equal(rpc.d1_databases[0].database_id, existing.d1_databases[0].database_id);
+
+// Inspect ignored generated files, too. The compressed module embeds Rust source paths.
+if (mode === "check-assets" || mode === "create-site") {
+  const required = new Set(["_headers", "community.js", "community.html", "studio.js", "studio.html",
+    "code.html", "blockloom_web.bin", "blockloom_web.js", "player-frame.html", "player-frame.js",
+    "player.js", "player-worker.js"]);
+  for (const item of readdirSync("public", { recursive: true, withFileTypes: true })) {
+    if (item.isDirectory()) continue;
+    const path = join(item.parentPath, item.name);
+    assert(item.isFile() && !item.name.startsWith(".") &&
+      (path === "public/_headers" || path === "public/blockloom_web.bin" ||
+        /\.(html|js|css|woff2|txt|png)$/.test(item.name)), "Review unexpected asset " + path);
+    if (item.parentPath === "public") required.delete(item.name);
+    const raw = readFileSync(path);
+    const bytes = path === "public/blockloom_web.bin" ? gunzipSync(raw) : raw;
+    assert(!bytes.includes("/home/") && !bytes.includes("/Users/"), "Remap local paths in " + path);
+  }
+  assert(!required.size, "Missing canary assets: " + [...required].join(", "));
+  console.log("Canary asset checks passed.");
+  if (mode === "check-assets") process.exit(0);
+}
 
 process.env.WRANGLER_SEND_METRICS = "false";
 function credentials(...args) {
