@@ -24,7 +24,19 @@ or `LOOM_WEBGPU=1 npm run test:browser` for a hardware WebGPU check. Set
 `CHROMIUM` for a different executable. Set `LOOM_HEADED=1` in a private
 Wayland session to inspect the actual WebGPU presentation, and optionally
 `LOOM_SCREENSHOT` and `LOOM_EXPORT` to save the edited frame and project.
-The test creates a disposable profile and targets loopback port 8796 only.
+The test creates a disposable profile on loopback port 8796. Set
+`LOOM_TEST_PORT` for another local build. It also creates a custom block
+with an input, drops a call, reloads, edits the definition, and checks undo
+and redo. The WebGPU run checks the configured format against the browser
+preference.
+
+For repeatable performance measurements run
+`LOOM_WEBGPU=1 LOOM_PROFILE=1 npm run test:browser`. The profile measures
+median and 95th percentile animation callback time and median WebGPU buffer
+bytes per submitted frame. It covers pan, palette drag, zoomed-out pan,
+112 separate stacks and a single script with 500 steps. Compare the same
+browser, GPU and viewport with similar system load. These are CPU callback
+timings through submission. GPU execution and presentation happen later.
 
 The hardware test selects Vulkan and ANGLE Vulkan in Chromium. On the
 NVIDIA test system, automatic graphics settings could select WebGPU but
