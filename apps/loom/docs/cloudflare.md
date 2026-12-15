@@ -38,6 +38,7 @@ npm --prefix ../community ci
 npm --prefix ../community run i18n:compile
 npm ci
 npm run build
+node scripts/cloudflare.mjs check-assets
 npm test
 wrangler deploy --dry-run -c wrangler.identity-canary.toml
 wrangler deploy --dry-run -c wrangler.canary.toml
@@ -45,7 +46,10 @@ node scripts/cloudflare.mjs check
 wrangler d1 migrations list blockloom-projects-canary --remote -c wrangler.canary.toml
 ```
 
-The check reads Cloudflare metadata using the current Wrangler session. It checks
+The offline asset check catches missing entry points, unexpected file types,
+symlinks and embedded home directory paths in the compressed Wasm. Review the
+contents as well. The separate `check` command reads Cloudflare metadata using
+the current Wrangler session. It checks
 the zone, service names, Community host, database UUIDs, bucket privacy and
 Workers routes. It fails closed on incomplete inventories and requires review
 if the zone starts using path or wildcard routes. It cannot inspect zone redirects,
