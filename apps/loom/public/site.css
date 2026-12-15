@@ -280,6 +280,38 @@ a.button.primary:hover {
   border-radius: 14px;
   position: relative;
 }
+.play-stage {
+  min-width: 0;
+}
+.play-stage .tools {
+  margin-top: 10px;
+  justify-content: space-between;
+}
+:root:has(.play-stage:fullscreen) {
+  scrollbar-gutter: auto;
+  overflow: hidden;
+}
+.play-stage:fullscreen {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.play-stage:fullscreen .player {
+  flex: 1;
+  min-height: 0;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+.play-stage:fullscreen .cover {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+.play-stage:fullscreen .tools {
+  flex: none;
+  padding: 8px 12px;
+  margin: 0;
+}
 
 header .wrap {
   min-height: 56px;

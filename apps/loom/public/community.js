@@ -206,7 +206,7 @@ function releaseRow(release) {
 function privateCard(item) {
   const node = card(
     item,
-    studio(item.id),
+    "/?draft=" + item.id,
     label(item) + " · Private draft v" + item.revision,
     link("Edit", "pencil", studio(item.id), "button primary"),
     button("Details", "settings", () => projectForm(item)),
@@ -344,8 +344,18 @@ async function review() {
   );
 }
 
-async function shared(id) {
-  const item = await api("shared/" + encodeURIComponent(id));
+async function projectPage(source, id) {
+  const draft = source === "draft";
+  const starter = source === "example";
+  const published = source === "share";
+  let item;
+  if (starter) {
+    const listing = (await api("examples")).find((example) => example.id === id);
+    if (!listing) throw new Error("Starter project unavailable.");
+    item = { ...listing, project: await api("examples/" + listing.id) };
+  } else {
+    item = await api((draft ? "projects/" : "shared/") + encodeURIComponent(id));
+  }
   document.title = item.title + " · Blockloom";
   const scene = el("div", "player", cover(item));
   let controller, dispose;
@@ -376,9 +386,37 @@ async function shared(id) {
     "primary",
   );
   window.addEventListener("pagehide", () => controller?.abort(), { once: true });
-  const moderation = [];
-  if (session.user?.admin && item.kind === "game") {
-    moderation.push(
+  const controls = el("div", "tools", play);
+  const stage = el("div", "play-stage", scene, controls);
+  if (document.fullscreenEnabled) {
+    const fullscreen = button("Fullscreen", "maximize", async () => {
+      if (document.fullscreenElement === stage) await document.exitFullscreen();
+      else await stage.requestFullscreen();
+    });
+    stage.addEventListener("fullscreenchange", () => {
+      const active = document.fullscreenElement === stage;
+      fullscreen.replaceChildren(icon(active ? "x" : "maximize"), active ? "Exit fullscreen" : "Fullscreen");
+      scene.querySelector("canvas")?.focus({ preventScroll: true });
+    });
+    controls.append(fullscreen);
+  }
+  const actions = el("div", "tools");
+  if (!published) {
+    actions.append(link("Edit", "pencil", draft ? studio(item.id) : "/studio?example=" + item.id, "button"));
+  }
+  actions.append(button("Download source", "download", () => exportFile(item.project)));
+  if (!draft) {
+    actions.append(
+      button("Copy link", "link", async () => {
+        await navigator.clipboard.writeText(
+          location.origin + (starter ? "/?example=" + item.id : share(item.id)),
+        );
+        notice("Link copied.");
+      }),
+    );
+  }
+  if (published && session.user?.admin && item.kind === "game") {
+    actions.append(
       button(
         "Remove game",
         "trash-2",
@@ -405,33 +443,28 @@ async function shared(id) {
       ),
     );
   }
-  main.replaceChildren(
-    link("Discover", "arrow-left", "/", "quiet"),
-    el(
-      "div",
-      "details",
-      scene,
-      el(
-        "section",
-        "",
-        el("h1", "", item.title),
-        el("p", "", label(item) + " by " + item.author + " · Revision " + item.revision),
-        el("p", "", item.description),
-        el(
-          "div",
-          "tools",
-          play,
-          button("Download source", "download", () => exportFile(item.project)),
-          button("Copy link", "link", async () => {
-            await navigator.clipboard.writeText(location.origin + share(id));
-            notice("Link copied.");
-          }),
-          ...moderation,
-        ),
-        el("p", "dim", "Review downloaded source before opening it in the desktop editor."),
-      ),
-    ),
+  const byline = draft
+    ? label(item) + " by " + session.user.name + " · Private draft v" + item.revision
+    : starter
+      ? label(item) + " by Blockworked · Starter project"
+      : label(item) + " by " + item.author + " · Revision " + item.revision;
+  const info = el(
+    "section",
+    "",
+    el("h1", "", item.title),
+    el("p", "", byline),
+    el("p", "", item.description),
+    actions,
   );
+  if (published)
+    info.append(el("p", "dim", "Review downloaded source before opening it in the desktop editor."));
+  main.replaceChildren(
+    draft
+      ? link("My projects", "arrow-left", "/?tab=mine", "quiet")
+      : link("Discover", "arrow-left", "/", "quiet"),
+    el("div", "details", stage, info),
+  );
+  if (starter && params.get("play") === "1") play.click();
 }
 async function discover() {
   const filters = el("nav", "filters");
@@ -483,7 +516,7 @@ async function discover() {
       el("h2", "section-title", "Starter projects"),
       gallery(
         starters.map((item) => {
-          const href = "/studio?example=" + item.id + "&view=split";
+          const href = "/?example=" + item.id;
           const node = card(item, href, label(item));
           node.classList.add("starter");
           const title = node.querySelector("h3");
@@ -493,8 +526,8 @@ async function discover() {
             el(
               "div",
               "buttons",
-              link("Play", "play", "/studio?example=" + item.id + "&view=game&play=1", "button"),
-              link("Edit", "pencil", href, "quiet"),
+              link("Play", "play", href + "&play=1", "button"),
+              link("Edit", "pencil", "/studio?example=" + item.id, "quiet"),
             ),
           );
           return node;
@@ -533,8 +566,10 @@ async function open() {
       notice("Could not verify your account. Reload to try again.");
     }
   });
-  if (params.has("share")) await shared(params.get("share"));
-  else if (tab === "mine") await mine();
+  for (const source of ["share", "draft", "example"]) {
+    if (params.has(source)) return projectPage(source, params.get(source));
+  }
+  if (tab === "mine") await mine();
   else if (tab === "review" && user?.admin) await review();
   else await discover();
 }
