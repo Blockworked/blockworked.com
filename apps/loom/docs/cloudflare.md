@@ -35,7 +35,7 @@ to the account containing the active `blockworked.com` zone.
 
 ```sh
 npm --prefix ../community ci
-npm --prefix ../community run i18n:compile
+npm --prefix ../community run pretest
 npm ci
 npm run build
 node scripts/cloudflare.mjs check-assets

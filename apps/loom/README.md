@@ -1,9 +1,29 @@
 # Blockloom on the web
 
-This is the local host for the GPUI editor at the planned address
-`loom.blockworked.com`. Wrangler serves static assets. There is no HTTP
-API, session lookup, remote draft, public player or deploy workflow yet.
-The schema and statements are for local development only.
+[Blockloom Community canary](https://loom.canary.blockworked.com/) combines
+the catalog, account projects, the GPUI Code editor and an editable 2D Game
+view. See [Cloudflare setup](docs/cloudflare.md) for deployment details.
+Production `loom.blockworked.com` is reserved for later.
+
+## Using the canary
+
+- Choose Play or Edit on a starter. Each starter has its own browser copy.
+  Create opens a separate browser draft for guests. Download a copy before
+  clearing site data.
+- Sign in on Community canary, then return to Loom. If the tab still shows
+  Sign in, reload. Use My projects to upload a web export, or open a local
+  draft and explicitly choose Save to account. Account drafts use Save.
+  A newer server revision prevents stale writes. Download before reloading
+  if a conflict occurs.
+- Pick an actor in Game, drag it, edit its properties, then switch to Code
+  to change its blocks. Play starts a disposable in-memory VM. Stop restores
+  the scene. The browser supports a single 2D scene, rectangles, circles
+  and a subset of the runtime including keys, speech and platform physics.
+  The web import format excludes native plugins, external assets and 3D.
+- Publish submits the complete source of that saved revision to a different
+  reviewer. Approval lists it in Discover. Share links identify immutable
+  revisions. Withdraw each active revision to remove all public versions.
+  The latest remaining approved revision becomes discoverable.
 
 ## Local verification
 
@@ -12,12 +32,19 @@ Chromium, the Rust 1.100 wasm32-unknown-unknown target and wasm-bindgen-cli
 0.2.128. From this directory run:
 
 ```sh
+npm --prefix ../community ci
+npm --prefix ../community run pretest
 npm ci
 npm run build
 npm test
-wrangler deploy --dry-run
+wrangler deploy --dry-run -c wrangler.community.toml
 npm run dev
 ```
+
+The default dev server is the standalone editor on port 8796. The Community
+tests start both Workers in temporary Miniflare instances with independent
+databases and generated creator and reviewer sessions. They never need live
+credentials or Cloudflare resources.
 
 In a second terminal here, run `npm run test:browser` for software WebGL2,
 or `LOOM_WEBGPU=1 npm run test:browser` for a hardware WebGPU check. Set
@@ -52,57 +79,36 @@ Keep the compressed file below the [Workers asset limit](https://developers.clou
 Keep exports, test files and build caches outside `public/`. Check for
 mixed versions of the module and glue before adding long-lived caching.
 
-## Hosting boundary
+## Access and storage
 
-A separate static Worker keeps the editor independent from the Astro
-Pages build and the Community Worker. Workers.dev and preview URLs are
-off. The custom domain is commented out. Do not attach it until the zone
-owner has verified DNS records, Workers routes, custom domains, redirects
-and Pages assignments. The initial read-only check found no matching
-Worker, route or custom domain. Public DNS returned NXDOMAIN. Wrangler's
-OAuth scope could read the active zone but the DNS record API returned
-403. Recheck immediately before provisioning. Test first on a separate
-canary with separate data. There is no reason to run Community migrations
-for the editor.
+The site Worker serves the gallery at `/`, the studio at `/studio`, and
+the GPUI frame at `/code`. The studio keeps account edits in memory.
+The shared browser adapter loads and saves the selected actor and project.
+Changing the scene reloads the code frame, which resets its undo history.
 
-## Account and project integration
+Only session cookies go to the private Community identity RPC. The server
+resolves the owner for every private read and mutation and checks the origin
+and a per-session CSRF token on writes. Responses under `/api/` use no-store.
+The authenticated API accepts up to 50 drafts per account and 2 MiB per
+project. The validator checks a bounded single-scene project schema. Private
+R2 objects use generated keys and SHA-256 checksums. D1 advances a draft
+revision conditionally, pins submitted objects and stores compact gallery
+covers. Daily cleanup reclaims unreferenced objects after a day, including
+superseded drafts and withdrawn revisions. The job processes 100 at a time.
 
-1. Add an internal service binding to Community for identity. Implement
-   a narrow RPC there using `apps/community/src/auth.ts::currentUser`.
-   Forward only the session cookies. Return the minimum account identity.
-   Production already shares its HttpOnly session on blockworked.com.
-   Keep canary isolated under canary.blockworked.com. Add the exact Loom
-   origin to Community's configured `safeNext` targets before enabling
-   sign-in redirects. Keep provider callbacks on Community. Never use a
-   posted owner ID, an app bearer token or a second password store.
-2. Add a Worker for same-origin account and draft endpoints. Validate
-   Origin and CSRF tokens on mutations. Recheck account state on every
-   private read and write. Use no-store responses and fail closed when
-   identity is missing. Offer explicit import of a browser draft after
-   sign-in. Never silently link a shared computer's local draft to a user.
-3. Provision dedicated D1 and private R2 bindings. Validate project schema,
-   decoded size, nesting, file count, canonical paths, allowed asset types
-   and quotas before accepting uploads. Assign fresh server-side object keys.
-   Store immutable bytes with checksums before advancing the draft revision.
-   Bind the verified user ID in `src/projects.js`. Treat zero changed rows
-   as stale or unauthorized. Collect orphan uploads after a grace period,
-   retaining objects referenced by any submission.
-4. Publish explicitly into a review queue. Community's current submission
-   table accepts only macros and models. Loom's separate schema pins each
-   submitted revision. Expose only approved metadata in discovery, with a
-   game/app filter and a stable share URL per release. A later private save
-   cannot change a share. Add reviewer authorization, reporting, takedown,
-   account deletion, rate limits and cache invalidation before opening
-   public access. Withdrawal applies to one release. Hide every release
-   for a whole-project takedown.
-5. Build a validated GamePack from reviewed data. Keep uploaded HTML,
-   arbitrary script Wasm, native plugins and executables out of the editor
-   and the first player. Serve a trusted player on a separate registrable
-   domain outside the shared cookie scope. Use a restrictive CSP, no
-   ambient credentials, and a [sandboxed iframe](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe)
-   with scripts only. Transfer approved bytes via a one-use MessageChannel
-   to the intended frame. Disable network, popups, navigation, persistent
-   storage and privileged APIs. Limit memory, VM steps and runtime. Test
-   isolation and cancellation before accepting untrusted projects.
-   Blockloom's existing Web player needs an in-memory save adapter for
-   opaque origins and a restricted launch path without scripts or a server.
+## Shared player
+
+Shared project pages start the VM only when a viewer selects Play. A
+sandboxed iframe with an opaque origin creates a dedicated worker. The
+parent transfers trusted glue and Wasm fetched without credentials, then
+sends validated project data through a private port. The frame's CSP denies
+network connections. No user JavaScript, plugin or Wasm uploads are accepted.
+Only one simulation frame runs at a time, with a two-second response limit.
+The viewer draws bounded frame data with WebGPU or WebGL2. Stop disposes
+the renderer and worker. The Chromium tests check storage and network
+denial, speech escaping, cancellation and timeout recovery.
+
+Before production, add a hard memory budget and consider a dedicated
+player domain outside the account cookie scope. Expand device coverage,
+add rate and storage limits across revisions, monitor the cleanup backlog,
+and integrate reporting, staff takedown and account deletion with Community.
