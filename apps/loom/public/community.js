@@ -1,0 +1,503 @@
+import { $, api, button, element as el, exportFile, link, localKey, notice } from "./ui.js";
+import { icon } from "./icons.js";
+
+const params = new URLSearchParams(location.search);
+const tab = params.get("tab");
+const main = $("main");
+const label = (item) => (item.kind === "game" ? "Game" : "App");
+const studio = (id) => "/studio?id=" + id;
+const share = (id) => "/?share=" + id;
+let session;
+
+function external(text, glyph, path) {
+  return Object.assign(link(text, glyph, session.community + path, "button"), {
+    target: "_blank",
+    rel: "noopener noreferrer",
+  });
+}
+function signIn() {
+  return external(
+    "Sign in",
+    "circle-user-round",
+    "/login?next=" + encodeURIComponent(location.origin + "/?tab=mine"),
+  );
+}
+
+function heading(title, subtitle, ...actions) {
+  return el(
+    "div",
+    "head",
+    el("div", "", el("h1", "", title), el("p", "", subtitle)),
+    el("div", "tools", ...actions),
+  );
+}
+function empty(title, message, ...actions) {
+  return el(
+    "section",
+    "empty",
+    el("div", "", el("h2", "", title), el("p", "", message), el("div", "tools", ...actions)),
+  );
+}
+function modal(title, fields, action, glyph, fn, style = "primary") {
+  const dialog = $("dialog"),
+    form = $("dialog form");
+  const error = el("div");
+  error.role = "alert";
+  const cancel = button("Cancel", "x", () => dialog.close());
+  const submit = el("button", style, icon(glyph), action);
+  form.replaceChildren(el("h2", "", title), ...fields, error, el("div", "buttons", cancel, submit));
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    cancel.disabled = submit.disabled = true;
+    error.textContent = "";
+    try {
+      await fn();
+      dialog.close();
+    } catch (err) {
+      error.textContent = err.message;
+    } finally {
+      cancel.disabled = submit.disabled = false;
+    }
+  };
+  dialog.oncancel = (event) => {
+    if (submit.disabled) event.preventDefault();
+  };
+  dialog.showModal();
+}
+function projectForm(source) {
+  const title = Object.assign(el("input"), {
+    required: true,
+    maxLength: 100,
+    value: source?.title || "",
+    placeholder: "Untitled",
+  });
+  const kind = el("select");
+  kind.add(new Option("Game", "game"));
+  kind.add(new Option("App", "app"));
+  kind.value = source?.kind || "game";
+  const description = Object.assign(el("textarea"), {
+    maxLength: 800,
+    value: source?.description || "",
+    placeholder: "What can people do? Which keys should they use?",
+  });
+  const fields = [
+    el("label", "", "Title", title),
+    el("label", "", "Type", kind),
+    el("label", "", "Description", description),
+  ];
+  const upload = source === "upload";
+  const file = Object.assign(el("input"), { type: "file", accept: ".blockloom,.json", required: true });
+  async function imported() {
+    if (!file.files.length || file.files[0].size > 2 * 1024 * 1024)
+      throw new Error("Choose a web project under 2 MiB.");
+    try {
+      return JSON.parse(await file.files[0].text());
+    } catch {
+      throw new Error("Choose a valid .blockloom export.");
+    }
+  }
+  if (upload) {
+    file.onchange = async () => {
+      try {
+        const data = await imported();
+        title.value = typeof data.name === "string" ? data.name : "";
+        file.setCustomValidity("");
+      } catch (e) {
+        file.setCustomValidity(e.message);
+        file.reportValidity();
+      }
+    };
+    fields.unshift(el("label", "", "Web project (.blockloom)", file));
+  }
+  const editing = Boolean(source?.id);
+  const action = editing ? "Save details" : upload ? "Upload" : "Create project";
+  fields.push(
+    el("p", "", "Your draft is private. Sharing a revision requires a separate submission and review."),
+  );
+  modal(
+    editing ? "Edit details" : upload ? "Upload project" : "New project",
+    fields,
+    action,
+    editing ? "save" : upload ? "upload" : "plus",
+    async () => {
+      const project = editing
+        ? (await api("projects/" + source.id)).project
+        : upload
+          ? await imported()
+          : await api("starter");
+      const result = await api(editing ? "projects/" + source.id : "projects", editing ? "PUT" : "POST", {
+        title: title.value,
+        kind: kind.value,
+        description: description.value,
+        project,
+        revision: source?.revision,
+      });
+      if (editing) await mine();
+      else location.assign(studio(result.id));
+    },
+  );
+}
+
+function cover(item) {
+  const { background, shapes } = JSON.parse(item.cover);
+  function svg(tag, attrs) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+    return node;
+  }
+  const scene = svg("svg", { class: "cover", viewBox: "-480 -270 960 540", "aria-hidden": "true" });
+  scene.append(svg("rect", { x: -480, y: -270, width: 960, height: 540, fill: background }));
+  for (const [x, y, w, h, angle, shape, fill] of shapes) {
+    const attrs = { fill, transform: `translate(${x} ${-y}) rotate(${-angle})` };
+    scene.append(
+      shape === "Circle"
+        ? svg("circle", { ...attrs, r: w / 2 })
+        : svg("rect", { ...attrs, x: -w / 2, y: -h / 2, width: w, height: h }),
+    );
+  }
+  return scene;
+}
+function card(item, href, byline, ...actions) {
+  const info = el(
+    "div",
+    "info",
+    el("h3", "", item.title),
+    el("small", "", byline),
+    el("p", "", item.description),
+  );
+  const contents = el(href ? "a" : "div", "", cover(item), info);
+  if (href) contents.href = href;
+  const node = el("article", "card", contents);
+  if (actions.length) node.append(el("div", "buttons", ...actions));
+  return node;
+}
+function gallery(items) {
+  return el("div", "gallery", ...items);
+}
+function releaseRow(release) {
+  const row = el("div", "line", el("span", "", "v" + release.revision + " · " + release.state));
+  if (release.state === "approved") row.append(link("Share", "share-2", share(release.id), "button"));
+  if (["pending", "approved"].includes(release.state))
+    row.append(
+      button("Withdraw", "x", () => {
+        modal(
+          "Withdraw revision " + release.revision + "?",
+          [el("p", "", "The link to this revision will stop working. Other approved revisions stay public.")],
+          "Withdraw",
+          "x",
+          async () => {
+            await api("submissions/" + release.id + "/withdraw", "POST", {});
+            await mine();
+          },
+          "danger",
+        );
+      }),
+    );
+  return row;
+}
+function privateCard(item) {
+  const node = card(
+    item,
+    studio(item.id),
+    label(item) + " · Private draft v" + item.revision,
+    link("Edit", "pencil", studio(item.id), "button primary"),
+    button("Details", "settings", () => projectForm(item)),
+  );
+  const actions = node.querySelector(".buttons");
+  if (!item.releases.some((r) => r.revision === item.revision || r.state === "pending")) {
+    const consent = Object.assign(el("input"), { type: "checkbox", required: true });
+    actions.append(
+      button("Publish", "upload", () => {
+        const check = el(
+          "label",
+          "consent",
+          consent,
+          "I agree to share the complete project source, including scripts, comments and data.",
+        );
+        modal(
+          "Submit for review",
+          [
+            el("p", "", item.title + " · Revision " + item.revision),
+            el(
+              "p",
+              "",
+              "After approval anyone can download this version with your display name. Remove personal information and secrets first. Future edits stay private.",
+            ),
+            check,
+          ],
+          "Submit",
+          "upload",
+          async () => {
+            await api("projects/" + item.id + "/submit", "POST", {
+              revision: item.revision,
+              shareSource: consent.checked,
+            });
+            await mine();
+          },
+        );
+      }),
+    );
+  }
+  if (!item.releases.some((r) => r.state === "pending" || r.state === "approved"))
+    actions.append(
+      button(
+        "Delete",
+        "trash-2",
+        () => {
+          modal(
+            "Delete project?",
+            [el("p", "", "Permanently delete “" + item.title + "” from your account?")],
+            "Delete",
+            "trash-2",
+            async () => {
+              await api("projects/" + item.id, "DELETE", { revision: item.revision });
+              await mine();
+            },
+            "danger",
+          );
+        },
+        "danger",
+      ),
+    );
+  for (const r of item.releases) node.append(releaseRow(r));
+  return node;
+}
+async function mine() {
+  const local = link("Open browser draft", "folder-open", "/studio", "button");
+  if (!session.user) {
+    main.replaceChildren(
+      heading("My projects", "Your browser draft stays on this device."),
+      empty(
+        "Save projects to your account",
+        "Sign in with Blockworked to upload, edit and publish your projects. Return to this tab after signing in.",
+        signIn(),
+        local,
+      ),
+    );
+    return;
+  }
+  const items = await api("projects");
+  main.replaceChildren(
+    heading(
+      "My projects",
+      "Only you can open your drafts. Submit a revision to share it.",
+      local,
+      button("Upload", "file-up", () => projectForm("upload")),
+    ),
+    items.length
+      ? gallery(items.map(privateCard))
+      : empty(
+          "Start a project",
+          "Build a game or app, or upload a project from the web editor.",
+          button("Create project", "plus", () => projectForm(), "primary"),
+        ),
+  );
+}
+
+async function review() {
+  const queue = await api("review");
+  main.replaceChildren(
+    heading("Review projects", "Inspect the source and listing before approving a public download."),
+    queue.length
+      ? gallery(
+          queue.map((item) => {
+            const decide = (state, action, glyph) =>
+              button(action, glyph, () =>
+                modal(
+                  action + " this revision?",
+                  [el("p", "", item.title + " by " + item.author), el("p", "", item.description)],
+                  action,
+                  glyph,
+                  async () => {
+                    await api("review/" + item.id, "POST", { state });
+                    await review();
+                  },
+                ),
+              );
+            return card(
+              item,
+              null,
+              label(item) + " by " + item.author + " · v" + item.revision,
+              button("Source", "download", async () => exportFile((await api("review/" + item.id)).project)),
+              decide("approved", "Approve", "check"),
+              decide("rejected", "Reject", "x"),
+            );
+          }),
+        )
+      : empty("All caught up", "There are no projects waiting for your review."),
+  );
+}
+
+async function shared(id) {
+  const item = await api("shared/" + encodeURIComponent(id));
+  document.title = item.title + " · Blockloom";
+  const scene = el("div", "player", cover(item));
+  let controller, dispose;
+  const play = button(
+    "Play",
+    "play",
+    async () => {
+      if (controller) {
+        controller.abort();
+        dispose?.();
+        controller = null;
+        scene.replaceChildren(cover(item));
+        play.replaceChildren(icon("play"), "Play");
+        return;
+      }
+      controller = new AbortController();
+      try {
+        const { playShared } = await import("./player.js");
+        dispose = await playShared(scene, item.project, controller.signal);
+        play.replaceChildren(icon("square"), "Stop");
+      } catch (e) {
+        controller.abort();
+        controller = null;
+        scene.replaceChildren(cover(item));
+        throw e;
+      }
+    },
+    "primary",
+  );
+  window.addEventListener("pagehide", () => controller?.abort(), { once: true });
+  main.replaceChildren(
+    link("Discover", "arrow-left", "/", "quiet"),
+    el(
+      "div",
+      "details",
+      scene,
+      el(
+        "section",
+        "",
+        el("h1", "", item.title),
+        el("p", "", label(item) + " by " + item.author + " · Revision " + item.revision),
+        el("p", "", item.description),
+        el(
+          "div",
+          "tools",
+          play,
+          button("Download source", "download", () => exportFile(item.project)),
+          button("Copy link", "link", async () => {
+            await navigator.clipboard.writeText(location.origin + share(id));
+            notice("Link copied.");
+          }),
+        ),
+        el("p", "dim", "Review downloaded source before opening it in the desktop editor."),
+      ),
+    ),
+  );
+}
+async function discover() {
+  const filters = el("nav", "filters");
+  const kind = params.get("kind") || "",
+    q = params.get("q") || "";
+  for (const [value, text] of [
+    ["", "All"],
+    ["game", "Games"],
+    ["app", "Apps"],
+  ]) {
+    const next = new URLSearchParams();
+    if (value) next.set("kind", value);
+    if (q) next.set("q", q);
+    const a = Object.assign(el("a", "", text), { href: "/?" + next });
+    if (value === kind) a.setAttribute("aria-current", "page");
+    filters.append(a);
+  }
+  const input = Object.assign(el("input"), {
+    value: q,
+    maxLength: 100,
+    type: "search",
+    placeholder: "Search projects and creators",
+    name: "q",
+  });
+  input.setAttribute("aria-label", "Search projects and creators");
+  const search = el("form", "search", icon("search"), input);
+  if (kind) search.append(Object.assign(el("input"), { type: "hidden", name: "kind", value: kind }));
+  filters.setAttribute("aria-label", "Project type");
+  const [items, examples] = await Promise.all([api("discover?" + params), api("examples")]);
+  main.replaceChildren(el("h1", "catalog-title", "Discover"), filters, search);
+  if (items.length)
+    main.append(gallery(items.map((item) => card(item, share(item.id), label(item) + " by " + item.author))));
+
+  const starters = examples.filter(
+    (x) =>
+      (!kind || x.kind === kind) &&
+      [x.title, x.description].join(" ").toLowerCase().includes(q.trim().toLowerCase()),
+  );
+  if (!items.length && !starters.length)
+    main.append(
+      empty(
+        "No matching projects",
+        "Try a different title or creator.",
+        link("Clear search", "x", "/", "button"),
+      ),
+    );
+  if (starters.length)
+    main.append(
+      el("h2", "section-title", "Starter projects"),
+      gallery(
+        starters.map((item) => {
+          const href = "/studio?example=" + item.id + "&view=game";
+          const node = card(item, href, label(item));
+          node.classList.add("starter");
+          const title = node.querySelector("h3");
+          title.append(icon(item.kind === "game" ? "gamepad-2" : "panels-top-left"));
+          node.querySelector("small").remove();
+          node.append(
+            el(
+              "div",
+              "buttons",
+              link("Play", "play", href + "&play=1", "button"),
+              link("Edit", "pencil", href, "quiet"),
+            ),
+          );
+          return node;
+        }),
+      ),
+    );
+}
+async function open() {
+  session = await api("session");
+  const user = session.user;
+  function nav(title, key) {
+    const a = Object.assign(el("a", "", title), { href: key ? "/?tab=" + key : "/" });
+    if (tab === key) a.setAttribute("aria-current", "page");
+    $("nav").append(a);
+  }
+  nav("Discover", null);
+  nav("My projects", "mine");
+  if (user?.admin) nav("Review", "review");
+  $("#actions").append(
+    user
+      ? button("Create", "plus", () => projectForm(), "primary")
+      : link("Create", "plus", "/studio", "button primary"),
+    user
+      ? el(
+          "details",
+          "account",
+          el("summary", "", icon("circle-user-round"), user.name, icon("chevron-down")),
+          el("section", "", external("Blockworked account", "external-link", "/account")),
+        )
+      : signIn(),
+  );
+  window.addEventListener("focus", async () => {
+    try {
+      if ((await api("session")).csrf !== session.csrf) location.reload();
+    } catch {
+      notice("Could not verify your account. Reload to try again.");
+    }
+  });
+  if (params.has("share")) await shared(params.get("share"));
+  else if (tab === "mine") await mine();
+  else if (tab === "review" && user?.admin) await review();
+  else await discover();
+}
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});
+open().catch((e) =>
+  main.replaceChildren(
+    empty("Unable to open projects", e.message, link("Discover", "compass", "/", "button")),
+  ),
+);
