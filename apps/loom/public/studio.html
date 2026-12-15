@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Blockloom studio</title>
+  <link rel="icon" href="/logo.png" />
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/site.css" />
+  <link rel="stylesheet" href="/game.css" />
+  <body class="studio">
+    <header>
+      <a id="back" href="/" aria-label="Back to Community"
+        ><img width="28" height="28" alt="" src="/logo.png"
+      /></a>
+      <strong id="title">Opening project…</strong>
+      <nav><button id="code-tab">Code</button><button id="game-tab">Game</button></nav>
+      <span id="saved" class="dim" role="status"></span>
+      <div id="actions"></div>
+    </header>
+    <main>
+      <div id="loading">Opening project…</div>
+      <div id="stage" hidden></div>
+      <iframe id="code-frame" hidden title="Block editor"></iframe>
+    </main>
+    <div role="alert" id="notice" hidden></div>
+    <script type="module" src="/studio.js"></script>
+  </body>
+</html>

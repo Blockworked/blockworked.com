@@ -14,3 +14,22 @@ export function download(project) {
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 }
+
+// The same-origin workspace keeps account edits in memory. Standalone tabs
+// continue to use their local draft, including the stale-tab check.
+export function isStudio() {
+  return window.parent !== window && Boolean(window.parent.loomWorkspace);
+}
+export function readDraft() {
+  return isStudio() ? window.parent.loomWorkspace.read() : localStorage.getItem("blockloom.draft.v1");
+}
+export function writeDraft(saved) {
+  if (isStudio()) window.parent.loomWorkspace.write(saved);
+  else localStorage.setItem("blockloom.draft.v1", saved);
+}
+export function openGame() {
+  location.assign("/studio?view=game");
+}
+export function previewOnly() {
+  return !document.getElementById("status");
+}
