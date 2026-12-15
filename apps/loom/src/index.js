@@ -1,6 +1,7 @@
 import { examples, buildExample } from "./examples.js";
 import starter from "./starter.json" with { type: "json" };
 import { validateProject, MAX_PROJECT_BYTES } from "./validate.js";
+import { previewHtml, coverPng } from "./preview.js";
 import { withdraw } from "./projects.js";
 
 const utf8 = new TextEncoder();
@@ -370,12 +371,48 @@ async function api(req, env, url) {
   missing();
 }
 
+// Preview requests never use account cookies, draft metadata or R2 source.
+async function publicListing(env, source, id) {
+  if (source === "example") {
+    const example = examples.find((item) => item.id === id);
+    if (example) return { ...example, author: "Blockworked", cover: cover(buildExample(id, starter)) };
+  }
+  if (source === "share" && /^[a-f0-9-]{36}$/.test(id)) {
+    return env.DB.prepare(
+      "SELECT id,title,description,author,cover FROM submissions WHERE id=? AND state='approved'",
+    )
+      .bind(id)
+      .first();
+  }
+  return null;
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     try {
       if (url.pathname.startsWith("/api/")) return await api(req, env, url);
-      if (url.pathname === "/") url.pathname = "/community";
+      if (url.pathname.startsWith("/preview/")) {
+        const match = /^\/preview\/(share|example)\/([a-z0-9-]+)\.png$/.exec(url.pathname);
+        if (!match || !["HEAD", "GET"].includes(req.method)) missing();
+        const item = await publicListing(env, match[1], match[2]);
+        if (!item) missing();
+        return new Response(req.method === "HEAD" ? null : coverPng(item.cover), {
+          headers: {
+            "Content-Type": "image/png",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
+      }
+      if (url.pathname === "/") {
+        url.pathname = "/community";
+        const asset = await env.ASSETS.fetch(new Request(url, req));
+        if (!asset.ok || req.method !== "GET") return asset;
+        const source = ["share", "draft", "example"].find((key) => url.searchParams.has(key));
+        const item = await publicListing(env, source, url.searchParams.get(source));
+        return previewHtml(asset, env.SITE_URL, source, item);
+      }
       const asset = await env.ASSETS.fetch(new Request(url, req));
       if (url.pathname === "/player-frame" || url.pathname === "/player-frame.html") {
         const frame = new Response(asset.body, asset);
