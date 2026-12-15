@@ -26,10 +26,11 @@ Production `loom.blockworked.com` is reserved for later.
   show a passive preview of the layout. Widget actions and bindings do
   not execute. Devices simulates logical screen sizes and rotation.
   Use the desktop editor for Android installation and mirroring.
-- Publish submits the complete source of that saved revision to a different
-  reviewer. Approval lists it in Discover. Share links identify immutable
-  revisions. Withdraw each active revision to remove all public versions.
-  The latest remaining approved revision becomes discoverable.
+- In My projects, select Publish on a game and confirm Publish now. Anyone
+  can immediately find it in Discover, play it and download its source.
+  Apps use Submit for review and appear after a different reviewer approves.
+  Share links point to fixed revisions. Future saves stay private. Withdraw
+  disables one link and Discover shows the latest remaining public revision.
 
 ## Local verification
 
@@ -104,6 +105,20 @@ revision conditionally, pins submitted objects and stores compact gallery
 covers. Daily cleanup reclaims unreferenced objects after a day, including
 superseded drafts and withdrawn revisions. The job processes 100 at a time.
 
+The saved project type determines the publication path. Both paths require
+explicit source sharing consent and validate the pinned project and listing.
+Only a game can use `/publish`. Its release records `system:game-publish` as
+the decision maker and the publication time in `reviewed_at`. Older clients
+using `/submit` for a game must reload and confirm publication. A creator
+can publish the current revision of a game already pending review or withdraw
+the request before sharing a newer revision. No existing submissions are
+automatically made public.
+
+An administrator can select Remove game on a public game page. This rejects
+all currently public game revisions of that draft, including older links.
+The private draft remains editable. This action does not ban the creator
+or prevent publication of a new revision.
+
 ## Shared player
 
 Shared project pages start the VM only when a viewer selects Play. A
@@ -119,4 +134,4 @@ denial, speech escaping, cancellation and timeout recovery.
 Before production, add a hard memory budget and consider a dedicated
 player domain outside the account cookie scope. Expand device coverage,
 add rate and storage limits across revisions, monitor the cleanup backlog,
-and integrate reporting, staff takedown and account deletion with Community.
+and integrate reporting and account deletion with Community.

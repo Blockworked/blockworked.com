@@ -621,8 +621,9 @@ function actor(a) {
   }
 }
 
-export function validateProject(project, { publish = false } = {}) {
+export function validateProject(project, { publish = false, description = "" } = {}) {
   inspect(project, publish);
+  if (publish) inspect(description, true);
   check(
     new TextEncoder().encode(JSON.stringify(project)).length <= MAX_PROJECT_BYTES,
     "Project over 2 MiB: reduce the project size and try again",
