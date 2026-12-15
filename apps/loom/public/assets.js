@@ -1,3 +1,4 @@
+import { addTilemap } from "./tilemap.js";
 import { icon } from "./icons.js";
 import { element as el, notice } from "./ui.js";
 import {
@@ -42,7 +43,7 @@ export function inventory(project) {
   for (const scene of project.scenes)
     for (const a of scene.actors) {
       const visual = get(a, "Look").visual;
-      const entry = entries.get(visual.path);
+      const entry = entries.get(visual.tilemap?.tileset ?? visual.path);
       if (entry) {
         if (!entry.uses && !saved[entry.id]) Object.assign(entry, { name: a.name, scale: visual.scale });
         entry.uses++;
@@ -78,7 +79,12 @@ export function applyAsset(draft, entry, target = draft.selected_actor) {
       animation: entry.model.clips[0]?.name ?? "",
     };
   } else if (entry.pixels) {
-    if (look.visual.path !== entry.id) {
+    if (look.visual.tilemap) {
+      const m = look.visual.tilemap;
+      if (entry.width % m.sheet_columns || entry.height % m.sheet_rows)
+        throw Error("Choose a sheet that fits this tile grid.");
+      m.tileset = entry.id;
+    } else if (look.visual.path !== entry.id) {
       actor.components = actor.components.filter((c) => c.component !== "Animation");
       const height = look.visual.size?.[1] ?? look.visual.radius * 2;
       look.visual = {
@@ -206,6 +212,7 @@ export function mountAssets({ getDraft, save, getWasm, game, showGame, playing }
     <div class="asset-layout"><div class="asset-items"></div><div class="asset-info" hidden>
       <input aria-label="Asset name" maxlength="64"><small></small>
       <div><button data-use></button><button data-remove title="Remove asset" aria-label="Remove asset"></button></div>
+    <button data-map hidden>New tilemap</button>
     </div></div>`;
   document.querySelector("main").after(tray);
   const find = (q) => tray.querySelector(q);
@@ -348,6 +355,18 @@ export function mountAssets({ getDraft, save, getWasm, game, showGame, playing }
       return notice("Drop onto an actor to apply this asset.");
     apply(id, target);
   });
+  const newMap = find("[data-map]");
+  newMap.onclick = async () => {
+    try {
+      const image = entries.get(current);
+      if (!image?.pixels) return;
+      edit((next) => addTilemap(next, image));
+      display(false);
+      await showGame(true);
+    } catch (e) {
+      notice(e.message);
+    }
+  };
   use.onclick = () => apply(current);
   name.onkeydown = (e) => {
     if (e.key === "Enter") name.blur();
@@ -398,6 +417,7 @@ export function mountAssets({ getDraft, save, getWasm, game, showGame, playing }
           ? item.uses + " in use"
           : "";
     info.querySelector("small").textContent = [item.kind, detail].filter(Boolean).join("  /  ");
+    newMap.hidden = !item.pixels;
     use.textContent = item.colors ? "Load palette" : "Apply to actor";
     remove.hidden = !!item.material;
     remove.disabled = !!item.uses;

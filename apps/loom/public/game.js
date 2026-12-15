@@ -1,3 +1,5 @@
+import { mountTilemap } from "./tilemap.js";
+import { mapSize } from "./sprites.js";
 import { mountClips } from "./clips.js";
 import { mountPalette } from "./palette.js";
 import { reconcileJoints, mountJoints } from "./joints.js";
@@ -89,7 +91,7 @@ function editProperty(draft, key, value) {
       place.scale = value;
       break;
     case "color":
-      if (look.shape === "Image") return;
+      if (look.shape === "Image" || look.tilemap) return;
       look[look.shape === "Model" ? "tint" : "color"] = value.toUpperCase();
       break;
     case "background":
@@ -300,11 +302,13 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     schedule,
     commitDraft,
     chooseMode,
+    inspect,
     getWasm,
     on,
   };
   const clips = threeD ? null : mountClips(options);
   const paletteColors = mountPalette(options);
+  const tiles = threeD ? null : mountTilemap(options);
   const inspectModel = threeD ? installModels(options) : null;
   const voxel = threeD ? mountVoxel(options) : null;
   const controller = threeD ? mountController(options) : null;
@@ -404,7 +408,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       y: place.position[1],
       rotation: place.rotation[2],
       scale: place.scale,
-      shape: look.shape,
+      shape: look.tilemap ? undefined : look.shape,
       color: look.tint ?? look.color,
       width: (look.size ?? look.scale)?.[0],
       height: look.shape === "Plane" ? undefined : (look.height ?? (look.size ?? look.scale)?.[1]),
@@ -447,6 +451,8 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       else if (input.type !== "color" || value !== undefined) input.value = value ?? "";
     }
     inspectModel?.(draft);
+    tiles?.inspect(actor, running);
+    if (tiles?.painting) hint.textContent = "Drag to paint. Right drag erases. Space + drag pans.";
     clips?.(actor, running);
     paletteColors(actor, running);
     surfaces?.(actor, running);
@@ -475,7 +481,8 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
         scale,
         stretch = [1, 1],
       } = placement(actor);
-      const { size, radius } = visual(actor);
+      const { size: base, radius, tilemap } = visual(actor);
+      const size = tilemap ? mapSize(tilemap) : base;
       const angle = (rotation[2] * Math.PI) / 180,
         c = Math.abs(Math.cos(angle)),
         s = Math.abs(Math.sin(angle));
@@ -529,7 +536,9 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       }
       const { position, scale } = placement(actor),
         look = visual(actor);
-      const h = (look.radius ?? (look.size ?? look.scale)[1] / 2) * Math.abs(scale);
+      const h =
+        (look.radius ?? (look.tilemap ? mapSize(look.tilemap) : (look.size ?? look.scale))[1] / 2) *
+        Math.abs(scale);
       bubble.style.left = canvas.clientWidth / 2 + (position[0] - center[0]) * zoom + "px";
       bubble.style.top = canvas.clientHeight / 2 - (position[1] + h - center[1]) * zoom + "px";
     }
@@ -563,6 +572,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
         center,
         zoom,
         editing: !running,
+        painting: tiles?.painting,
         selected: running || cameraPreview || voxel?.editing ? null : current.selected_actor,
         grid: grid && !running && !cameraPreview,
       });
@@ -717,6 +727,15 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     const rect = canvas.getBoundingClientRect();
     const x = center[0] + (event.clientX - rect.left - rect.width / 2) / zoom;
     const y = center[1] - (event.clientY - rect.top - rect.height / 2) / zoom;
+    if (tiles?.painting && !keys.has("Space") && !event.shiftKey && event.button !== 1) {
+      const next = structuredClone(draft);
+      const paint = tiles.begin(next, x, y, event.button === 2);
+      if (!paint) return;
+      gesture = { next, paint, pointerId: event.pointerId };
+      canvas.setPointerCapture(event.pointerId);
+      movePointer(event);
+      return;
+    }
     const drag = threeD && renderer.gesture(event, mode, keys.has("Space"));
     if (drag?.look) {
       lastFly = performance.now();
@@ -748,6 +767,21 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
   function movePointer(event) {
     if (!gesture && threeD && !running && !cameraPreview && renderer.hover(event)) schedule();
     if (gesture?.pointerId !== event.pointerId) return;
+    if (gesture.paint) {
+      const rect = canvas.getBoundingClientRect();
+      try {
+        gesture.paint(
+          center[0] + (event.clientX - rect.left - rect.width / 2) / zoom,
+          center[1] - (event.clientY - rect.top - rect.height / 2) / zoom,
+        );
+        gesture.moved = true;
+        schedule();
+      } catch (e) {
+        cancelDrag();
+        report(e);
+      }
+      return;
+    }
     const { x, y, origin, next } = gesture;
     const dx = event.clientX - x,
       dy = event.clientY - y;
@@ -778,6 +812,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
   on(canvas, "pointerup", (event) => {
     if (gesture?.pointerId !== event.pointerId) return;
     movePointer(event);
+    if (!gesture) return;
     const { next, moved, drag } = gesture;
     drag?.end?.(false);
     gesture = null;

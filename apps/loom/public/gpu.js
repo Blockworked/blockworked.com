@@ -1,3 +1,4 @@
+import { openingClip, mapSize, tileCell, animatedTiles } from "./sprites.js";
 import { library, unpack } from "./model-data.js";
 
 // Pack decoded sprites contiguously. One atlas and one instanced draw preserve
@@ -20,13 +21,14 @@ function atlas(scene) {
   return { offsets, data, height };
 }
 
-function coordinates(a, atlas) {
+function coordinates(a, atlas, index, frame = 0) {
   const image = atlas.offsets.get(a.image);
   if (!image) return [0, 0, 0, 0];
-  const sheet = a.actor.components.find((c) => c.component === "Animation")?.animation.clips[0].sheet;
+  const spec = a.actor.components.find((c) => c.component === "Animation")?.animation;
+  const sheet = spec && (spec.clips[index] ?? openingClip(spec)).sheet;
   const cols = sheet?.columns ?? 1,
     rows = sheet?.rows ?? 1;
-  const cell = (sheet?.first ?? 0) + Math.min(a.actor.sprite ?? 0, (sheet?.count ?? 1) - 1);
+  const cell = (sheet?.first ?? 0) + Math.min(frame, (sheet?.count ?? 1) - 1);
   const w = image.width / cols,
     h = image.height / rows;
   return [
@@ -50,12 +52,14 @@ function shapes(scene) {
     }
     if (!placement || render?.visible === false || !visual) continue;
     const circle = visual.shape === "Circle";
-    if (!circle && visual.shape !== "Rect" && visual.shape !== "Image") continue;
+    const map = visual.tilemap;
+    if (!map && !circle && visual.shape !== "Rect" && visual.shape !== "Image") continue;
     const [x, y, z] = placement.position;
     const angle = (placement.rotation[2] * Math.PI) / 180;
     const [sx, sy] = placement.stretch ?? [1, 1];
-    const w = (circle ? visual.radius : visual.size[0] / 2) * Math.abs(sx * placement.scale);
-    const h = (circle ? visual.radius : visual.size[1] / 2) * Math.abs(sy * placement.scale);
+    const size = map ? mapSize(map) : visual.size;
+    const w = (circle ? visual.radius : size[0] / 2) * Math.abs(sx * placement.scale);
+    const h = (circle ? visual.radius : size[1] / 2) * Math.abs(sy * placement.scale);
     if (!(w > 0 && h > 0)) continue;
     visible.push({
       actor,
@@ -69,8 +73,10 @@ function shapes(scene) {
       depth: z + (render?.layer ?? 0),
       color: visual.color ?? "#FFFFFF",
       image: visual.path,
-      flipX: Math.sign(sx * placement.scale),
-      flipY: Math.sign(sy * placement.scale),
+      map,
+      placement,
+      flipX: map ? 1 : Math.sign(sx * placement.scale),
+      flipY: map ? 1 : Math.sign(sy * placement.scale),
     });
   }
   return visible.sort((a, b) => a.depth - b.depth);
@@ -84,6 +90,11 @@ export function pickActor(scene, x, y) {
       dy = y - a.y;
     const u = (a.c * dx + a.s * dy) / a.w;
     const v = (a.c * dy - a.s * dx) / a.h;
+    if (a.map) {
+      const cell = tileCell(a.map, a.placement, x, y);
+      if (cell && a.map.tiles[cell[1] * a.map.width + cell[0]] >= 0) return a.actor;
+      continue;
+    }
     if (a.circle ? u * u + v * v <= 1 : Math.max(Math.abs(u), Math.abs(v)) <= 1) return a.actor;
   }
   return null;
@@ -95,7 +106,7 @@ function rgb(hex) {
 }
 
 // Each instance carries a center, half extents, rotation, shape, stroke, color and projection.
-const sizes = [4, 4, 4, 2, 4];
+const sizes = [4, 4, 4, 2, 4, 4];
 const stride = sizes.reduce((a, b) => a + b);
 const strideBytes = stride * 4;
 const selectedInk = [1, 0.62, 0.11];
@@ -104,10 +115,11 @@ const axes = [
   [0.9, 0.28, 0.3],
 ];
 
+const none = [0, 0, 0, 0];
 class Batch {
   data = new Float32Array(stride * 256);
 
-  add(x, y, w, h, c, s, circle, line, color, opacity, uv = [0, 0, 0, 0]) {
+  add(x, y, w, h, c, s, circle, line, color, opacity, uv = none, previous = none) {
     const offset = this.count++ * stride;
     if (offset === this.data.length) {
       const grown = new Float32Array(offset * 2);
@@ -131,6 +143,7 @@ class Batch {
         2 / this.width,
         2 / this.height,
         ...uv,
+        ...previous,
       ],
       offset,
     );
@@ -171,7 +184,43 @@ class Batch {
     }
   }
 
-  fill(scene, { center = [0, 0], zoom = 1, grid, selected }, width, height) {
+  tiles(a, x, y, w, h, editing) {
+    const m = a.map,
+      image = this.atlas.offsets.get(m.tileset);
+    if (!image) return;
+    const tw = image.width / m.sheet_columns,
+      th = image.height / m.sheet_rows;
+    const dx = w / m.width,
+      dy = h / m.height;
+    const animated = animatedTiles(m, a.actor.tileTime);
+    const pos = (u, v) => [x + u * a.c - v * a.s, y + v * a.c + u * a.s];
+    for (let i = 0; i < m.tiles.length; i++) {
+      const id = m.tiles[i];
+      if (id < 0) continue;
+      const cell = animated.get(id) ?? id;
+      const u = ((i % m.width) * 2 + 1 - m.width) * dx * a.flipX;
+      const v = (m.height - 1 - Math.floor(i / m.width) * 2) * dy * a.flipY;
+      const offset =
+        image.offset + (cell % m.sheet_columns) * tw + Math.floor(cell / m.sheet_columns) * th * image.width;
+      this.add(...pos(u, v), dx, dy, a.c, a.s, -1, 0, selectedInk, 1, [
+        offset,
+        image.width,
+        tw * a.flipX,
+        th * a.flipY,
+      ]);
+    }
+    if (editing) {
+      const ink = [0.65, 0.76, 0.86];
+      if (dx > 3)
+        for (let col = 1; col < m.width; col++)
+          this.add(...pos(col * 2 * dx - w, 0), 0.5, h, a.c, a.s, false, 0, ink, 0.48);
+      if (dy > 3)
+        for (let row = 1; row < m.height; row++)
+          this.add(...pos(0, row * 2 * dy - h), w, 0.5, a.c, a.s, false, 0, ink, 0.48);
+    }
+  }
+
+  fill(scene, { center = [0, 0], zoom = 1, grid, selected, painting }, width, height) {
     if (!(Number.isFinite(zoom) && zoom > 0)) throw new Error("Invalid zoom: reset the view");
     if (!this.atlas || this.resources !== scene.plugin_resources) {
       this.resources = scene.plugin_resources;
@@ -193,19 +242,30 @@ class Batch {
         Math.abs(y) > height / 2 + Math.abs(a.s) * w + Math.abs(a.c) * h + 2
       )
         continue;
-      this.add(
-        x,
-        y,
-        w,
-        h,
-        a.c,
-        a.s,
-        a.circle,
-        0,
-        rgb(a.color),
-        1,
-        a.image ? coordinates(a, this.atlas) : undefined,
-      );
+      const fade = a.actor.spriteFade;
+      if (a.map) this.tiles(a, x, y, w, h, painting && selected === a.actor.id);
+      else
+        this.add(
+          x,
+          y,
+          w,
+          h,
+          a.c,
+          a.s,
+          a.circle,
+          0,
+          rgb(a.color),
+          fade?.[2] ?? 1,
+          a.image
+            ? coordinates(
+                a,
+                this.atlas,
+                a.actor.spriteClip ?? (a.actor.sprite === undefined ? undefined : 0),
+                a.actor.sprite,
+              )
+            : undefined,
+          a.image && fade ? coordinates(a, this.atlas, fade[0], fade[1]) : undefined,
+        );
       if (a.actor.id === selected) outline = [x, y, w, h, a.c, a.s, a.circle];
     }
     if (outline) this.add(...outline, 1, selectedInk, 1);
@@ -220,16 +280,23 @@ struct Vertex {
   @location(1) shape: vec4f,
   @location(2) color: vec4f,
   @location(3) @interpolate(flat) uv: vec4f,
+  @location(4) @interpolate(flat) previous: vec4f,
 }
 
 @vertex fn vertex(@builtin(vertex_index) i: u32, @location(0) rect: vec4f,
-    @location(1) style: vec4f, @location(2) color: vec4f, @location(3) projection: vec2f, @location(4) uv: vec4f) -> Vertex {
+    @location(1) style: vec4f, @location(2) color: vec4f, @location(3) projection: vec2f, @location(4) uv: vec4f, @location(5) previous: vec4f) -> Vertex {
   let corner = vec2f(f32(i & 1u), f32(i >> 1u)) * 2.0 - 1.0;
-  let p = corner * (rect.zw + vec2f(1.0 + style.w));
+  let p = corner * (rect.zw + vec2f(select(1.0 + style.w,0.,style.z<0.)));
   let rotated = mat2x2f(style.xy, vec2f(-style.y, style.x)) * p;
-  return Vertex(vec4f((rect.xy + rotated) * projection, 0.0, 1.0), p, vec4f(rect.zw, style.zw), color, uv);
+  return Vertex(vec4f((rect.xy + rotated) * projection, 0.0, 1.0), p, vec4f(rect.zw, style.zw), color, uv,previous);
 }
 
+fn sampleCell(uv:vec4f, p:vec2f) -> vec4f {
+    let dim=abs(uv.zw);
+    let texel=clamp(floor(dim*0.5+p*uv.zw*vec2f(0.5,-0.5)),vec2f(0.),dim-1.);
+    let index=u32(uv.x+texel.x+texel.y*uv.y);
+    return textureLoad(sprites,vec2u(index%512u,index/512u),0);
+}
 @fragment fn fragment(v: Vertex) -> @location(0) vec4f {
   let edge = abs(v.local) - v.shape.xy;
   let ellipse = length(v.local / v.shape.xy) - 1.0;
@@ -237,13 +304,17 @@ struct Vertex {
   let width = max(fwidth(d), 0.000001);
   let filled = 0.5 - d / width;
   let stroke = 0.5 + v.shape.w / max(length(dpdx(v.local)), 0.000001) - abs(d) / width;
-  let coverage = clamp(select(filled, stroke, v.shape.w > 0.0), 0.0, 1.0);
+  let coverage = select(clamp(select(filled, stroke, v.shape.w > 0.0), 0.0, 1.0),1.,v.shape.z<0.);
   var ink = v.color;
   if (v.uv.y > 0.) {
-    let dim = abs(v.uv.zw);
-    let texel = clamp(floor(dim * 0.5 + v.local / v.shape.xy * v.uv.zw * vec2f(0.5,-0.5)), vec2f(0.), dim-1.);
-    let index = u32(v.uv.x + texel.x + texel.y * v.uv.y);
-    ink = textureLoad(sprites, vec2u(index%512u, index/512u), 0);
+    let p=v.local/v.shape.xy;
+    ink=sampleCell(v.uv,p);
+    if(v.previous.y>0.){
+      let old=sampleCell(v.previous,p);
+      let weights=vec2f((1.-v.color.a)*ink.a,v.color.a*old.a);
+      let alpha=weights.x+weights.y;
+      ink=vec4f((ink.rgb*weights.x+old.rgb*weights.y)/max(alpha,0.000001),alpha);
+    }
   }
   return vec4f(ink.rgb, ink.a * coverage);
 }
@@ -350,28 +421,38 @@ layout(location=1) in vec4 style;
 layout(location=2) in vec4 tint;
 layout(location=3) in vec2 projection;
 layout(location=4) in vec4 sprite;
+layout(location=5) in vec4 prior;
+flat out vec4 previous;
 flat out vec4 uv;
 out vec2 local;
 out vec4 shape;
 out vec4 color;
 void main() {
   vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
-  local = corner * (rect.zw + 1.0 + style.w);
+  local = corner * (rect.zw + (style.z<0. ? 0. : 1.0 + style.w));
   vec2 rotated = mat2(style.xy, -style.y, style.x) * local;
   gl_Position = vec4((rect.xy + rotated) * projection, 0.0, 1.0);
   shape = vec4(rect.zw, style.zw);
   color = tint;
   uv = sprite;
+  previous=prior;
 }`;
 
 const glFragment = `#version 300 es
 precision highp float;
 uniform highp sampler2D sprites;
+flat in highp vec4 previous;
 flat in highp vec4 uv;
 in vec2 local;
 in vec4 shape;
 in vec4 color;
 out vec4 outputColor;
+vec4 sampleCell(vec4 coords, vec2 p) {
+    vec2 dim=abs(coords.zw);
+    vec2 texel=clamp(floor(dim*0.5 + p*coords.zw*vec2(0.5,-0.5)),vec2(0.),dim-1.);
+    int index=int(coords.x+texel.x+texel.y*coords.y);
+    return texelFetch(sprites,ivec2(index%512,index/512),0);
+}
 void main() {
   vec2 edge = abs(local) - shape.xy;
   float ellipse = length(local / shape.xy) - 1.0;
@@ -379,13 +460,17 @@ void main() {
   float width = max(fwidth(d), 0.000001);
   float filled = 0.5 - d / width;
   float stroke = 0.5 + shape.w / max(length(dFdx(local)), 0.000001) - abs(d) / width;
-  float coverage = clamp(shape.w > 0.0 ? stroke : filled, 0.0, 1.0);
+  float coverage = shape.z<0. ? 1. : clamp(shape.w > 0.0 ? stroke : filled, 0.0, 1.0);
   vec4 ink=color;
   if (uv.y > 0.) {
-    vec2 dim=abs(uv.zw);
-    vec2 texel=clamp(floor(dim*0.5 + local/shape.xy*uv.zw*vec2(0.5,-0.5)),vec2(0.),dim-1.);
-    int index=int(uv.x+texel.x+texel.y*uv.y);
-    ink=texelFetch(sprites,ivec2(index%512,index/512),0);
+    vec2 p=local/shape.xy;
+    ink=sampleCell(uv,p);
+    if(previous.y>0.) {
+      vec4 old=sampleCell(previous,p);
+      vec2 weights=vec2((1.-color.a)*ink.a,color.a*old.a);
+      float alpha=weights.x+weights.y;
+      ink=vec4((ink.rgb*weights.x+old.rgb*weights.y)/max(alpha,0.000001),alpha);
+    }
   }
   outputColor = vec4(ink.rgb, ink.a * coverage);
 }`;

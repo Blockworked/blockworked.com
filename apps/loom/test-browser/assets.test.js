@@ -1,40 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { decode, encode } from "fast-png";
-import { chromium } from "playwright";
-import { local } from "../scripts/local.js";
+import { launch } from "./studio-session.js";
 import { validateProject } from "../src/validate.js";
-
-async function launch(t) {
-  const { origin, close, sessions } = await local();
-  t.after(close);
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
-    args: [
-      "--enable-unsafe-swiftshader",
-      "--use-angle=swiftshader",
-      ...(process.env.LOOM_3D_WEBGPU
-        ? ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader"]
-        : ["--disable-webgpu"]),
-    ],
-  });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
-  page.setDefaultTimeout(9000);
-  const errors = [];
-  page.on("pageerror", (e) => {
-    console.error(e.message);
-    errors.push(e.message);
-  });
-  page.on("console", (m) => {
-    if (m.type() === "error" || m.text().includes("valid CSS color")) errors.push(m.text().slice(0, 200));
-  });
-  t.after(() => assert.deepEqual(errors, []));
-  const click = (name) => page.getByRole("button", { name, exact: true }).click();
-  const read = () => page.evaluate(() => JSON.parse(window.loomWorkspace.read()).project);
-  const ready = () => page.frameLocator("#code-frame").locator("[data-editor=ready] canvas").waitFor();
-  return { origin, sessions, page, click, read, ready };
-}
 
 test("Asset tray saves a sprite sheet, scrubs markers and plays both cells after publication", async (t) => {
   const { origin, sessions, page, click, read, ready } = await launch(t);
@@ -161,4 +129,152 @@ test("Asset tray imports reusable meshes and palettes, filters and removes unuse
   await click("Fin");
   await click("Undo");
   await click("Triangle");
+});
+
+test("A sprite can switch clips, retarget named transitions, reorder and undo states", async (t) => {
+  const { origin, page, click, read, ready } = await launch(t);
+  await page.goto(origin + "/studio?view=game");
+  await ready();
+  await click("Assets");
+  const data = new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255]);
+  await page.getByLabel("Asset files").setInputFiles({
+    name: "Lights.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(encode({ width: 2, height: 1, data })),
+  });
+  await click("Apply to actor");
+  const input = (name) => page.getByLabel(name, { exact: true });
+  const select = (name) => page.getByRole("combobox", { name, exact: true });
+  const set = async (name, value) => {
+    await input(name).fill(value);
+    await input(name).press("Enter");
+  };
+  const animation = async () =>
+    (await read()).actors[0].components.find((c) => c.component === "Animation").animation;
+  await click("Add clip");
+  await set("Columns", "2");
+  await set("Clip name", "Start");
+  await set("Marker", "Go");
+  await click("Duplicate clip");
+  await set("Clip name", "start");
+  await page.getByText(/unique clip name/).waitFor();
+  await set("Clip name", "Finish");
+  await set("First cell", "2");
+  await select("Repeat").selectOption("Once");
+  await select("Clip").selectOption("Start");
+  await click("States");
+  await click("Add state");
+  await click("Add state");
+  await select("After clip ends").selectOption("Start");
+  await select("State").selectOption("Start");
+  await click("Add transition");
+  await select("When").selectOption("Marker");
+  await click("Add transition");
+  await select("When").selectOption("Variable");
+  await set("Variable name", "score");
+  await select("Compare").selectOption("GreaterOrEqual");
+  await set("Value", "5");
+  await set("Blend (s)", "0.25");
+  await click("Move transition up");
+  await select("State").selectOption("Finish");
+  await set("State name", "Done");
+  await click("Add transition");
+  assert.equal(await select("When").inputValue(), "Ended");
+  await select("When").selectOption("Trigger");
+  await set("Trigger name", "Restart");
+  await input("Root motion").check();
+  await set("Motion X", "10");
+  await set("Speed", "2");
+  await select("State").selectOption("Start");
+  await click("Clips");
+  await set("Clip name", "Begin");
+  await set("Marker", "Ready");
+  await click("Remove clip");
+  await page.getByText(/Clip in use/).waitFor();
+  const spec = await animation();
+  assert.equal(spec.initial, "Start");
+  assert.equal(spec.states[0].clip, "Begin");
+  assert.equal(spec.states[1].speed, 2);
+  assert.deepEqual(spec.states[1].transitions[0].when, { kind: "Trigger", name: "Restart" });
+  assert.equal(spec.states[1].root_motion, true);
+  assert.deepEqual(spec.clips[1].motion, [10, 0]);
+  assert.deepEqual(spec.states[0].transitions, [
+    {
+      to: "Done",
+      when: { kind: "Variable", name: "score", compare: "GreaterOrEqual", value: "5" },
+      blend: 0.25,
+    },
+    { to: "Done", when: { kind: "Marker", name: "Ready" }, blend: -1 },
+  ]);
+  validateProject(await read(), { publish: true });
+  await click("States");
+  await select("State").selectOption("Done");
+  await click("Remove state");
+  assert.equal((await animation()).states[0].transitions.length, 0);
+  await click("Undo");
+  assert.deepEqual(await animation(), spec);
+  await page.reload();
+  await ready();
+  assert.deepEqual(await animation(), spec);
+  await click("States");
+  assert.ok(await input("Clip name").isHidden());
+  assert.ok(await select("Transition").isVisible());
+  assert.ok(await page.locator(".game-properties").evaluate((el) => el.scrollWidth <= el.clientWidth));
+  if (process.env.LOOM_ROOM_SHOTS) {
+    await input("Value").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: process.env.LOOM_ROOM_SHOTS + "/states.png" });
+  }
+});
+
+test("The game renderer samples the initial state and crossfades into clip zero", async (t) => {
+  const { origin, page } = await launch(t);
+  await page.goto(origin);
+  const backend = await page.evaluate(async () => {
+    const { createRenderer } = await import("/gpu.js");
+    const { library } = await import("/model-data.js");
+    const canvas = document.createElement("canvas");
+    canvas.id = "fade";
+    canvas.style.cssText = "position:fixed;inset:0;width:96px;height:96px;z-index:9999";
+    document.body.append(canvas);
+    const renderer = await createRenderer(canvas);
+    const actor = {
+      components: [
+        { component: "Place", placement: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 } },
+        { component: "Look", visual: { shape: "Image", path: "sheet", size: [96, 96] } },
+        {
+          component: "Animation",
+          animation: {
+            initial: "Go",
+            states: [{ name: "Go", clip: "Green" }],
+            clips: ["Red", "Green"].map((name, first) => ({
+              name,
+              sheet: { columns: 2, rows: 1, count: 1, first },
+            })),
+          },
+        },
+      ],
+    };
+    const scene = { world: { background: "#000000" }, actors: [actor] };
+    library(scene, true).sheet = { width: 2, height: 1, pixels: ["ff0000ff00ff00ff"] };
+    window.paintPose = (pose) => {
+      Object.assign(actor, pose);
+      renderer.draw(scene);
+    };
+    window.paintPose({});
+    return renderer.backend;
+  });
+  assert.equal(backend, process.env.LOOM_3D_WEBGPU ? "WebGPU" : "WebGL2");
+  async function color(pose, expected) {
+    await page.evaluate((p) => window.paintPose(p), pose);
+    const { data, channels, width, height } = decode(await page.locator("#fade").screenshot());
+    const offset = (Math.floor(height / 2) * width + Math.floor(width / 2)) * channels;
+    const actual = Array.from(data.slice(offset, offset + 3));
+    assert.ok(
+      actual.every((v, i) => Math.abs(v - expected[i]) <= 2),
+      actual.join(","),
+    );
+  }
+  await color({}, [0, 255, 0]);
+  await color({ sprite: 0, spriteClip: 0, spriteFade: [1, 0, 0.5] }, [128, 128, 0]);
+  await color({ spriteFade: null }, [255, 0, 0]);
 });

@@ -62,7 +62,7 @@ if (mode === "check-assets" || mode === "create-site") {
     "code.html", "blockloom_web.bin", "blockloom_web.js", "player-frame.html", "player-frame.js",
     "voxel.js", "palette.js", "controller.js", "joints.js", "requirements.js",
     "scene.js", "scenes.js", "scene-frame.js", "playback.js", "environment.js", "scene-tools.js",
-    "surface.js", "shader-graph.js", "graph-editor.js", "surface-defaults.js", "terrain.js", "model-data.js", "models.js", "assets.js", "assets.css", "clips.js", "renderer3d.js", "player.js", "player-worker.js", "online.css", "online.js", "game-room.js", "multiplayer.js"]);
+    "surface.js", "shader-graph.js", "graph-editor.js", "surface-defaults.js", "terrain.js", "model-data.js", "models.js", "assets.js", "assets.css", "clips.js", "states.js", "states.css", "tilemap.js", "tilemap.css", "sprites.js", "renderer3d.js", "player.js", "player-worker.js", "online.css", "online.js", "game-room.js", "multiplayer.js"]);
   for (const item of readdirSync("public", { recursive: true, withFileTypes: true })) {
     if (item.isDirectory()) continue;
     const path = join(item.parentPath, item.name);
@@ -72,7 +72,7 @@ if (mode === "check-assets" || mode === "create-site") {
     if (item.parentPath === "public") required.delete(item.name);
     const raw = readFileSync(path);
     const bytes = path === "public/blockloom_web.bin" ? gunzipSync(raw) : raw;
-    if (path === "public/blockloom_web.js") assert(["stepRoom(", "environment(", "sceneIndex(", "setTracingAvailable(", "bake_voxel(", "import_palette("].every(method => raw.includes(method)), "Rebuild the scene editor.");
+    if (path === "public/blockloom_web.js") assert(["stepRoom(", "environment(", "sceneIndex(", "setTracingAvailable(", "bake_voxel(", "import_palette(", "apply_tile_brush(", "tile_strip("].every(method => raw.includes(method)), "Rebuild the scene editor.");
     assert(!bytes.includes("/home/") && !bytes.includes("/Users/"), "Remap local paths in " + path);
   }
   assert(!required.size, "Missing canary assets: " + [...required].join(", "));

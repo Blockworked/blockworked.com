@@ -1,5 +1,11 @@
 import { usesTracing } from "./requirements.js";
-import { cameraViews, validTransformTail, validEnvironmentRow } from "./scene-frame.js";
+import {
+  mapFrame,
+  readMapFrame,
+  cameraViews,
+  validTransformTail,
+  validEnvironmentRow,
+} from "./scene-frame.js";
 import { icon } from "./icons.js";
 import { playShared, playerView } from "./player.js";
 import { addFullscreen, button, element as el, notice } from "./ui.js";
@@ -10,7 +16,7 @@ const bounded = (n) => Number.isFinite(n) && Math.abs(n) <= 1e6;
 const color = (c) => typeof c === "string" && /^#[\da-f]{6}$/i.test(c);
 
 // Relay only the fields changed by the preview, in published actor order.
-function snapshot(actor, threeD) {
+function snapshot(actor, threeD, source) {
   const { position, rotation, scale, stretch = [1, 1, 1] } = component(actor, "Place").placement;
   const values = [...position, rotation[2], scale, stretch[0], stretch[1]];
   const look = component(actor, "Look").visual;
@@ -28,7 +34,15 @@ function snapshot(actor, threeD) {
     component(actor, "Render")?.visible !== false,
     color(tint) ? tint : "#000000",
     JSON.stringify(say).length > 120 ? say.slice(0, 40).toWellFormed() : say,
-    ...(!threeD && Number.isInteger(actor.sprite) ? [actor.sprite] : []),
+    ...(!threeD && Number.isInteger(actor.sprite)
+      ? [actor.sprite, actor.spriteClip ?? 0, ...(actor.spriteFade ?? []).map(pack)]
+      : []),
+    ...(look.tilemap
+      ? [
+          pack(actor.tileTime ?? 0),
+          mapFrame(look.tilemap.tiles, component(source, "Look").visual.tilemap.tiles),
+        ]
+      : []),
     ...(threeD ? [rotation[0], rotation[1], stretch[2]].map(pack) : []),
     ...(threeD && (camera || light || material)
       ? [
@@ -43,7 +57,7 @@ function snapshot(actor, threeD) {
 }
 
 // A remote host can animate the published actors, never replace a component or run a script.
-function applyFrame(actors, rows, threeD) {
+function applyFrame(actors, rows, threeD, source) {
   if (!Array.isArray(rows) || rows.length !== actors.length) return false;
   for (const [i, row] of rows.entries()) {
     if (!Array.isArray(row) || !validTransformTail(row, threeD) || !row.slice(0, 7).every(bounded))
@@ -57,11 +71,21 @@ function applyFrame(actors, rows, threeD) {
     place.rotation[2] = angle;
     if (threeD) place.rotation = [row[10], row[11], angle];
     place.scale = scale;
-    place.stretch = [sx, sy, row[12] ?? 1];
+    place.stretch = [sx, sy, threeD ? row[12] : 1];
     const look = component(actor, "Look").visual;
     if (look.shape === "Model") look.tint = tint;
-    else if (look.shape === "Image") actor.sprite = row[10] ?? 0;
-    else look.color = tint;
+    else if (look.shape === "Image") {
+      if (typeof row[11] === "string") return false;
+      actor.sprite = row[10] ?? 0;
+      actor.spriteClip = row[11] ?? 0;
+      actor.spriteFade = row.length === 15 ? row.slice(12) : undefined;
+    } else if (look.tilemap) {
+      const base = component(source[i], "Look").visual.tilemap;
+      const cells = readMapFrame(row[11], base);
+      if (!cells) return false;
+      look.tilemap.tiles = cells;
+      actor.tileTime = row[10];
+    } else look.color = tint;
     if (row.length === 18) {
       const camera = component(actor, "Camera")?.camera;
       if (camera) Object.assign(camera, { view: cameraViews[row[13]], pitch: row[14], fov: row[15] });
@@ -286,7 +310,7 @@ export function openGameRoom({ main, item, room, csrf, share, tracing }) {
           [rt.enabled, rt.bounces, rt.samples] = message.environment.slice(3);
         [world.post.exposure_ev, world.fog.height.enabled, world.fog.height.distance] = message.environment;
       }
-      return applyFrame(actors, message.actors, threeD);
+      return applyFrame(actors, message.actors, threeD, sources[sceneIndex].actors);
     }
     function update() {
       if (!ready) return;
@@ -353,7 +377,7 @@ export function openGameRoom({ main, item, room, csrf, share, tracing }) {
                     ],
                   }
                 : {}),
-              actors: frame.map((a) => snapshot(a, threeD)),
+              actors: frame.map((a, i) => snapshot(a, threeD, sources[index].actors[i])),
             });
             if (data === lastFrame || data.length > 32768) return;
             socket.send(data);

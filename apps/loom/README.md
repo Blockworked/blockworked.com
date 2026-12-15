@@ -25,8 +25,8 @@ Production `loom.blockworked.com` is reserved for later.
   the scene. Use the scene menu to add, copy, rename, open or delete scenes
   and set the starting scene. A project can contain up to 16 scenes, all
   2D or all 3D. The 2D runtime supports
-  rectangles, circles, sprite sheets, keys, speech and platform physics.
-  The web import format excludes external files, dynamic libraries and tilemaps.
+  rectangles, circles, sprite sheets, tilemaps, keys, speech and platform physics.
+  The web import format excludes external files and dynamic libraries.
 - Interface uses Blockloom's native widget designer. Game and Devices
   show a passive preview of the layout. Widget actions and bindings do
   not execute. Devices simulates logical screen sizes and rotation.
@@ -54,14 +54,48 @@ settings. The model and voxel tools also put in-use meshes in the tray.
   a frame for its marker and duration override. Click a thumbnail or use
   Left, Right, Home and End on the strip. The eye toggles the body outline.
   Previewing the clip leaves the running project alone.
-- The browser plays one sheet clip of up to 128 frames per image actor.
-  It starts automatically. Play, stop, speed, current frame, marker and end
-  blocks use the native cursor. The network sends a bounded frame index.
+- Duplicate a clip or add another to use a different part of the same sheet.
+  Without states, the first clip plays automatically. In **States**, add a
+  state for each action and pick its clip and speed. Set the initial state
+  or leave it empty to start manually with **play animation**. Play checks
+  the transitions in order each tick. The first matching marker, trigger,
+  variable comparison or clip end takes effect. **After clip ends** is the
+  fallback for a Once clip. Leave **Blend (s)** blank to use the default
+  crossfade. Root motion applies the clip's X and Y travel per pass.
+- A sprite supports 16 clips, 128 frames per clip, 16 states and 16 transitions
+  per state. Renaming clips and states updates their links inside the inspector.
+  Update names in scripts separately. Rigs, blend spaces and skeletal
+  layers still need the desktop editor.
 - For 3D import OBJ or GLB. GPL palettes work in either mode. Use
   **Load palette** or drag a palette to the inspector.
 - Renaming, importing, removing and applying use the shared undo history.
   Replace an asset on its actors before removing it. Unused tray imports
   are part of the saved and published source. Remove private material first.
+
+## 2D tilemaps
+
+Select an image in **Assets** and choose **New tilemap**. The new actor
+starts behind the others. Under **Map and sheet**, set sheet columns and rows
+to divide the image evenly. Map columns and rows control the level size.
+Resizing keeps the overlapping cells from the top left.
+
+Choose a tile and drag in Game to paint. Right drag erases, Space + drag
+pans and **Done** returns to moving actors. Undo reverses a whole stroke.
+The brush menu also offers fill, line, rectangle, scatter and pick. Under
+**Autotiles**, choose the start of a 16-cell Edge or 47-cell Blob strip
+in desktop mask order. Painting that terrain updates adjoining cells.
+
+- **Solid map** adds a static body. Set **Pass through** on decorative tiles.
+  The browser sweeps actor boxes against filled rectangles. Rotated maps
+  work, but actors use axis-aligned collision boxes.
+- **Tile properties** assigns spawn, checkpoint, kill, ladder or water regions.
+  For moving water, enter tile numbers such as `3, 4, 5, 4` and set FPS.
+  Animations share the running game clock. **Tile at** and **Paint tile**
+  use world coordinates and the zero-based block ID shown below the palette.
+  An ID of -1 erases. Changes during Play reset on Stop.
+- A scene holds up to 4,096 map cells. Each dimension can be up to 256.
+  A sheet can contain up to 1,024 tiles. Room guests receive the current
+  tile changes and sprite pose. Tilemaps are currently 2D only.
 
 ## 3D scenes
 
@@ -282,7 +316,7 @@ GPUI retains control of backend selection.
 
 The build stages a self-hosted 3D renderer, generated glue and a gzipped module.
 Use `npm run build:3d` after editing the renderer alone. Run
-`LOOM_3D_WEBGPU=1 node --test test-browser/{assets,scene3d,scenes,models,graph,navigation,terrain,starters,controller,joints,plugins,tracing}.test.js` for Chromium's
+`LOOM_3D_WEBGPU=1 node --test test-browser/{assets,tilemap,scene3d,scenes,models,graph,navigation,terrain,starters,controller,joints,plugins,tracing}.test.js` for Chromium's
 software Vulkan WebGPU path in addition to the WebGL2 browser suite. The loader
 decompresses a binary stream and feeds Wasm directly to wasm-bindgen.
 Keep the compressed file below the [Workers asset limit](https://developers.cloudflare.com/workers/platform/limits/).

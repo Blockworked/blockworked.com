@@ -248,14 +248,24 @@ export function validateLibrary(project) {
     for (const actor of scene.actors) {
       const visual = actor.components.find((c) => c.component === "Look")?.visual;
       const animation = actor.components.find((c) => c.component === "Animation");
+      if (visual?.shape === "Tilemap") {
+        const map = visual.tilemap;
+        const item = entries[map.tileset];
+        requireValue(
+          !animation &&
+            item?.pixels &&
+            item.width % map.sheet_columns === 0 &&
+            item.height % map.sheet_rows === 0,
+        );
+        continue;
+      }
       if (visual?.shape !== "Image") {
         requireValue(!animation);
         continue;
       }
       const item = entries[visual.path];
       requireValue(item?.pixels);
-      const sheet = animation?.animation.clips[0].sheet;
-      if (sheet)
+      for (const { sheet } of animation?.animation.clips ?? [])
         requireValue(
           sheet.image === visual.path && item.width % sheet.columns === 0 && item.height % sheet.rows === 0,
         );
