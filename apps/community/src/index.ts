@@ -1,6 +1,7 @@
 // The Blockwork community block library: serves index.json and the pack files
 // Blockwork downloads, and takes reviewed submissions from signed-in accounts.
 
+import { WorkerEntrypoint } from "cloudflare:workers";
 import { catalogApi, MACROS, macroBrowse, macroPage, MODELS } from "./catalog.ts";
 import { modelBrowse, modelPage } from "./model-catalog.ts";
 import { catalogUpload, createPage, myCatalogSubmissions, reviewCatalog } from "./catalog-publishing.ts";
@@ -13,7 +14,7 @@ import { profilePicture } from './profile.ts';
 import { AuthBusyError } from "./account-security.ts";
 import { localAuth } from "./local-auth.ts";
 import { login, callback } from "./oauth.ts";
-import { currentUser, shareSession, isAdmin, logout, PROVIDERS, type Provider, type User } from "./auth.ts";
+import { currentUser, loomOrigin, safeNext, shareSession, isAdmin, logout, PROVIDERS, type Provider, type User } from "./auth.ts";
 import { esc, loginPage, message, page } from "./pages.ts";
 import { authorPage, home, packCard, packPage, published, sourcePage, type VersionRow } from "./browse.ts";
 import { deleteComment, postComment } from "./comments.ts";
@@ -36,6 +37,7 @@ export interface Env {
   WEBLATE_URL?: string;
   /** Public UI address; Weblate itself uses a different origin. */
   TRANSLATE_URL?: string;
+  LOOM_URL?: string;
   WEBLATE_COMPONENTS?: string;
   WEBLATE_TRANSLATION_LICENSE?: string;
   /** Read-only project-scoped token and HMAC signing key: Worker secrets. */
@@ -87,11 +89,32 @@ export interface Env {
   IP_HASH_KEY?: string;
 }
 
-function securityHeaders(env: Env, loopbackForm = false): Record<string, string> {
+/** Private service binding. There is no HTTP identity endpoint. */
+export class LoomIdentity extends WorkerEntrypoint<Env> {
+  async identify(cookie: string): Promise<{ id: string; name: string; admin: boolean } | null> {
+    if (!loomOrigin(this.env.LOOM_URL) || typeof cookie !== "string" || cookie.length > 8192 || /[\r\n]/.test(cookie)) return null;
+    const sessions = cookie.split(";").map(part => part.trim()).filter(part => part.startsWith("session="));
+    if (sessions.length > 2) return null;
+    // The parent domain's production cookie can accompany a canary session.
+    let user: User | null = null;
+    for (const session of new Set(sessions)) {
+      if (!/^session=[A-Za-z0-9_-]{1,128}$/.test(session)) continue;
+      const req = new Request(this.env.SITE_URL, { headers: { Cookie: session } });
+      const account = await currentUser(req, this.env);
+      if (!account) continue;
+      if (user && account.id !== user.id) return null;
+      user = account;
+    }
+    return user && { id: user.id, name: user.name, admin: isAdmin(this.env, user) };
+  }
+}
+
+function securityHeaders(env: Env, loopbackForm = false, loginForm = false): Record<string, string> {
   // The pack viewer is Blockwork's editor on blockworked.com (renders.ts).
   const viewer = new URL(viewerUrl(env)).origin;
   // The app sign-in page's form answers Blockwork on this computer.
-  const formAction = loopbackForm ? "'self' http://127.0.0.1:*" : "'self'";
+  const loom = loginForm && loomOrigin(env.LOOM_URL);
+  const formAction = loom ? `'self' ${loom}` : loopbackForm ? "'self' http://127.0.0.1:*" : "'self'";
   // Turnstile's widget is a script and a frame from Cloudflare.
   const challenge = turnstileConfigured(env) ? ` ${TURNSTILE_ORIGIN}` : "";
   return {
@@ -152,7 +175,7 @@ export default {
     if ((headers.get("Content-Type") ?? "").startsWith("text/html")) headers.append("Vary", "Cookie, Accept-Language");
     const loopbackForm = headers.has("X-Loopback-Form");
     headers.delete("X-Loopback-Form");
-    for (const [k, v] of Object.entries(securityHeaders(env, loopbackForm))) headers.set(k, v);
+    for (const [k, v] of Object.entries(securityHeaders(env, loopbackForm, new URL(req.url).pathname === "/login"))) headers.set(k, v);
     if (!headers.has("Set-Cookie")) shareSession(req, env, headers);
     if (new URL(req.url).pathname.startsWith("/auth/") || new URL(req.url).pathname.startsWith("/account") || new URL(req.url).pathname.startsWith("/staff/accounts") || new URL(req.url).pathname === "/login") {
       headers.set("Cache-Control", "no-store");
@@ -184,8 +207,13 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   if (account) return account;
   // The app's API takes bearer tokens, never the cookie, so it can't be forged from another site.
   if (path.startsWith("/api/")) return (await catalogApi(req, env, url)) ?? api(req, env, path);
-  // Forms only come from this site, or the helpdesk's own pages.
   const origin = req.headers.get("Origin");
+  // Loom can post only to the canonical sign-out path.
+  if (method === "POST" && path === "/auth/logout" && url.origin === new URL(env.SITE_URL).origin
+      && origin && origin === loomOrigin(env.LOOM_URL)) {
+    return logout(req, env, safeNext(url.searchParams.get("next"), { LOOM_URL: env.LOOM_URL }));
+  }
+  // Other forms only come from this site or the helpdesk.
   if (method === "POST" && origin !== new URL(env.SITE_URL).origin && origin !== new URL(supportUrl(env)).origin) {
     return new Response("Cross-site request refused", { status: 403 });
   }
@@ -265,7 +293,14 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     if (method === "GET") return appLoginPage(user, url);
     if (method === "POST") return appLoginConfirm(req, env, user);
   }
-  if (method === "GET" && path === "/login") return loginPage(user, url.searchParams.get("next") ?? "", env.LOCAL_AUTH_ENABLED === "true");
+  if (method === "GET" && path === "/login") {
+    const target = url.searchParams.get("next");
+    const next = safeNext(target, env);
+    if (user && new URL(next, env.SITE_URL).origin === loomOrigin(env.LOOM_URL)) {
+      return new Response(null, { status: 303, headers: { Location: next } });
+    }
+    return loginPage(user, target ? next : "", env.LOCAL_AUTH_ENABLED === "true");
+  }
   if ((m = path.match(/^\/auth\/(\w+)\/(login|callback)$/)) && Object.hasOwn(PROVIDERS, m[1]) && method === "GET") {
     const provider = m[1] as Provider;
     return m[2] === "login" ? login(env, provider, url.searchParams.get("next")) : callback(req, env, provider);

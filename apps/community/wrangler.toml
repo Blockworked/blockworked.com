@@ -81,6 +81,7 @@ workers_dev = false
 routes = [{ pattern = "community.canary.blockworked.com", custom_domain = true }]
 
 [env.canary.vars]
+LOOM_URL = "https://loom.canary.blockworked.com"
 TRANSLATE_URL = "https://translate.blockworked.com"
 WEBLATE_URL = "https://weblate.blockworked.com"
 WEBLATE_COMPONENTS = "blockwork/ui,blockworked/website,blockworked/community"

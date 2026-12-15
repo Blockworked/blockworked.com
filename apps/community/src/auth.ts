@@ -82,18 +82,29 @@ export async function currentUser(req: Request, env: Env): Promise<User | null> 
   return null;
 }
 
+/** Only configured origins can receive a Loom sign-in. Allow HTTP on local development hosts. */
+export function loomOrigin(target?: string): string | undefined {
+  if (!target) return;
+  try {
+    const url = new URL(target);
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (url.protocol !== "https:" && !(local && url.protocol === "http:")) return;
+    if (url.href === url.origin + "/") return url.origin;
+  } catch {}
+}
+
 /** Only same-site paths or configured Blockworked services, so a login link can't bounce someone to another site. */
-export function safeNext(next: string | null, env?: Pick<Env, "SUPPORT_URL" | "TRANSLATE_URL">): string {
+export function safeNext(next: string | null, env?: Pick<Env, "SUPPORT_URL" | "TRANSLATE_URL" | "LOOM_URL">): string {
   if (next && /[\u0000-\u0020\u007f\\]/.test(next)) return "/";
   if (next?.startsWith("/")) {
     try {
       const parsed = new URL(next, "https://redirect.invalid");
-      if (parsed.origin === "https://redirect.invalid") return parsed.pathname + parsed.search + parsed.hash;
+      if (parsed.origin === "https://redirect.invalid" && !parsed.pathname.startsWith("//")) return parsed.pathname + parsed.search + parsed.hash;
     } catch {}
     return "/";
   }
   if (next) {
-    for (const target of [env?.SUPPORT_URL, env?.TRANSLATE_URL]) {
+    for (const target of [env?.SUPPORT_URL, env?.TRANSLATE_URL, loomOrigin(env?.LOOM_URL)]) {
       if (!target) continue;
       try {
         const service = new URL(target), url = new URL(next);
@@ -110,7 +121,8 @@ export function safeNext(next: string | null, env?: Pick<Env, "SUPPORT_URL" | "T
  * sees. Re-issues it domain-wide once, marked by the "sd" cookie.
  */
 export function shareSession(req: Request, env: Env, headers: Headers): void {
-  if (!env.COOKIE_DOMAIN || cookie(req, "sd")) return;
+  // Canary started with domain cookies and can also receive the parent production cookie.
+  if (!env.COOKIE_DOMAIN || env.COOKIE_DOMAIN === "canary.blockworked.com" || cookie(req, "sd")) return;
   const found = cookies(req, "session");
   if (found.length !== 1 || !found[0]) return;
   for (const c of sessionCookies(env, found[0], SESSION_DAYS * 86400)) headers.append("Set-Cookie", c);
