@@ -1,3 +1,42 @@
+import { library, unpack } from "./model-data.js";
+
+// Pack decoded sprites contiguously. One atlas and one instanced draw preserve
+// actor layering without a texture switch for each image.
+function atlas(scene) {
+  const sprites = Object.entries(library(scene)).filter(([, item]) => item.pixels);
+  const height = Math.max(
+    1,
+    Math.ceil(sprites.reduce((n, [, item]) => n + item.width * item.height, 0) / 512),
+  );
+  if (height > 512) throw Error("Sprite budget exceeded. Remove unused images.");
+  const data = new Uint8Array(512 * height * 4);
+  const offsets = new Map();
+  let offset = 0;
+  for (const [id, item] of sprites) {
+    offsets.set(id, { offset, width: item.width, height: item.height });
+    data.set(unpack(item.pixels, Uint8Array), offset * 4);
+    offset += item.width * item.height;
+  }
+  return { offsets, data, height };
+}
+
+function coordinates(a, atlas) {
+  const image = atlas.offsets.get(a.image);
+  if (!image) return [0, 0, 0, 0];
+  const sheet = a.actor.components.find((c) => c.component === "Animation")?.animation.clips[0].sheet;
+  const cols = sheet?.columns ?? 1,
+    rows = sheet?.rows ?? 1;
+  const cell = (sheet?.first ?? 0) + Math.min(a.actor.sprite ?? 0, (sheet?.count ?? 1) - 1);
+  const w = image.width / cols,
+    h = image.height / rows;
+  return [
+    image.offset + (cell % cols) * w + Math.floor(cell / cols) * h * image.width,
+    image.width,
+    w * a.flipX,
+    h * a.flipY,
+  ];
+}
+
 // Blockloom 2D. World and clip space use +Y up, with positive Z rotation counterclockwise.
 // The same geometry drives picking, the editor and play. No project code or paths enter shaders.
 function shapes(scene) {
@@ -11,7 +50,7 @@ function shapes(scene) {
     }
     if (!placement || render?.visible === false || !visual) continue;
     const circle = visual.shape === "Circle";
-    if (!circle && visual.shape !== "Rect") continue;
+    if (!circle && visual.shape !== "Rect" && visual.shape !== "Image") continue;
     const [x, y, z] = placement.position;
     const angle = (placement.rotation[2] * Math.PI) / 180;
     const [sx, sy] = placement.stretch ?? [1, 1];
@@ -28,7 +67,10 @@ function shapes(scene) {
       s: Math.sin(angle),
       circle,
       depth: z + (render?.layer ?? 0),
-      color: visual.color,
+      color: visual.color ?? "#FFFFFF",
+      image: visual.path,
+      flipX: Math.sign(sx * placement.scale),
+      flipY: Math.sign(sy * placement.scale),
     });
   }
   return visible.sort((a, b) => a.depth - b.depth);
@@ -53,7 +95,7 @@ function rgb(hex) {
 }
 
 // Each instance carries a center, half extents, rotation, shape, stroke, color and projection.
-const sizes = [4, 4, 4, 2];
+const sizes = [4, 4, 4, 2, 4];
 const stride = sizes.reduce((a, b) => a + b);
 const strideBytes = stride * 4;
 const selectedInk = [1, 0.62, 0.11];
@@ -65,7 +107,7 @@ const axes = [
 class Batch {
   data = new Float32Array(stride * 256);
 
-  add(x, y, w, h, c, s, circle, line, color, opacity) {
+  add(x, y, w, h, c, s, circle, line, color, opacity, uv = [0, 0, 0, 0]) {
     const offset = this.count++ * stride;
     if (offset === this.data.length) {
       const grown = new Float32Array(offset * 2);
@@ -88,6 +130,7 @@ class Batch {
         opacity,
         2 / this.width,
         2 / this.height,
+        ...uv,
       ],
       offset,
     );
@@ -130,6 +173,10 @@ class Batch {
 
   fill(scene, { center = [0, 0], zoom = 1, grid, selected }, width, height) {
     if (!(Number.isFinite(zoom) && zoom > 0)) throw new Error("Invalid zoom: reset the view");
+    if (!this.atlas || this.resources !== scene.plugin_resources) {
+      this.resources = scene.plugin_resources;
+      this.atlas = atlas(scene);
+    }
     this.width = width;
     this.height = height;
     this.count = 0;
@@ -146,7 +193,19 @@ class Batch {
         Math.abs(y) > height / 2 + Math.abs(a.s) * w + Math.abs(a.c) * h + 2
       )
         continue;
-      this.add(x, y, w, h, a.c, a.s, a.circle, 0, rgb(a.color), 1);
+      this.add(
+        x,
+        y,
+        w,
+        h,
+        a.c,
+        a.s,
+        a.circle,
+        0,
+        rgb(a.color),
+        1,
+        a.image ? coordinates(a, this.atlas) : undefined,
+      );
       if (a.actor.id === selected) outline = [x, y, w, h, a.c, a.s, a.circle];
     }
     if (outline) this.add(...outline, 1, selectedInk, 1);
@@ -154,19 +213,21 @@ class Batch {
 }
 
 const wgsl = `
+@group(0) @binding(0) var sprites: texture_2d<f32>;
 struct Vertex {
   @builtin(position) position: vec4f,
   @location(0) local: vec2f,
   @location(1) shape: vec4f,
   @location(2) color: vec4f,
+  @location(3) @interpolate(flat) uv: vec4f,
 }
 
 @vertex fn vertex(@builtin(vertex_index) i: u32, @location(0) rect: vec4f,
-    @location(1) style: vec4f, @location(2) color: vec4f, @location(3) projection: vec2f) -> Vertex {
+    @location(1) style: vec4f, @location(2) color: vec4f, @location(3) projection: vec2f, @location(4) uv: vec4f) -> Vertex {
   let corner = vec2f(f32(i & 1u), f32(i >> 1u)) * 2.0 - 1.0;
   let p = corner * (rect.zw + vec2f(1.0 + style.w));
   let rotated = mat2x2f(style.xy, vec2f(-style.y, style.x)) * p;
-  return Vertex(vec4f((rect.xy + rotated) * projection, 0.0, 1.0), p, vec4f(rect.zw, style.zw), color);
+  return Vertex(vec4f((rect.xy + rotated) * projection, 0.0, 1.0), p, vec4f(rect.zw, style.zw), color, uv);
 }
 
 @fragment fn fragment(v: Vertex) -> @location(0) vec4f {
@@ -177,7 +238,14 @@ struct Vertex {
   let filled = 0.5 - d / width;
   let stroke = 0.5 + v.shape.w / max(length(dpdx(v.local)), 0.000001) - abs(d) / width;
   let coverage = clamp(select(filled, stroke, v.shape.w > 0.0), 0.0, 1.0);
-  return vec4f(v.color.rgb, v.color.a * coverage);
+  var ink = v.color;
+  if (v.uv.y > 0.) {
+    let dim = abs(v.uv.zw);
+    let texel = clamp(floor(dim * 0.5 + v.local / v.shape.xy * v.uv.zw * vec2f(0.5,-0.5)), vec2f(0.), dim-1.);
+    let index = u32(v.uv.x + texel.x + texel.y * v.uv.y);
+    ink = textureLoad(sprites, vec2u(index%512u, index/512u), 0);
+  }
+  return vec4f(ink.rgb, ink.a * coverage);
 }
 `;
 
@@ -216,11 +284,26 @@ async function webGPU(canvas, adapter, fail) {
       if (info.reason !== "destroyed") fail();
     });
     device.addEventListener("uncapturederror", fail);
-    let buffer;
+    let buffer, texture, current, group;
     return {
       backend: "WebGPU",
       limit: device.limits.maxTextureDimension2D,
       draw(batch) {
+        if (current !== batch.atlas) {
+          current = batch.atlas;
+          texture?.destroy();
+          const size = [512, current.height];
+          texture = device.createTexture({
+            size,
+            format: "rgba8unorm",
+            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+          });
+          device.queue.writeTexture({ texture }, current.data, { bytesPerRow: 2048 }, size);
+          group = device.createBindGroup({
+            layout: pipeline.getBindGroupLayout(0),
+            entries: [{ binding: 0, resource: texture.createView() }],
+          });
+        }
         if (!buffer || buffer.size < batch.data.byteLength) {
           buffer?.destroy();
           buffer = device.createBuffer({
@@ -241,6 +324,7 @@ async function webGPU(canvas, adapter, fail) {
           ],
         });
         pass.setPipeline(pipeline);
+        pass.setBindGroup(0, group);
         pass.setVertexBuffer(0, buffer);
         pass.draw(4, batch.count);
         pass.end();
@@ -249,6 +333,7 @@ async function webGPU(canvas, adapter, fail) {
       destroy() {
         device.removeEventListener("uncapturederror", fail);
         context.unconfigure();
+        texture?.destroy();
         buffer?.destroy();
         device.destroy();
       },
@@ -264,6 +349,8 @@ layout(location=0) in vec4 rect;
 layout(location=1) in vec4 style;
 layout(location=2) in vec4 tint;
 layout(location=3) in vec2 projection;
+layout(location=4) in vec4 sprite;
+flat out vec4 uv;
 out vec2 local;
 out vec4 shape;
 out vec4 color;
@@ -274,10 +361,13 @@ void main() {
   gl_Position = vec4((rect.xy + rotated) * projection, 0.0, 1.0);
   shape = vec4(rect.zw, style.zw);
   color = tint;
+  uv = sprite;
 }`;
 
 const glFragment = `#version 300 es
 precision highp float;
+uniform highp sampler2D sprites;
+flat in highp vec4 uv;
 in vec2 local;
 in vec4 shape;
 in vec4 color;
@@ -290,7 +380,14 @@ void main() {
   float filled = 0.5 - d / width;
   float stroke = 0.5 + shape.w / max(length(dFdx(local)), 0.000001) - abs(d) / width;
   float coverage = clamp(shape.w > 0.0 ? stroke : filled, 0.0, 1.0);
-  outputColor = vec4(color.rgb, color.a * coverage);
+  vec4 ink=color;
+  if (uv.y > 0.) {
+    vec2 dim=abs(uv.zw);
+    vec2 texel=clamp(floor(dim*0.5 + local/shape.xy*uv.zw*vec2(0.5,-0.5)),vec2(0.),dim-1.);
+    int index=int(uv.x+texel.x+texel.y*uv.y);
+    ink=texelFetch(sprites,ivec2(index%512,index/512),0);
+  }
+  outputColor = vec4(ink.rgb, ink.a * coverage);
 }`;
 
 function webGL(canvas, fail) {
@@ -325,7 +422,11 @@ function webGL(canvas, fail) {
     offset += n * 4;
   });
   canvas.addEventListener("webglcontextlost", fail);
-  let allocated = 0;
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  let current,
+    allocated = 0;
   return {
     backend: "WebGL2",
     limit: gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
@@ -334,6 +435,20 @@ function webGL(canvas, fail) {
       gl.clearColor(...batch.background, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
       if (!batch.count) return;
+      if (current !== batch.atlas) {
+        current = batch.atlas;
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA,
+          512,
+          current.height,
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          current.data,
+        );
+      }
       if (allocated < batch.data.byteLength) {
         allocated = batch.data.byteLength;
         gl.bufferData(gl.ARRAY_BUFFER, allocated, gl.DYNAMIC_DRAW);
@@ -344,6 +459,7 @@ function webGL(canvas, fail) {
     destroy() {
       canvas.removeEventListener("webglcontextlost", fail);
       gl.deleteBuffer(buffer);
+      gl.deleteTexture(texture);
       gl.useProgram(null);
       gl.deleteProgram(program);
     },

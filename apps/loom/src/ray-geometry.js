@@ -10,6 +10,16 @@ export function packGeometry(geometry) {
   const index = geometry.index?.array;
   const size = (index?.length ?? position.count) / 3;
   if (!size || size > maxTriangles) return null;
+  // One RGB24 integer fits exactly in a float. Reuse the fourth channel
+  // of each position so painted models, terrain and voxels retain their color.
+  const colors = geometry.attributes.color;
+  const uv = geometry.userData.map && geometry.attributes.uv;
+  const byte = (value) => Math.round(Math.min(1, Math.max(0, value)) * 255);
+  function tint(t, i) {
+    if (!colors) return 0xffffff;
+    const v = vertex(t, i);
+    return byte(colors.getX(v)) + 256 * byte(colors.getY(v)) + 65536 * byte(colors.getZ(v));
+  }
   const ids = Uint32Array.from({ length: size }, (_, i) => i);
   const centres = new Float32Array(3 * size);
   const vertex = (t, i) => (index ? index[3 * t + i] : 3 * t + i);
@@ -31,7 +41,19 @@ export function packGeometry(geometry) {
       for (let k = start; k < end; k++) {
         const t = ids[k];
         const a = get(t, 0).clone();
-        bytes.push(...a.toArray(), 0, ...get(t, 1).sub(a).toArray(), 0, ...get(t, 2).sub(a).toArray(), 0);
+        bytes.push(
+          ...a.toArray(), tint(t, 0),
+          ...get(t, 1).sub(a).toArray(), tint(t, 1),
+          ...get(t, 2).sub(a).toArray(), tint(t, 2),
+        );
+        // Textured triangles carry two more texels with three UV pairs.
+        if (uv) {
+          for (let i = 0; i < 3; i++) {
+            const v = vertex(t, i);
+            bytes.push(uv.getX(v), uv.getY(v));
+          }
+          bytes.push(0, 0);
+        }
       }
     } else {
       const span = bounds.getSize(point);
@@ -56,6 +78,7 @@ export function refitGeometry(geo) {
   const { rayTree: data, rayFaces } = geo.userData;
   if (pos.version === geo.userData.rayVersion) return false;
   geo.userData.rayVersion = pos.version;
+  const stride = geo.userData.map ? 20 : 12;
   const vertices = pos.array,
     index = geo.index?.array;
   let cursor = 0;
@@ -75,7 +98,7 @@ export function refitGeometry(geo) {
     data.fill(-Infinity, at + 4, at + 7);
     for (let n = 0; n < count; n++) {
       const triangle = rayFaces[cursor++] * 3;
-      const dst = first + 12 * n;
+      const dst = first + stride * n;
       for (let v = 0; v < 3; v++) {
         const offset = (index ? index[triangle + v] : triangle + v) * 3;
         for (let axis = 0; axis < 3; axis++) {
@@ -86,7 +109,7 @@ export function refitGeometry(geo) {
         }
       }
     }
-    return first + count * 12;
+    return first + count * stride;
   }
   refit(0);
   return true;

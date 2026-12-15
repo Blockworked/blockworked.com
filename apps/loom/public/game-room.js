@@ -28,6 +28,7 @@ function snapshot(actor, threeD) {
     component(actor, "Render")?.visible !== false,
     color(tint) ? tint : "#000000",
     JSON.stringify(say).length > 120 ? say.slice(0, 40).toWellFormed() : say,
+    ...(!threeD && Number.isInteger(actor.sprite) ? [actor.sprite] : []),
     ...(threeD ? [rotation[0], rotation[1], stretch[2]].map(pack) : []),
     ...(threeD && (camera || light || material)
       ? [
@@ -59,6 +60,7 @@ function applyFrame(actors, rows, threeD) {
     place.stretch = [sx, sy, row[12] ?? 1];
     const look = component(actor, "Look").visual;
     if (look.shape === "Model") look.tint = tint;
+    else if (look.shape === "Image") actor.sprite = row[10] ?? 0;
     else look.color = tint;
     if (row.length === 18) {
       const camera = component(actor, "Camera")?.camera;

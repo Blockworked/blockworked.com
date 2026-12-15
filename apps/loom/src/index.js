@@ -1,9 +1,11 @@
+import { spriteCover } from "./sprite-cover.js";
 import { cover3D } from "./cover3d.js";
 import { start3D } from "../public/scene.js";
 import { playerLimit } from "../public/multiplayer.js";
 import { examples, buildExample, findExample } from "./examples.js";
 import starter from "./starter.json" with { type: "json" };
 import { validateProject, MAX_PROJECT_BYTES } from "./validate.js";
+import { usesTracing } from "../public/requirements.js";
 import { previewHtml, coverPng } from "./preview.js";
 import { withdraw } from "./projects.js";
 import { PenaltyRoom, publishedGame } from "./rooms.js";
@@ -92,11 +94,17 @@ function cover(project) {
   if (opening) project = { ...project, actors: opening.actors, world: opening.world };
   if (project.world.mode === "ThreeD") return cover3D(project);
   const shapes = [];
+  const sprite = spriteCover(project);
   for (const actor of project.actors) {
     const get = (key) => actor.components.find((c) => c.component === key);
     if (get("Render")?.visible === false) continue;
     const { position, scale, rotation, stretch = [1, 1] } = get("Place").placement;
     const { size, color, shape, radius } = get("Look").visual;
+    if (shape === "Image") {
+      sprite(shapes, get("Look").visual, get("Place").placement,
+        get("Animation")?.animation.clips[0].sheet, get("Render")?.layer ?? 0);
+      continue;
+    }
     const [w, h] = size ?? [radius * 2, radius * 2];
     shapes.push([
       position[0],
@@ -116,10 +124,13 @@ function cover(project) {
 }
 
 // The starter art is fixed. Only editing and playing need fresh project IDs.
-const starterCovers = new Map();
+const starterListings = new Map();
 function starterListing(item) {
-  if (!starterCovers.has(item.id)) starterCovers.set(item.id, cover(buildExample(item.id, starter)));
-  return { ...item, cover: starterCovers.get(item.id) };
+  if (!starterListings.has(item.id)) {
+    const project = buildExample(item.id, starter);
+    starterListings.set(item.id, { ...item, cover: cover(project), tracing: usesTracing(project) });
+  }
+  return starterListings.get(item.id);
 }
 
 const draftFields = "id,title,kind,description,revision,updated_at,cover";

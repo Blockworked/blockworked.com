@@ -269,7 +269,7 @@ function privateCard(item) {
           "label",
           "consent",
           consent,
-          "I agree to share the complete project source, including scripts, comments and data.",
+          "I agree to share the complete project, including scripts, comments, data and unused assets.",
         );
         modal(
           game ? "Publish game?" : "Submit for review",
@@ -566,7 +566,7 @@ async function projectPage(source, id) {
       : link("Discover", "arrow-left", "/", "quiet"),
     el("div", "details", stage, info),
   );
-  if (starter && params.get("play") === "1" && !location.hash) play.click();
+  if (starter && !requirement && params.get("play") === "1" && !location.hash) play.click();
 }
 async function discover() {
   const filters = el("nav", "filters");
@@ -630,7 +630,7 @@ async function discover() {
             el(
               "div",
               "buttons",
-              link("Play", "play", href + "&play=1", "button"),
+              link("Play", "play", item.tracing ? href : href + "&play=1", "button"),
               link("Edit", "pencil", "/studio?example=" + item.id, "quiet"),
             ),
           );

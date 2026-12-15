@@ -42,6 +42,25 @@ test("voxel tools select the correct side of a merged face and reject untrusted 
     assert.throws(() => validateVoxel({ ...flat, ...patch }));
   }
 });
+test("voxel balls clip at world edges and an oversized stamp never partially edits a recipe", () => {
+  const hit = { point: [0, 0, 0], normal: [0, 1, 0] };
+  const rock = editCell(flat, hit, "ball", 1, 2);
+  assert.equal(rock.edits.length, 33);
+  assert.ok(rock.edits.every(([x, y, z, m]) => Math.hypot(x - 8, y - 8, z - 8) <= 2 && m === 1));
+  assert.equal(editCell(rock, hit, "ball", 1, 2), rock);
+  const carve = editCell(rock, hit, "ball", 0, 1);
+  assert.equal(carve.edits.filter((e) => e[3] === 0).length, 7);
+  const edge = editCell(flat, { point: [0.5, -0.5, -0.5], normal: [0, -1, 0] }, "ball", 0, 2);
+  assert.ok(edge.edits.length < 33);
+  assert.ok(edge.edits.some(([x, y, z]) => x === 15 && y === 0 && z === 0));
+  validateVoxel(edge);
+  const full = { ...flat, edits: Array.from({ length: 512 }, (_, i) => [i % 16, (i >> 4) % 16, i >> 8, 1]) };
+  const before = structuredClone(full);
+  assert.throws(() => editCell(full, hit, "ball", 2, 1), /limit/);
+  assert.deepEqual(full, before);
+  assert.throws(() => editCell(flat, hit, "ball", 1, 5), /radius/);
+});
+
 test(
   "the linked Voxel and Palette plugins run without guest imports",
   { skip: !existsSync(bundle) },

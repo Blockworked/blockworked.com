@@ -28,9 +28,22 @@ test("Discover starters open as editable 3D projects with independent drafts", a
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text());
   });
-  for (const id of ["crossing", "marble-run", "workshop"]) {
+  for (const id of ["crossing", "marble-run", "workshop", "air-hockey", "cradle", "henhouse"]) {
     await page.goto(origin);
     const edit = page.locator('a[href="/studio?example=' + id + '"]');
+    if (id === "air-hockey" || id === "cradle") {
+      const card = page.locator(".starter").filter({ has: edit });
+      await card.getByRole("link", { name: "Play", exact: true }).click();
+      await page
+        .locator(".device-requirement span")
+        .filter({ hasText: /requires WebGPU|detected|available/ })
+        .waitFor();
+      assert.equal(await page.getByLabel("Playing project").count(), 0);
+      if (process.env.LOOM_3D_WEBGPU) await page.getByRole("checkbox", { name: "Ray tracing" }).check();
+      await click("Play");
+      await page.getByLabel("Playing project").waitFor();
+      await click("Stop");
+    }
     await edit.click();
     await ready();
     await page.getByText(process.env.LOOM_3D_WEBGPU ? "WebGPU" : "WebGL2", { exact: true }).waitFor();
@@ -38,7 +51,9 @@ test("Discover starters open as editable 3D projects with independent drafts", a
     assert.equal(original.world.mode, "ThreeD");
     assert.ok(original.actors[0].strands.length > 0);
     await click("Game");
-    const name = page.locator('.game-properties input[name="name"]');
+    const name = page
+      .getByRole("group", { name: "Actor and world" })
+      .getByRole("textbox", { name: "Name", exact: true });
     await name.fill("Edited " + id);
     await name.press("Enter");
     const changed = await read();

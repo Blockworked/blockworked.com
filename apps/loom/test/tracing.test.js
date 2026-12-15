@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { BoxGeometry, SphereGeometry } from "three";
+import { BoxGeometry, BufferAttribute, BufferGeometry, SphereGeometry } from "three";
 import { packGeometry, refitGeometry } from "../src/ray-geometry.js";
 import { start3D } from "../public/scene.js";
 import { validEnvironmentRow } from "../public/scene-frame.js";
@@ -46,8 +46,12 @@ test("scene imports and multiplayer enforce bounds for ray tracing", () => {
   const p = scene();
   const rt = p.world.lighting.ray_tracing;
   Object.assign(rt, { enabled: true, bounces: 8, samples: 32, gi_distance: 10000 });
-  validateProject(p, { publish: true });
+  for (const denoiser of ["Auto", "None", "Filter"]) {
+    rt.denoiser = denoiser;
+    validateProject(p, { publish: true });
+  }
   for (const [key, value] of [
+    ["denoiser", "unknown"],
     ["samples", 33],
     ["samples", 1.5],
     ["bounces", 0],
@@ -86,6 +90,31 @@ test("ray hierarchies cover each triangle once and skip to the next subtree", ()
     assert.equal(refitGeometry(geo), true);
     assert.ok(Math.abs(packed[0] - x - 2) < 1e-6);
   }
+});
+test("painted triangle colors follow indices and survive animation refits", () => {
+  const geo = new BufferGeometry();
+  geo.setAttribute("position", new BufferAttribute(Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0), 3));
+  geo.setAttribute("color", new BufferAttribute(Uint8Array.of(255, 0, 0, 0, 255, 0, 0, 0, 255), 3, true));
+  geo.setIndex([2, 0, 1]);
+  const tree = (geo.userData.rayTree = packGeometry(geo));
+  const colors = () => [tree[11], tree[15], tree[19]];
+  assert.deepEqual(colors(), [0xff0000, 0xff, 0xff00]);
+  geo.translate(1, 2, 3);
+  assert.ok(refitGeometry(geo));
+  assert.deepEqual(colors(), [0xff0000, 0xff, 0xff00]);
+});
+test("refit keeps textured subtrees aligned and UV pairs intact", () => {
+  const geo = new BoxGeometry();
+  geo.userData.map = {};
+  const tree = (geo.userData.rayTree = packGeometry(geo));
+  assert.equal(tree.length, 3 * 8 + 12 * 20);
+  const original = tree.slice();
+  geo.translate(3, 2, 1);
+  assert.ok(refitGeometry(geo));
+  assert.deepEqual([...tree.slice(0, 3)], [2.5, 1.5, 0.5]);
+  geo.translate(-3, -2, -1);
+  assert.ok(refitGeometry(geo));
+  assert.deepEqual(tree, original);
 });
 const bundle = new URL("../public/blockloom_web.bin", import.meta.url);
 test(

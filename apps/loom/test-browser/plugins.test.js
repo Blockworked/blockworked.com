@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decode } from "fast-png";
+import { decode, encode } from "fast-png";
 import { chromium } from "playwright";
 import { local } from "../scripts/local.js";
 import { validateProject } from "../src/validate.js";
@@ -61,6 +61,7 @@ test("Generate, edit and share a Voxel mesh with the linked palette importer", a
   const panel = page.getByRole("group", { name: "Voxel plugin" });
   await panel.getByLabel("World").selectOption("flat");
   await click("Generate world");
+  await click("Orbit");
   await click("Edit blocks");
   const mesh = (p) => Object.values(p.plugin_resources[0].payload)[0];
   const before = await read();
@@ -69,6 +70,36 @@ test("Generate, edit and share a Voxel mesh with the linked palette importer", a
   await panel.getByLabel("Tool").selectOption("paint");
   await panel.getByRole("combobox", { name: "Block", exact: true }).selectOption("4");
   const pos = await target(canvas);
+  const row = (await grass(canvas)).filter((p) => p.y === pos.y);
+  const left = row[Math.floor(row.length * 0.25)];
+  const right = row[Math.floor(row.length * 0.75)];
+  const rect = await canvas.boundingBox();
+  const drag = async () => {
+    await canvas.hover({ position: left });
+    assert.equal(await canvas.evaluate((c) => c.style.cursor), "crosshair");
+    await page.mouse.down();
+    await page.mouse.move(rect.x + right.x, rect.y + right.y);
+    assert.deepEqual(await read(), before, "brush stroke remains a preview until release");
+  };
+  await drag();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  assert.deepEqual(await read(), before, "cancelled strokes leave no edits");
+  await click("Edit blocks");
+  await drag();
+  await page.mouse.up();
+  const painted = mesh(await read()).voxel.edits;
+  assert.ok(painted.length >= 3 && painted.every((e) => e[3] === 4));
+  await click("Undo");
+  assert.deepEqual(await read(), before, "undo removes the whole drag");
+  await panel.getByLabel("Tool").selectOption("ball");
+  await panel.getByLabel("Ball radius").selectOption("1");
+  await canvas.click({ position: pos });
+  const ball = mesh(await read()).voxel.edits;
+  assert.ok(ball.length >= 4 && ball.length <= 7);
+  await click("Undo");
+  assert.deepEqual(await read(), before);
+  await panel.getByLabel("Tool").selectOption("paint");
   await canvas.click({ position: pos });
   await page.waitForFunction(
     () =>
@@ -97,6 +128,22 @@ test("Generate, edit and share a Voxel mesh with the linked palette importer", a
     project.actors[0].components.find((c) => c.component === "Look").visual.tint.toLowerCase(),
     "#00ff00",
   );
+  const palette = page.getByRole("group", { name: "Palette plugin" });
+  assert.equal(
+    await palette.getByRole("button", { name: "Moss #00ff00" }).getAttribute("aria-pressed"),
+    "true",
+  );
+  for (const field of ["background", "light_color", "ambient_color"]) {
+    await palette.getByLabel("Apply to").selectOption(field);
+    await click("Moss #00ff00");
+    const world = (await read()).world;
+    assert.equal(
+      (field === "background" ? world.background : world.lighting[field]).toLowerCase(),
+      "#00ff00",
+    );
+    await click("Undo");
+    assert.deepEqual(await read(), project);
+  }
   validateProject(project, { publish: true });
   await click("Save");
   await page.getByText("Saved to account").waitFor();
@@ -133,5 +180,28 @@ test("Generate, edit and share a Voxel mesh with the linked palette importer", a
   assert.ok(!JSON.stringify(await read()).includes("<b>Test</b>"));
   await click("Undo");
   assert.equal((await read()).actors[0].components.find((c) => c.component === "Look").visual.color, color);
+  // A sprite has no color field. Applying a palette to the background must leave its visual intact.
+  await click("Assets");
+  await page.getByLabel("Asset files").setInputFiles([
+    {
+      name: "Tile.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        encode({ width: 1, height: 1, channels: 4, data: Uint8Array.of(255, 125, 0, 255) }),
+      ),
+    },
+    { name: "Primary.gpl", mimeType: "text/plain", buffer: Buffer.from("GIMP Palette\n0 0 255 Blue\n") },
+  ]);
+  await click("Tile");
+  await click("Apply to actor");
+  const image = (await read()).actors[0].components.find((c) => c.component === "Look").visual;
+  assert.equal(image.shape, "Image");
+  await click("Primary");
+  await click("Load palette");
+  await click("#0000ff");
+  const after = await read();
+  assert.equal(after.world.background.toLowerCase(), "#0000ff");
+  assert.deepEqual(after.actors[0].components.find((c) => c.component === "Look").visual, image);
+  validateProject(after, { publish: true });
   assert.deepEqual(errors, []);
 });

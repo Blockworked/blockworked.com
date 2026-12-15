@@ -1,3 +1,6 @@
+import { henhouse } from "./starter-henhouse.js";
+import { hockey } from "./starter-hockey.js";
+import { cradle } from "./starter-cradle.js";
 import { marble } from "./starter-marble.js";
 import { workshop } from "./starter-workshop.js";
 import { bodyComponent } from "../public/scene.js";
@@ -31,7 +34,7 @@ export const examples = [
     kind: "game",
     dimension: "3D",
     description:
-      "Cross both streets to reach the red flags. Tap the arrow keys to move one tile at a time. Press R to restart.",
+      "Get the turtle across both streets. Tap the arrow keys to move one tile. L switches day and night. R restarts.",
   },
   {
     id: "marble-run",
@@ -48,6 +51,30 @@ export const examples = [
     dimension: "3D",
     description:
       "Try speeds 1, 2 and 3. Space stops the blades. L switches the lamp. You can also tap the buttons and lampshade.",
+  },
+  {
+    id: "air-hockey",
+    title: "Air hockey",
+    kind: "game",
+    dimension: "3D",
+    description:
+      "Move the blue paddle with Up and Down. Space serves. Hit the puck off-center to bank a shot. First to three wins. Ray tracing adds reflections on the ice.",
+  },
+  {
+    id: "cradle",
+    title: "Newton’s cradle",
+    kind: "app",
+    dimension: "3D",
+    description:
+      "Click an end ball or press Left or Right to set it swinging. Turn on ray tracing to see the room in the steel.",
+  },
+  {
+    id: "henhouse",
+    title: "Henhouse",
+    kind: "game",
+    dimension: "3D",
+    description:
+      "Find three eggs in a voxel chicken run. Move with WASD or the arrows. Hold Space to jump onto a nest. R starts over.",
   },
 ];
 
@@ -144,7 +171,7 @@ export function buildExample(id, blankProject) {
       return part.material;
     }
     const vec = (x, y, z) => ({ x: num(x), y: num(y), z: num(z) });
-    const build = { crossing, "marble-run": marble, workshop }[id];
+    const build = { crossing, "marble-run": marble, workshop, "air-hockey": hockey, cradle, henhouse }[id];
     build(project, { box, sphere, script, key, say, num, text, op, block, when, everyFrame, vec, surface });
     return project;
   }

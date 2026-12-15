@@ -102,7 +102,7 @@ function position(v) {
 function components(owner, threeD, scene) {
   const items = owner.components;
   const seen = new Set();
-  for (const c of list(items, threeD ? 18 : 4)) {
+  for (const c of list(items, threeD ? 18 : 5)) {
     check(c && (!seen.has(c.component) || c.component === "Constraint"));
     seen.add(c.component);
     switch (c.component) {
@@ -133,10 +133,75 @@ function components(owner, threeD, scene) {
         number(c.placement.scale, 1000);
         if (Object.hasOwn(c.placement, "stretch")) point(c.placement.stretch, 3, 1000);
         break;
+      case "Animation": {
+        check(!threeD);
+        object(c, "component animation");
+        const { clips } = c.animation;
+        check(
+          list(clips, 1).length === 1 &&
+            same(c.animation, {
+              clips,
+              states: [],
+              initial: "",
+              crossfade: 0,
+              rig: "",
+              skin: "",
+              slot_tints: [],
+            }),
+        );
+        const { name: label, sheet, fps, loop_mode, markers, durations } = clips[0];
+        name(label);
+        check(
+          same(clips[0], {
+            name: label,
+            sheet,
+            fps,
+            loop_mode,
+            markers,
+            durations,
+            frames: [],
+            motion: [0, 0],
+            rig_animation: "",
+            seconds: 0,
+          }),
+        );
+        object(sheet, "columns rows first count image");
+        const { columns, rows, first, count } = sheet;
+        check(
+          [columns, rows, first, count].every(Number.isInteger) &&
+            columns >= 1 &&
+            columns <= 64 &&
+            rows >= 1 &&
+            rows <= 64 &&
+            first >= 0 &&
+            count >= 1 &&
+            count <= 128 &&
+            first + count <= columns * rows,
+        );
+        check(
+          ["Once", "Loop", "PingPong"].includes(loop_mode) && Number.isFinite(fps) && fps >= 0.1 && fps <= 60,
+        );
+        for (const secs of list(durations, count))
+          check(Number.isFinite(secs) && (secs === 0 || (secs >= 0.016 && secs <= 60)));
+        for (const marker of list(markers, count)) {
+          object(marker, "name frame");
+          name(marker.name);
+          check(Number.isInteger(marker.frame) && marker.frame >= 0 && marker.frame < count);
+        }
+        check(new Set(markers.map((m) => m.frame)).size === markers.length);
+        break;
+      }
       case "Look": {
         object(c, "component visual");
         const v = c.visual;
         if (threeD && v?.shape === "Model") break;
+        if (!threeD && v?.shape === "Image") {
+          object(v, "shape path size");
+          check(typeof v.path === "string" && /^image-[a-f0-9]{32}$/.test(v.path));
+          point(v.size, 2, 100000);
+          check(v.size.every((x) => x > 0));
+          break;
+        }
         check(v && (threeD ? solids : ["Rect", "Circle"]).includes(v.shape));
         color(v.color);
         if (["Rect", "Cuboid", "Plane"].includes(v.shape)) {

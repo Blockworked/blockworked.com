@@ -111,6 +111,7 @@ export function cover3D({ actors, world, plugin_resources }) {
   const focal = (270 * camera.zoom) / Math.tan(Math.PI / 8);
   const faces = [];
   let triangleBudget = 192;
+  let glossBudget = 16;
   for (const a of actors) {
     const get = (key) => a.components.find((c) => c.component === key);
     if (get("Render")?.visible === false) continue;
@@ -229,7 +230,36 @@ export function cover3D({ actors, world, plugin_resources }) {
           );
         }
       }
-      face(vertices, forward.clone().negate());
+      const view = forward.clone().negate();
+      face(vertices, view);
+      // A dark lower hemisphere and a sun glint keep polished metal readable
+      // in the small, flat gallery image. The player traces the real scene.
+      const material = get("Material")?.material;
+      if (shape === "Sphere" && material?.metallic > 0.6 && material.roughness < 0.25 && glossBudget > 0) {
+        glossBudget--;
+        const disk = (x, y, rad, arc) =>
+          Array.from({ length: 13 }, (_, i) => {
+            const angle = (i / 12) * arc;
+            return center
+              .clone()
+              .addScaledVector(view, r * 0.01)
+              .addScaledVector(right, r * (x + rad * Math.cos(angle)))
+              .addScaledVector(up, r * (y - rad * Math.sin(angle)));
+          });
+        const shade =
+          "#" +
+          color
+            .slice(1)
+            .match(/../g)
+            .map((c) =>
+              Math.round(parseInt(c, 16) * 0.51)
+                .toString(16)
+                .padStart(2, "0"),
+            )
+            .join("");
+        face(disk(0, 0, 1, Math.PI), view, shade);
+        face(disk(sun.dot(right) * 0.47, sun.dot(up) * 0.47, 0.14, 2 * Math.PI), view, lighting.light_color);
+      }
       continue;
     }
     const plane = shape === "Plane";
