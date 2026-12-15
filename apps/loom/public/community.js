@@ -1,4 +1,4 @@
-import { $, api, button, element as el, exportFile, link, localKey, notice } from "./ui.js";
+import { $, addFullscreen, api, button, element as el, exportFile, link, localKey, notice } from "./ui.js";
 import { icon } from "./icons.js";
 
 const params = new URLSearchParams(location.search);
@@ -344,6 +344,55 @@ async function review() {
   );
 }
 
+const penalties = "/?example=penalty-kicks";
+function onlinePlay(item, play, stage) {
+  const invite = location.hash.match(
+    /^#room=([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/,
+  )?.[1];
+  const label = invite ? "Join room" : "Play online";
+  const details = invite
+    ? "Join as goalkeeper or return to your spot if you disconnected. Both players can see each other’s display names."
+    : "Take five shots against a friend, then switch roles. Both players need a Blockworked account.";
+  const enter = async () => {
+    const { openRoom } = await import("./online.js");
+    const room = invite || (await api("rooms", "POST", {})).room;
+    if (document.fullscreenElement === stage) await document.exitFullscreen();
+    history.replaceState(null, "", penalties + "#room=" + room);
+    await openRoom({ main, item, room, csrf: session.csrf });
+  };
+  const online = button(
+    label,
+    "gamepad-2",
+    () => {
+      if (session.user) {
+        play.disabled = true;
+        return enter().finally(() => {
+          play.disabled = false;
+        });
+      }
+      modal(
+        "Play online",
+        [
+          el("p", "", details),
+          el("p", "", "Sign in to Blockworked and return to this tab to play with a friend."),
+          signIn(),
+        ],
+        "Check sign-in",
+        "refresh-cw",
+        async () => {
+          session = await api("session");
+          if (!session.user) throw new Error("Sign in before joining a room.");
+          location.reload();
+        },
+      );
+    },
+    invite ? "primary" : "",
+  );
+  if (invite) play.classList.remove("primary");
+  play.replaceChildren(icon("play"), "Play solo");
+  return { online, details, invite };
+}
+
 async function projectPage(source, id) {
   const draft = source === "draft";
   const starter = source === "example";
@@ -368,15 +417,18 @@ async function projectPage(source, id) {
         dispose?.();
         controller = null;
         scene.replaceChildren(cover(item));
-        play.replaceChildren(icon("play"), "Play");
+        play.replaceChildren(icon("play"), multiplayer ? "Play solo" : "Play");
+        if (multiplayer) multiplayer.online.disabled = false;
         return;
       }
+      if (multiplayer) multiplayer.online.disabled = true;
       controller = new AbortController();
       try {
         const { playShared } = await import("./player.js");
         dispose = await playShared(scene, item.project, controller.signal);
         play.replaceChildren(icon("square"), "Stop");
       } catch (e) {
+        if (multiplayer) multiplayer.online.disabled = false;
         controller.abort();
         controller = null;
         scene.replaceChildren(cover(item));
@@ -388,18 +440,12 @@ async function projectPage(source, id) {
   window.addEventListener("pagehide", () => controller?.abort(), { once: true });
   const controls = el("div", "tools", play);
   const stage = el("div", "play-stage", scene, controls);
-  if (document.fullscreenEnabled) {
-    const fullscreen = button("Fullscreen", "maximize", async () => {
-      if (document.fullscreenElement === stage) await document.exitFullscreen();
-      else await stage.requestFullscreen();
-    });
-    stage.addEventListener("fullscreenchange", () => {
-      const active = document.fullscreenElement === stage;
-      fullscreen.replaceChildren(icon(active ? "x" : "maximize"), active ? "Exit fullscreen" : "Fullscreen");
-      scene.querySelector("canvas")?.focus({ preventScroll: true });
-    });
-    controls.append(fullscreen);
+  const multiplayer = starter && item.id === "penalty-kicks" ? onlinePlay(item, play, stage) : null;
+  if (multiplayer) {
+    controls.replaceChildren(el("div", "buttons", play, multiplayer.online));
+    window.addEventListener("hashchange", () => location.reload());
   }
+  addFullscreen(stage, controls);
   const actions = el("div", "tools");
   if (!published) {
     actions.append(link("Edit", "pencil", draft ? studio(item.id) : "/studio?example=" + item.id, "button"));
@@ -407,7 +453,7 @@ async function projectPage(source, id) {
   actions.append(button("Download source", "download", () => exportFile(item.project)));
   if (!draft) {
     actions.append(
-      button("Copy link", "link", async () => {
+      button(multiplayer?.invite ? "Copy game link" : "Copy link", "link", async () => {
         await navigator.clipboard.writeText(
           location.origin + (starter ? "/?example=" + item.id : share(item.id)),
         );
@@ -453,7 +499,10 @@ async function projectPage(source, id) {
     "",
     el("h1", "", item.title),
     el("p", "", byline),
-    el("p", "", item.description),
+    el("p", "", multiplayer?.details ?? item.description),
+    ...(multiplayer
+      ? [el("p", "", "Use the arrow keys to aim or move the keeper. Press Space to kick.")]
+      : []),
     actions,
   );
   if (published)
@@ -464,7 +513,7 @@ async function projectPage(source, id) {
       : link("Discover", "arrow-left", "/", "quiet"),
     el("div", "details", stage, info),
   );
-  if (starter && params.get("play") === "1") play.click();
+  if (starter && params.get("play") === "1" && !location.hash) play.click();
 }
 async function discover() {
   const filters = el("nav", "filters");

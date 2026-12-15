@@ -31,3 +31,16 @@ bucket_name = "blockloom-local"
 
 [triggers]
 crons = ["23 3 * * *"]
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "PenaltyRoom"
+
+[[migrations]]
+tag = "v1-penalty-rooms"
+new_sqlite_classes = ["PenaltyRoom"]
+
+[[ratelimits]]
+name = "ROOM_LIMIT"
+namespace_id = "31415927"
+simple = { limit = 12, period = 60 }

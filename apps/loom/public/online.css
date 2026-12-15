@@ -1,0 +1,69 @@
+.details.online {
+  margin-top: 0;
+}
+.online canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.online canvas:focus-visible {
+  outline-offset: -2px;
+}
+.online-bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.online-score {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+.online .play-stage:fullscreen .online-bar {
+  margin: 0;
+  padding: 8px 12px;
+}
+.online-pad {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.online-pad button {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.online-pad button:nth-child(2) {
+  flex-direction: row-reverse;
+}
+.online-seats {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 18px;
+  margin-block: 16px;
+  padding-block: 12px;
+  border-block: 1px solid var(--soft);
+}
+.online-seats dt {
+  color: var(--dim);
+}
+.online-person {
+  margin: 0;
+  text-align: right;
+}
+.online input {
+  margin-top: 10px;
+}
+@media (pointer: coarse) {
+  .online .tools button {
+    min-height: 44px;
+  }
+}
+@media (max-width: 500px) {
+  .online-pad button {
+    padding-inline: 8px;
+  }
+}

@@ -11,7 +11,7 @@ export const examples = [
     id: "penalty-kicks",
     title: "Penalty kicks",
     kind: "game",
-    description: "You get five shots. Aim with the left and right arrows and press Space to kick.",
+    description: "Play solo or against a friend. Aim with the arrow keys and press Space to kick.",
   },
   {
     id: "pixel-art",
