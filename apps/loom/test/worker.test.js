@@ -202,6 +202,22 @@ test("chat previews show only public listings and their PNGs, without cookies or
   await request("submissions/" + release.id + "/withdraw", owner, "POST", {});
   assert.doesNotMatch(await page(path), /Jump|Try |creator/);
   assert.equal((await get(imagePath)).status, 404);
+  const catalog = await request("examples");
+  assert.deepEqual(
+    catalog.map((item) => item.id),
+    ["platformer", "penalty-kicks", "pixel-art"],
+  );
+  for (const item of catalog) {
+    const project = await request("examples/" + item.id);
+    assert.equal(JSON.parse(item.cover).shapes.length, project.actors.length);
+    const uploaded = await request("projects", owner, "POST", { ...item, project }, 201);
+    assert.equal((await request("projects/" + uploaded.id, owner)).cover, item.cover);
+    assert.ok(
+      (await page("/?example=" + item.id)).includes('property="og:title" content="' + item.title + '"'),
+    );
+    await png("/preview/example/" + item.id + ".png");
+  }
+  assert.equal((await request("examples?id=sunset-hop"))[0].title, "Sunset Hop");
   const starter = await page("/?example=sunset-hop&play=1");
   assert.ok(starter.includes('property="og:url" content="' + origin + '/?example=sunset-hop"'));
   assert.ok(starter.includes('property="og:title" content="Sunset Hop"'));

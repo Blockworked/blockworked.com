@@ -349,7 +349,7 @@ async function open() {
     raw = JSON.stringify({ project: info.project, selected_actor: info.project.actors[0].id });
     $("#back").href = "/?tab=mine";
   } else {
-    const entry = example && (await api("examples")).find((item) => item.id === example);
+    const entry = example && (await api("examples?id=" + encodeURIComponent(example)))[0];
     if (example && !entry) throw new Error("Starter project unavailable.");
     raw = localStorage.getItem(key);
     if (!raw) {

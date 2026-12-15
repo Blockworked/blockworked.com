@@ -1,4 +1,4 @@
-import { examples, buildExample } from "./examples.js";
+import { examples, buildExample, findExample } from "./examples.js";
 import starter from "./starter.json" with { type: "json" };
 import { validateProject, MAX_PROJECT_BYTES } from "./validate.js";
 import { previewHtml, coverPng } from "./preview.js";
@@ -79,7 +79,8 @@ function listing({ title, kind, description = "" }) {
   return [title.trim(), kind, description.trim()];
 }
 
-// Only bounded shape data goes into discovery cards. No user markup or asset URLs.
+// Projects are limited to 128 actors. Keep every visible shape so a saved
+// pixel grid or platformer has the same cover as its starter.
 function cover(project) {
   const shapes = [];
   for (const actor of project.actors) {
@@ -101,8 +102,15 @@ function cover(project) {
   }
   return JSON.stringify({
     background: project.world.background,
-    shapes: shapes.sort((a, b) => a[7] - b[7]).slice(-32),
+    shapes: shapes.sort((a, b) => a[7] - b[7]),
   });
+}
+
+// The starter art is fixed. Only editing and playing need fresh project IDs.
+const starterCovers = new Map();
+function starterListing(item) {
+  if (!starterCovers.has(item.id)) starterCovers.set(item.id, cover(buildExample(item.id, starter)));
+  return { ...item, cover: starterCovers.get(item.id) };
 }
 
 const draftFields = "id,title,kind,description,revision,updated_at,cover";
@@ -174,7 +182,12 @@ async function api(req, env, url) {
   const db = env.DB;
   const path = url.pathname.slice(5);
   const get = req.method === "GET";
-  if (get && (path === "starter" || path === "examples" || path.startsWith("examples/"))) {
+  if (get && path === "examples") {
+    const id = url.searchParams.get("id");
+    const listings = id === null ? examples : [findExample(id)].filter(Boolean);
+    return json(listings.map(starterListing));
+  }
+  if (get && (path === "starter" || path.startsWith("examples/"))) {
     const project = structuredClone(starter);
     const id = () => uuid().replaceAll("-", "");
     project.id = id();
@@ -182,8 +195,6 @@ async function api(req, env, url) {
     for (const actor of project.actors) actor.id = id();
     project.scenes[0].actors = project.actors;
     if (path === "starter") return json(project);
-    if (path === "examples")
-      return json(examples.map((item) => ({ ...item, cover: cover(buildExample(item.id, project)) })));
     const example = buildExample(path.slice(9), project);
     if (!example) missing();
     return json(example);
@@ -374,8 +385,8 @@ async function api(req, env, url) {
 // Preview requests never use account cookies, draft metadata or R2 source.
 async function publicListing(env, source, id) {
   if (source === "example") {
-    const example = examples.find((item) => item.id === id);
-    if (example) return { ...example, author: "Blockworked", cover: cover(buildExample(id, starter)) };
+    const example = findExample(id);
+    if (example) return { ...starterListing(example), author: "Blockworked" };
   }
   if (source === "share" && /^[a-f0-9-]{36}$/.test(id)) {
     return env.DB.prepare(

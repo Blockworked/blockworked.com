@@ -1,6 +1,29 @@
 // Each cover is the opening scene. The same actors and editable blocks run in Game View.
 export const examples = [
   {
+    id: "platformer",
+    title: "Platformer",
+    kind: "game",
+    description:
+      "Collect three coins on the way to the flag. Move with the arrow keys, jump with Space and restart with R.",
+  },
+  {
+    id: "penalty-kicks",
+    title: "Penalty kicks",
+    kind: "game",
+    description: "You get five shots. Aim with the left and right arrows and press Space to kick.",
+  },
+  {
+    id: "pixel-art",
+    title: "Pixel editor",
+    kind: "app",
+    description: "Choose a color with keys 1 to 6. Use the arrows to move, Space to paint and C to clear.",
+  },
+];
+
+// Keep previously shared URLs and browser drafts reachable outside Discover.
+const previous = [
+  {
     id: "sunset-hop",
     title: "Sunset Hop",
     kind: "game",
@@ -23,6 +46,8 @@ export const examples = [
   },
 ];
 
+export const findExample = (id) => examples.find((ex) => ex.id === id) ?? previous.find((ex) => ex.id === id);
+
 const uid = () => crypto.randomUUID().replaceAll("-", "");
 const num = (value) => ({ kind: "Number", value });
 const text = (value) => ({ kind: "Text", value });
@@ -42,7 +67,7 @@ function script(actor, y, ...instructions) {
 }
 
 export function buildExample(id, blankProject) {
-  const example = examples.find((ex) => ex.id === id);
+  const example = findExample(id);
   if (!example) return null;
   const project = structuredClone(blankProject);
   const [player, ground] = project.actors;
@@ -69,10 +94,14 @@ export function buildExample(id, blankProject) {
   const rect = (name, x, y, w, h, color, layer, angle = 0, body) =>
     shape(name, x, y, layer, { shape: "Rect", size: [w, h], color }, angle, body);
 
+  const scene = { project, rect, circle, player, ground };
+  if (id === "platformer") platformer(scene);
+  if (id === "penalty-kicks") penalties(scene);
+  if (id === "pixel-art") pixelArt(scene);
+
   if (id === "sunset-hop") {
     project.world.background = "#F59C85";
     const ball = circle("Jumper", -345, -95, 24, "#FFFCDF", 8, player);
-    const position = (axis) => op("MyPosition", text(axis));
     const reset = () => [block("GoTo", point(-345, -95)), block("SetVelocity", point(0, 0)), say("")];
     script(ball, 36, key("space"), when(op("IsGrounded", text("")), block("SetVelocity", point(0, 515))));
     script(
@@ -186,5 +215,290 @@ export function buildExample(id, blankProject) {
     }
     rect("Meadow", 0, -237, 960, 68, "#1F7462", 3);
   }
+  // Put the actors with editable scripts above the scenery in Studio.
+  if (examples.includes(example))
+    project.actors.sort((a, b) => Number(!a.strands.length) - Number(!b.strands.length));
   return project;
+}
+
+const variable = (name) => ({ kind: "Var", name });
+const set = (name, value) => block("SetVariable", { name, value });
+const add = (name, amount) => block("ChangeVariable", { name, value: num(amount) });
+const held = (name) => op("KeyDown", text(name));
+const position = (axis) => op("MyPosition", text(axis));
+const other = (name, axis) => op("ActorPosition", text(name), text(axis));
+const move = (axis, amount) => block("ChangePosition", { axis, by: num(amount) });
+const go = (x, y) => block("GoTo", { x, y, z: num(0) });
+const visible = (visible) => block("SetVisible", { visible });
+const broadcast = (name) => block("Broadcast", { name });
+const receive = (name) => block("WhenMessage", { name });
+const distance = (name) => op("DistanceTo", text(name));
+const equals = (name, n) => op("Eq", variable(name), num(n));
+const sayValue = (value) => block("Say", { text: value });
+
+function follow(actor, target, dx, dy) {
+  script(
+    actor,
+    36,
+    ...everyFrame(go(op("Add", other(target, "X"), num(dx)), op("Add", other(target, "Y"), num(dy)))),
+  );
+}
+
+function platformer({ project, rect, circle, player, ground }) {
+  project.world.background = "#182443";
+  project.globals.push({ name: "coins", value: num(0) });
+  const runner = rect("Player", -395, -82, 42, 44, "#F6FAEF", 10, 0, player);
+  script(runner, 36, key("space"), when(op("IsGrounded", text("")), block("SetVelocity", point(0, 510))));
+  script(
+    runner,
+    286,
+    ...everyFrame(
+      when(held("left arrow"), move("X", -4)),
+      when(held("right arrow"), move("X", 4)),
+      when(op("Lt", position("Y"), num(-260)), broadcast("Restart")),
+      when(
+        op("Lt", distance("Flagpole"), num(44)),
+        sayValue(op("Join", variable("coins"), text(" of 3 coins"))),
+        wait(1.6),
+        broadcast("Restart"),
+      ),
+    ),
+  );
+  script(runner, 1060, key("r"), broadcast("Restart"));
+  script(
+    runner,
+    1210,
+    receive("Restart"),
+    block("GoTo", point(-395, -82)),
+    block("SetVelocity", point(0, 0)),
+    set("coins", num(0)),
+    say(""),
+  );
+  for (const dx of [-3, 10]) {
+    follow(rect(dx < 0 ? "Left eye" : "Right eye", -395 + dx, -79, 6, 11, "#192042", 11), "Player", dx, 3);
+  }
+
+  circle("Moon", -235, 147, 55, "#FFF1BA", 0);
+  circle("Moon shadow", -211, 164, 50, project.world.background, 1);
+  for (const [i, [x, y]] of [
+    [-422, 126],
+    [-336, 205],
+    [-124, 96],
+    [-75, 181],
+    [28, 121],
+    [122, 200],
+    [303, 217],
+    [258, 138],
+    [64, 53],
+  ].entries()) {
+    rect("Star " + (i + 1), x, y, i % 3 ? 4 : 7, i % 3 ? 4 : 7, "#97B8DC", 0);
+  }
+  const skyline = [-28, -60, -105, -60, -110, -35, 27, -51, 22, 58, 10, -55, 28, 51, -65];
+  for (const [i, top] of skyline.entries()) {
+    const x = -448 + i * 64;
+    rect("Distant building " + (i + 1), x, (top - 270) / 2, 64, 270 + top, "#2D4062", 2);
+    if (i % 3 === 0) rect("Antenna " + (i + 1), x, top + 24, 5, 48, "#2D4062", 2);
+  }
+  const roofs = [
+    [-395, -104, 170],
+    [-195, -26, 126],
+    [5, -60, 130],
+    [205, 32, 106],
+    [402, 99, 156],
+  ];
+  for (const [i, [x, top, width]] of roofs.entries()) {
+    const n = i + 1;
+    rect("Roof " + n, x, top - 8, width, 16, "#92B7CC", 5, 0, ground);
+    rect("Building " + n, x, (top - 270) / 2, width - 16, top + 270, "#0E142B", 4);
+    for (let row = 0; row < 4; row++) {
+      const y = top - 49 - row * 52;
+      if (y < -250) break;
+      for (const col of [-1, 1]) {
+        const lit = (n * 3 + row * 7 + col) % 5 < 2;
+        rect(
+          "Window " + n + "." + row + (col < 0 ? "L" : "R"),
+          x + col * 22,
+          y,
+          22,
+          30,
+          lit ? "#FFBA62" : "#293854",
+          5,
+        );
+      }
+    }
+    if (i === 0 || i === roofs.length - 1) continue;
+    const coin = circle("Coin " + i, x, top + 44, 15, "#FFD84A", 7);
+    coin.variables.push({ name: "collected", value: num(0) });
+    script(
+      coin,
+      36,
+      ...everyFrame(
+        when(
+          op("And", equals("collected", 0), op("Lt", distance("Player"), num(39))),
+          visible(false),
+          set("collected", num(1)),
+          add("coins", 1),
+        ),
+      ),
+    );
+    script(coin, 460, receive("Restart"), set("collected", num(0)), visible(true));
+  }
+  rect("Flagpole", 384, 142, 6, 86, "#E4EAF1", 6);
+  rect("Flag", 411, 171, 48, 30, "#FF5157", 7);
+  rect("Flag fold", 442, 164, 14, 30, "#CF334A", 6);
+}
+
+function penalties({ project, rect, circle }) {
+  const turf = "#28895E",
+    chalk = "#FCFFF0",
+    navy = "#142440";
+  project.world.background = turf;
+  for (const name of ["shots", "goals", "kicking", "saved"]) project.globals.push({ name, value: num(0) });
+  const ball = circle("Ball", 0, -130, 20, chalk, 12);
+  const glide = (x, y, seconds) =>
+    block("Glide", { x, y: num(y), z: num(0), seconds: num(seconds), easing: "Linear" });
+  const nextRound = [set("shots", num(0)), set("goals", num(0)), broadcast("Clear score")];
+  script(
+    ball,
+    36,
+    key("space"),
+    when(
+      equals("kicking", 0),
+      set("kicking", num(1)),
+      when(equals("shots", 5), ...nextRound),
+      say(""),
+      glide(other("Aim", "X"), 121, 0.42),
+      add("shots", 1),
+      block("IfElse", {
+        condition: op("Lt", distance("Keeper"), num(74)),
+        then_body: [set("saved", num(1)), say("Saved"), glide(position("X"), 22, 0.16)],
+        else_body: [set("saved", num(0)), add("goals", 1), glide(position("X"), 193, 0.12)],
+      }),
+      broadcast("Mark shot"),
+      wait(0.55),
+      say(""),
+      go(num(0), num(-130)),
+      when(equals("shots", 5), sayValue(op("Join", variable("goals"), text(" out of 5")))),
+      set("kicking", num(0)),
+    ),
+  );
+  follow(circle("Ball shadow", 5, -136, 21, "#1B633F", 10), "Ball", 5, -6);
+  follow(circle("Ball patch", 0, -130, 7, navy, 13), "Ball", 0, 0);
+  const aim = circle("Aim", -125, 155, 21, "#FFCF28", 8);
+  script(
+    aim,
+    36,
+    ...everyFrame(
+      when(
+        equals("kicking", 0),
+        when(op("And", held("left arrow"), op("Gt", position("X"), num(-160))), move("X", -5)),
+        when(op("And", held("right arrow"), op("Lt", position("X"), num(160))), move("X", 5)),
+      ),
+    ),
+  );
+  follow(circle("Aim center", -125, 155, 13, "#184F43", 9), "Aim", 0, 0);
+  const keeper = rect("Keeper", 30, 119, 112, 24, "#F57517", 7);
+  script(
+    keeper,
+    36,
+    ...everyFrame(glide(num(148), 119, 0.5), glide(num(-148), 119, 1.22), glide(num(30), 119, 0.72)),
+  );
+  for (const sign of [-1, 1]) {
+    const side = sign < 0 ? "Left" : "Right";
+    follow(rect(side + " glove", 30 + sign * 56, 116, 21, 32, chalk, 8), "Keeper", sign * 56, -3);
+    follow(rect(side + " cuff", 30 + sign * 43, 119, 7, 24, navy, 8), "Keeper", sign * 43, 0);
+    follow(rect(side + " boot", 30 + sign * 17, 142, 16, 30, navy, 6), "Keeper", sign * 17, 23);
+  }
+  follow(rect("Keeper shadow", 36, 110, 130, 30, "#1B633F", 5), "Keeper", 6, -9);
+  follow(circle("Head", 30, 116, 21, "#C97948", 9), "Keeper", 0, -3);
+  follow(circle("Hair", 30, 122, 20, navy, 10), "Keeper", 0, 3);
+  follow(rect("Shirt", 30, 112, 52, 49, "#FFB829", 8), "Keeper", 0, -7);
+
+  for (let i = 0; i < 6; i++) rect("Mown strip " + (i + 1), -440 + i * 160, 0, 80, 540, "#2F9667", 0);
+  rect("Goal line", 0, 125, 960, 6, chalk, 1);
+  for (const sign of [-1, 1]) rect(sign < 0 ? "Left line" : "Right line", sign * 320, 30, 6, 190, chalk, 1);
+  rect("Goal area", 0, -66, 646, 6, chalk, 1);
+  rect("Post shadow", 9, 175, 400, 110, "#1B633F", 1);
+  rect("Net shadow", 0, 177, 388, 102, "#174E43", 2);
+  for (let x = -180; x <= 180; x += 20) rect("Net column " + (x / 20 + 10), x, 177, 2, 100, "#468573", 3);
+  for (let i = 1; i < 5; i++) rect("Net row " + i, 0, 125 + i * 20, 380, 2, "#468573", 3);
+  rect("Crossbar", 0, 228, 400, 12, chalk, 4);
+  for (const sign of [-1, 1]) rect(sign < 0 ? "Left post" : "Right post", sign * 194, 175, 12, 108, chalk, 4);
+  rect("Penalty mark", 0, -130, 42, 7, chalk, 1);
+  rect("Scoreboard", 0, -220, 234, 46, navy, 3);
+  for (let i = 1; i <= 5; i++) {
+    const light = circle("Shot " + i, (i - 3) * 42, -220, 12, "#52657A", 4);
+    script(
+      light,
+      36,
+      receive("Mark shot"),
+      when(
+        equals("shots", i),
+        block("IfElse", {
+          condition: equals("saved", 1),
+          then_body: [tint("#FF6659")],
+          else_body: [tint("#73F8A0")],
+        }),
+      ),
+    );
+    script(light, 510, receive("Clear score"), tint("#52657A"));
+  }
+}
+
+function pixelArt({ project, rect }) {
+  project.world.background = "#E1DDD2";
+  const palette = ["#FFCB32", "#F47229", "#302E33", "#FFFBEE", "#4088CF", "#5D9D5A"];
+  const duck = [
+    "...YYY..",
+    "..YYYK..",
+    "..YYYYOO",
+    "Y..YY...",
+    "YYYYYY..",
+    ".YOOYY..",
+    "..YYY...",
+    "..O.O...",
+  ];
+  const colors = { Y: palette[0], O: palette[1], K: palette[2], ".": palette[3] };
+  project.globals.push({ name: "ink", value: text(palette[0]) });
+  const cursor = rect("Cursor", -230, 175, 54, 54, "#C94350", 2);
+  for (const [i, [k, axis, by, edge]] of [
+    ["left arrow", "X", -50, -230],
+    ["right arrow", "X", 50, 120],
+    ["up arrow", "Y", 50, 175],
+    ["down arrow", "Y", -50, -175],
+  ].entries()) {
+    script(cursor, 36 + i * 250, key(k), when(op("Neq", position(axis), num(edge)), move(axis, by)));
+  }
+  rect("Paint box", 227, 0, 82, 418, "#39393B", 0);
+  const marker = rect("Selected color", 227, 165, 68, 64, "#FFFBEE", 1);
+  for (const [i, color] of palette.entries()) {
+    const y = 165 - i * 66;
+    rect("Color " + (i + 1), 227, y, 54, 50, color, 2);
+    script(marker, 36 + i * 200, key(String(i + 1)), set("ink", text(color)), go(num(227), num(y)));
+  }
+  rect("Drawing board", -55, 0, 418, 418, "#39393B", 0);
+  for (const [j, row] of duck.entries()) {
+    for (const [i, pixel] of [...row].entries()) {
+      const cell = rect(
+        "Pixel " + (i + 1) + ", " + (j + 1),
+        -230 + i * 50,
+        175 - j * 50,
+        46,
+        46,
+        colors[pixel],
+        3,
+      );
+      script(
+        cell,
+        36,
+        ...everyFrame(
+          when(
+            op("And", held("space"), op("Lt", distance("Cursor"), num(1))),
+            block("SetColor", { color: variable("ink") }),
+          ),
+        ),
+      );
+      script(cell, 380, key("c"), tint(palette[3]));
+    }
+  }
 }
