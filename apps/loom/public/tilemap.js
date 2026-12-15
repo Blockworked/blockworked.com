@@ -121,6 +121,7 @@ export function mountTilemap({
     tile = 0,
     active = true,
     wasm,
+    loading,
     source,
     key,
     terrain = "";
@@ -141,7 +142,8 @@ export function mountTilemap({
   function inspect(actor, running) {
     const m = mapOf(actor);
     panel.hidden = !m;
-    panel.disabled = running;
+    panel.disabled = running || !wasm;
+    panel.setAttribute("aria-busy", String(!!m && !wasm));
     if (actor.id !== actorId) {
       actorId = actor.id;
       tile = 0;
@@ -151,10 +153,19 @@ export function mountTilemap({
     }
     mode();
     if (!m) return;
-    if (!wasm)
-      getWasm()
-        .then((module) => (wasm = module))
-        .catch(report);
+    if (!wasm) {
+      toggle.textContent = "Loading…";
+      loading ??= getWasm()
+        .then((module) => {
+          wasm = module;
+          if (panel.isConnected && !panel.hidden) refresh();
+        })
+        .catch((error) => {
+          loading = undefined;
+          toggle.textContent = "Unavailable";
+          report(error);
+        });
+    }
     const item = library(getDraft().project)[m.tileset];
     const count = m.sheet_columns * m.sheet_rows;
     tile = Math.min(tile, count - 1);
@@ -351,6 +362,9 @@ export function mountTilemap({
   return {
     inspect,
     begin,
+    get loading() {
+      return !panel.hidden && !wasm;
+    },
     get painting() {
       return active && !panel.hidden && !panel.disabled;
     },

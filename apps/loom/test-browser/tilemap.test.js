@@ -18,7 +18,22 @@ test("Paint a map, undo whole strokes, save to account and play as a guest", asy
   await page
     .getByLabel("Asset files")
     .setInputFiles({ name: "Bricks.png", mimeType: "image/png", buffer: Buffer.from(sprite) });
+  // Delay the Studio module independently of the GPUI frame.
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/blockloom_web.bin", async (route) => {
+    await gate;
+    await route.continue();
+  });
   await click("New tilemap");
+  try {
+    await page.getByRole("button", { name: "Loading brushes…" }).waitFor();
+    assert.equal((await read()).actors.length, 2);
+  } finally {
+    release();
+  }
   const panel = page.getByRole("group", { name: "Tilemap", exact: true });
   await panel.waitFor();
   const canvas = page.locator(".game-stage canvas");
@@ -32,9 +47,6 @@ test("Paint a map, undo whole strokes, save to account and play as a guest", asy
   await panel.getByLabel("Solid map").check();
   await click("Tile 2");
   await panel.getByLabel("Brush", { exact: true }).selectOption("line");
-  await page.waitForFunction(
-    async () => typeof (await import("/blockloom_web.js")).apply_tile_brush === "function",
-  );
   const { x, y, width, height } = await canvas.boundingBox();
   const cx = x + width / 2,
     cy = y + height / 2;

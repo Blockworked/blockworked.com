@@ -360,11 +360,18 @@ export function mountAssets({ getDraft, save, getWasm, game, showGame, playing }
     try {
       const image = entries.get(current);
       if (!image?.pixels) return;
+      newMap.disabled = true;
+      newMap.textContent = "Loading brushes…";
+      await getWasm();
+      if (!opened() || current !== image.id || !entries.has(current)) return;
       edit((next) => addTilemap(next, image));
       display(false);
       await showGame(true);
     } catch (e) {
       notice(e.message);
+    } finally {
+      newMap.disabled = false;
+      newMap.textContent = "New tilemap";
     }
   };
   use.onclick = () => apply(current);
