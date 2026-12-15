@@ -1,4 +1,5 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
+import { registerHooks } from 'node:module';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { fixture } from './helpers/accounts.ts';
@@ -147,6 +148,15 @@ test('Weblate redirects fail closed without sending credentials to the redirect 
     assert.equal(response.status,503); assert.equal(requests,1);
   } finally {f.restore();}
 });
+
+// These tests exercise fetch under Node. The real RPC entrypoint runs in Miniflare.
+const hooks = registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === 'cloudflare:workers') return {shortCircuit: true, url: 'data:text/javascript,export class WorkerEntrypoint{}'};
+    return next(specifier, context);
+  },
+});
+after(() => hooks.deregister());
 
 test('dedicated translation host serves its root, keeps links there, and uses community sign-in',async()=>{
   const f=setup(); try {
