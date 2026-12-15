@@ -57,22 +57,31 @@ scene. Only the shooter receives the aim position. Solo play still runs the
 editable blocks in the isolated player. Copies and published projects have
 no access to the room service from their VM.
 
-## Make a two-player game
+## Make a multiplayer game
 
-1. Select an actor in Studio, open **Multiplayer** and check **Allow two players online**.
-2. Choose **Player 2 (guest)** under **Add movement blocks** and apply.
-   This adds a normal WHEN STARTED stack with four editable key checks.
-   Try the same with Player 1 on a different actor. Undo removes the last edit.
-3. Press Play. With keyboard testing enabled, use the arrows and Space for
-   player 1, and WASD and F for player 2. Turn off keyboard testing in the
-   dialog to try playing alone. These tests stay on the device.
-4. In **Events → Multiplayer**, use the player key and connection reporters,
-   player count, or the player join and leave events. An empty player field
-   matches any guest. The host is always player 1.
-5. Save to your account and publish the game from My projects. Open that
-   release, choose **Play online**, and copy the invite link for a friend.
-   The first signed-in guest gets player 2. Each player uses their own arrows
-   and Space or the onscreen buttons. Play solo remains available.
+1. Select an actor in Studio, open **Multiplayer** and check **Allow online play**.
+   Set the maximum number of players from 2 to 8, including the host.
+2. Pick a player under **Add movement blocks** and apply. This inserts an
+   editable WHEN STARTED stack with four key checks. Repeat for other actors.
+3. Under **Test in Game View**, select a guest. Press Play and use the arrows
+   and Space for player 1, and WASD and F for that guest. Other guest seats
+   are connected and idle for this test. Choose **Host only** to play alone.
+4. Use **Events → Multiplayer** to check keys, count players, check connections
+   or respond when a player joins or leaves. A blank player field matches any
+   guest. The host is always player 1.
+5. Save to your account and publish the game from My projects. Open the
+   release, choose **Play online**, and share one invite link with friends.
+   Each player signs in separately and uses their own arrows and Space
+   or the onscreen buttons. Play solo remains available.
+
+Each guest keeps their player number through a disconnect. In games set for
+three or more players, **Leave room** frees that guest's seat. Remaining
+players keep their numbers. **End room** closes the room for everyone.
+Existing two-player releases stay two-player until you change the limit
+and publish an update. Either player can end a two-player room.
+
+My projects shows one Share link to the latest public release. Find earlier
+links and withdrawal controls under **Details → Publishing history**.
 
 The host's isolated browser player runs the 2D VM. Keep that tab active.
 Reconnecting a guest keeps the host's game going. Reconnecting a host restarts

@@ -9,7 +9,7 @@ bindings. No workflow deploys this directory on push.
 | HTTP and static assets | `blockloom-community-canary`, configured by `wrangler.canary.toml` |
 | Project metadata | D1 `blockloom-projects-canary`, binding `DB` |
 | Private project bytes | R2 `blockloom-projects-canary`, binding `PROJECTS` |
-| Two-player matches | SQLite Durable Object `PenaltyRoom` on the site Worker, binding `ROOMS` |
+| Multiplayer rooms | SQLite Durable Object `PenaltyRoom` on the site Worker, binding `ROOMS` |
 | Room creation and join attempts | Worker rate limiter `ROOM_LIMIT`, separate keys per account and operation |
 | Account RPC | `blockloom-identity-canary#LoomIdentity`, binding `ACCOUNT` |
 | Existing sign-in UI | `https://community.canary.blockworked.com` |
@@ -49,16 +49,18 @@ Creator games use the same room binding with a published game ID on creation
 and every upgrade. The site checks the immutable release and the project's
 multiplayer switch. Withdrawal blocks new joins and the room rechecks the
 release every minute. The host runs the VM in the existing network-isolated
-player. The guest sends only arrow and Space inputs. The host returns a
+player. Each guest sends only arrow and Space inputs. The room tags each input with
+the assigned seat and sends it to the host. The host returns a
 bounded list of transforms, colors, visibility and short speech bubbles
-in the release's actor order. The room rejects other message types, caps
-each peer at 30 messages per second and stores no scene frames.
+in the release's actor order. The room relays each frame to all connected
+guests, rejects other message types, caps each peer at 30 messages per
+second and stores no scene frames.
 
 Run `npm test` and `npm run test:browser` for the simulation, admission
 checks and a complete two-browser round on isolated local Workers.
-Live verification needs two separate canary accounts. Check that both
-players see the same score after a reconnect and that an unrelated third
-account cannot take either spot.
+The tests cover eight authenticated sockets, overflow, reconnects and
+published games with two, three and eight browsers. For live verification, use separate canary
+accounts and check that each actor moves on all devices.
 
 ## Verification
 

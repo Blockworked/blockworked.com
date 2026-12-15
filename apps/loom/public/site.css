@@ -536,8 +536,28 @@ main.wrap {
   color: var(--accent);
 }
 
-.card .line {
-  padding: 10px 17px;
+.metadata {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+}
+.card .buttons:has(a[href^="/?share="]) :is(button, .button) {
+  padding-inline: 8px;
+  gap: 5px;
+}
+.history {
+  margin-block: 12px;
+}
+.history summary {
+  display: list-item;
+  width: fit-content;
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 14px;
+}
+.history .line {
+  padding: 9px 0;
   border-top: 1px solid var(--soft);
   display: flex;
   gap: 8px;

@@ -60,7 +60,7 @@ function escape(value) {
 export function previewHtml(response, origin, source, item) {
   const title = item?.title || "Blockloom Community";
   const description = item
-    ? [item.author && "By " + item.author, item.description].filter(Boolean).join(" · ") ||
+    ? [item.author && "By " + item.author, item.description].filter(Boolean).join(". ") ||
       "Play on Blockloom"
     : "Discover games and apps made with Blockloom.";
   const url = item ? origin + "/?" + source + "=" + item.id : origin + "/";
@@ -92,7 +92,7 @@ export function previewHtml(response, origin, source, item) {
     .on("title", {
       element(tag) {
         tag.before(tags, { html: true });
-        if (item) tag.setInnerContent(title + " · Blockloom");
+        if (item) tag.setInnerContent(title + " - Blockloom");
       },
     })
     .transform(response);

@@ -1,3 +1,4 @@
+import { maxPlayers } from "../public/multiplayer.js";
 import starter from "./starter.json" with { type: "json" };
 
 export const MAX_PROJECT_BYTES = 2 * 1024 * 1024;
@@ -630,9 +631,13 @@ export function validateProject(project, { publish = false, description = "" } =
   );
   object(project, Object.keys(starter).join(" "), "multiplayer");
   if (Object.hasOwn(project, "multiplayer")) {
-    // Only the project switch is editable here. Never import LAN discovery or custom ports.
+    // Eight guests is the legacy default. New games store one to seven guests.
+    const guests = project.multiplayer?.max_guests;
     check(
-      same(project.multiplayer, { enabled: true, max_guests: 8, port: 7777, announce: false }),
+      Number.isInteger(guests) &&
+        guests >= 1 &&
+        (guests < maxPlayers || guests === 8) &&
+        same(project.multiplayer, { enabled: true, max_guests: guests, port: 7777, announce: false }),
       "Unsupported network settings: use Multiplayer in the web editor",
     );
   }

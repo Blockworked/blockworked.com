@@ -83,5 +83,23 @@ test(
     check(tick([], null), 7, 1, 1);
     check(tick([], ["ArrowRight"]), 9, 11, 2);
     check(vm.step(1 / 60, "[]"), 9, 1, 1);
+
+    const group = projectWithControls();
+    group.multiplayer.max_guests = 7;
+    const body = group.actors[0].strands.at(-1).instructions[1].kind.body;
+    body.push(when(key(8, "left arrow"), move("X", -8)));
+    // The VM restarts a hat if it fires twice in a tick. Use distinct hats to count simultaneous departures.
+    group.actors[0].strands[1].instructions[0].kind.player = "2";
+    group.actors[0].strands.push(strand(block("WhenPlayerLeaves", { player: "5" }), move("Y", -10)));
+    const room = new Preview(JSON.stringify(group));
+    t.after(() => room.free());
+    const step = (guests) => room.stepRoom(1 / 60, "[]", JSON.stringify(guests));
+    assert.throws(() => step([[], []]), /Room size/);
+    assert.throws(() => step([[], null, null, null, null, null, ["KeyA"]]), /Invalid guest/);
+    assert.throws(() => vm.stepRoom(1 / 60, "[]", "[[],[]]"), /Room size/);
+    check(step([["ArrowRight"], [], [], [], [], [], ["ArrowLeft"]]), -6, 110, 8);
+    check(step([null, [], [], null, [], [], ["ArrowLeft"]]), -14, 90, 6);
+    check(step([null, [], [], null, [], [], []]), -14, 90, 6);
+    check(step([[], [], [], null, [], [], []]), -14, 100, 7);
   },
 );

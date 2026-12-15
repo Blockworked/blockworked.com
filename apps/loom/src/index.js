@@ -1,3 +1,4 @@
+import { playerLimit } from "../public/multiplayer.js";
 import { examples, buildExample, findExample } from "./examples.js";
 import starter from "./starter.json" with { type: "json" };
 import { validateProject, MAX_PROJECT_BYTES } from "./validate.js";
@@ -217,7 +218,7 @@ async function roomRequest(req, env, url, user, csrf, id, action) {
       const project = await read(env, release.object_key);
       if (project.multiplayer?.enabled !== true)
         fail(422, "Multiplayer is off. Choose a game that supports online play.");
-      game = { share, actors: project.actors.length };
+      game = { share, actors: project.actors.length, capacity: playerLimit(project) };
     }
   }
   const room = create ? uuid() : id;

@@ -74,7 +74,7 @@ test("Games publish immediately and apps wait for review across separate session
   await creator.locator("#back").click();
   await creator.locator(".card .cover").click();
   await creator.getByText("Move the player").waitFor();
-  await creator.getByText("Game by creator · Private draft v2").waitFor();
+  await creator.getByText("Game by creator Private draft").waitFor();
   assert.equal(await creator.locator("#workspace-tabs, #code-frame").count(), 0);
   assert.equal(await creator.getByRole("button", { name: "Copy link" }).count(), 0);
   const privateURL = creator.url();
@@ -88,7 +88,8 @@ test("Games publish immediately and apps wait for review across separate session
   await creator.getByText("Publish game?", { exact: true }).waitFor();
   await creator.getByRole("checkbox").check();
   await click(creator, "Publish now");
-  await creator.getByText("v2 · published").waitFor();
+  await creator.locator("article").getByText("Published", { exact: true }).waitFor();
+  assert.doesNotMatch(await creator.locator("article").innerText(), /·|\bv\d+\b/);
   const share = await creator.getByRole("link", { name: "Share", exact: true }).getAttribute("href");
 
   const visitor = await visit();
@@ -121,9 +122,12 @@ test("Games publish immediately and apps wait for review across separate session
   assert.equal(project.world.interface.widgets[0].element.kind, "Button");
   assert.equal(project.actors[0].strands[0].instructions[0].kind.type, "WhenStarted");
   await creator.reload();
+  await click(creator, "Details");
+  await creator.getByText("Publishing history").click();
+  await creator.getByText("v2 published").waitFor();
   await click(creator, "Withdraw");
-  await click(creator.locator("dialog"), "Withdraw");
-  await creator.getByText("v2 · withdrawn").waitFor();
+  await click(creator.locator("dialog").last(), "Withdraw");
+  await creator.locator("article").getByText("Private draft", { exact: true }).waitFor();
   await visitor.reload();
   await visitor.getByText("Unable to open projects").waitFor();
 
@@ -143,7 +147,7 @@ test("Games publish immediately and apps wait for review across separate session
   await click(creator, "Submit for review");
   await creator.getByRole("checkbox").check();
   await click(creator, "Submit");
-  await creator.getByText("v1 · pending").waitFor();
+  await creator.getByText("In review", { exact: true }).waitFor();
   const reviewer = await visit("reviewer");
   assert.equal(await reviewer.getByText("Imported copy").count(), 0);
   await reviewer.getByRole("link", { name: "Review", exact: true }).click();
@@ -153,7 +157,7 @@ test("Games publish immediately and apps wait for review across separate session
   await visitor.goto(origin);
   await visitor.getByText("Imported copy").waitFor();
   await visitor.getByText("Platformer").click();
-  await visitor.getByText("Game by Blockworked · Starter project").waitFor();
+  await visitor.getByText("Game by Blockworked Starter project").waitFor();
   assert.equal(await visitor.locator("#workspace-tabs, #code-frame").count(), 0);
   await visitor.setViewportSize({ width: 360, height: 800 });
   assert.ok(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
@@ -168,8 +172,38 @@ test("Games publish immediately and apps wait for review across separate session
   await click(game, "Publish");
   await creator.getByRole("checkbox").check();
   await click(creator, "Publish now");
-  await creator.getByText("v3 · published").waitFor();
+  await game.getByText("Published", { exact: true }).waitFor();
   const next = await game.getByRole("link", { name: "Share", exact: true }).getAttribute("href");
+  await click(game, "Details");
+  await click(creator, "Save details");
+  await game.getByText("Unpublished changes", { exact: true }).waitFor();
+  await click(game, "Publish");
+  await creator.getByRole("checkbox").check();
+  await click(creator, "Publish now");
+  await game.getByText("Published", { exact: true }).waitFor();
+  const current = await game.getByRole("link", { name: "Share", exact: true }).getAttribute("href");
+  assert.notEqual(current, next);
+  assert.doesNotMatch(await game.innerText(), /·|\bv\d+\b|Withdraw/);
+  if (process.env.LOOM_ROOM_SHOTS)
+    await creator.screenshot({ path: process.env.LOOM_ROOM_SHOTS + "/cards.png" });
+  await click(game, "Details");
+  await creator.getByText("Publishing history").click();
+  const history = creator.locator("dialog .history");
+  assert.deepEqual(await history.locator(".line span").allTextContents(), [
+    "v4 published",
+    "v3 published",
+    "v2 withdrawn",
+  ]);
+  assert.deepEqual(
+    await history
+      .getByRole("link", { name: "Share" })
+      .evaluateAll((links) => links.map((a) => a.getAttribute("href"))),
+    [current, next],
+  );
+  await click(history.locator(".line").first(), "Withdraw");
+  await click(creator.locator("dialog").last(), "Cancel");
+  await history.getByText("v3 published").waitFor();
+  await click(creator, "Cancel");
   await reviewer.goto(origin + next);
   await click(reviewer, "Remove game");
   await click(reviewer.locator("dialog"), "Remove game");

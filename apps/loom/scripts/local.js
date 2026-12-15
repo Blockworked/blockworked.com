@@ -102,7 +102,7 @@ export async function local(port = 0) {
       }
     }
     const sessions = {};
-    for (const name of ["creator", "reviewer", "other"]) {
+    for (const name of ["creator", "reviewer", "other", "four", "five", "six", "seven", "eight", "nine"]) {
       const token = randomBytes(32).toString("base64url");
       const id = "local:" + name;
       await users

@@ -223,7 +223,7 @@ export async function openRoom({ main, item, room, csrf }) {
   );
   main.setAttribute("aria-live", "off");
   main.replaceChildren(el("div", "details online", stage, info));
-  document.title = item.title + " online · Blockloom";
+  document.title = item.title + " online - Blockloom";
 
   const release = controls({ canvas, left, right, kick, signal, send });
   let draw;
@@ -263,7 +263,7 @@ export async function openRoom({ main, item, room, csrf }) {
     shooter.textContent = name("shooter");
     keeper.textContent = name("keeper");
     score.textContent =
-      match.goals + (match.goals === 1 ? " goal" : " goals") + " · " + match.shots.length + " of 5 shots";
+      match.goals + (match.goals === 1 ? " goal" : " goals") + ", " + match.shots.length + " of 5 shots";
     hint.textContent = shooting
       ? "Aim with the arrow keys and press Space to kick."
       : "Move with the arrow keys to block the shot.";

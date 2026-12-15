@@ -9,13 +9,16 @@ import starter from "../src/starter.json" with { type: "json" };
 const exported = JSON.parse(readFileSync(new URL("fixtures/starter.blockloom", import.meta.url)));
 const publish = { publish: true };
 
-test("web multiplayer only accepts an explicit opt-in with the default LAN settings", () => {
+test("web multiplayer only accepts an explicit opt-in with a supported player limit and no LAN discovery", () => {
   const project = structuredClone(starter);
   const defaults = { enabled: true, max_guests: 8, port: 7777, announce: false };
   project.multiplayer = defaults;
   validateProject(project, publish);
   for (const change of [
     { enabled: "yes" },
+    { max_guests: 0 },
+    { max_guests: 1.5 },
+    { max_guests: 9 },
     { max_guests: 99 },
     { port: 4444 },
     { announce: true },
