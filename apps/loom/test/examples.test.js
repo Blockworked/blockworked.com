@@ -131,10 +131,13 @@ test(
     assert.equal(last[0].say, "Got all three!");
     assert.equal(eggs(farm(135)), 3);
 
+    // The solver can leave a small separation or penetration at rest.
+    const atSpawn = (actor, spawn) =>
+      assert.ok(place(actor).position.every((v, i) => Math.abs(v - spawn[i]) < 0.01));
     const run = play("platformer");
     const roof = place(run(2)[0]).position;
     run(30, "ArrowRight");
-    assert.deepEqual(place(run(2, "KeyR")[0]).position, roof);
+    atSpawn(run(2, "KeyR")[0], roof);
     run(2);
     for (let i = 0; i < 4; i++) {
       run(1, "Space", "ArrowRight");
@@ -146,7 +149,7 @@ test(
       } else assert.equal(frame[0].say, "3 of 3 coins");
     }
     const reset = run(120);
-    assert.deepEqual(place(reset[0]).position, roof);
+    atSpawn(reset[0], roof);
     assert.ok(
       reset
         .filter((a) => a.name.startsWith("Coin "))
@@ -183,12 +186,12 @@ test(
     const hop = play("sunset-hop");
     const start = place(hop(2)[0]).position;
     hop(30, "ArrowRight");
-    assert.deepEqual(place(hop(1, "KeyR")[0]).position, start);
+    atSpawn(hop(1, "KeyR")[0], start);
     hop(2);
     let ball;
     for (let i = 0; i < 3; i++) {
       hop(1, "ArrowRight", "Space");
-      hop(50, "ArrowRight");
+      hop(51, "ArrowRight");
       ball = hop(4)[0];
       assert.ok(place(ball).position[1] > start[1] + i * 63);
     }

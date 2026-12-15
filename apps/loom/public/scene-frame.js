@@ -38,15 +38,52 @@ export function readMapFrame(data, map) {
   return cells;
 }
 export function validTransformTail(row, threeD) {
+  if (threeD && (row.length === 14 || row.length === 19)) {
+    const pose = row.at(-1);
+    if (
+      !Array.isArray(pose) ||
+      pose.length > 32 ||
+      !pose.every(
+        (sample) =>
+          Array.isArray(sample) &&
+          sample.length === 3 &&
+          Number.isInteger(sample[0]) &&
+          number(sample[0], 0, 15) &&
+          number(sample[1], 0, 60) &&
+          number(sample[2], 0, 1),
+      )
+    )
+      return false;
+    row = row.slice(0, -1);
+  }
+  if (
+    (threeD ? row.length === 15 || row.length === 20 : row.length === 12) &&
+    typeof row.at(-1) === "string"
+  ) {
+    const cells = row.at(-1);
+    if (
+      !number(row.at(-2), 0, 1e6) ||
+      cells.length > 8192 ||
+      cells.length % 2 ||
+      !/^[a-zA-Z0-9_-]*$/.test(cells)
+    )
+      return false;
+    row = row.slice(0, -2);
+  }
   if (!threeD) {
     const index = (i, max) => Number.isInteger(row[i]) && number(row[i], 0, max);
     if (row.length === 10) return true;
-    if (row.length === 12 && typeof row[11] === "string")
+    if (row.length === 11 && Array.isArray(row[10]))
       return (
-        number(row[10], 0, 1e6) &&
-        row[11].length <= 8192 &&
-        row[11].length % 2 === 0 &&
-        /^[a-zA-Z0-9_-]*$/.test(row[11])
+        row[10].length <= 64 &&
+        row[10].every(
+          (p) =>
+            Array.isArray(p) &&
+            p.length === 13 &&
+            Number.isInteger(p[0]) &&
+            number(p[0], 0, 62) &&
+            p.every((v) => number(v, -1e6, 1e6)),
+        )
       );
     return (
       index(10, 127) &&

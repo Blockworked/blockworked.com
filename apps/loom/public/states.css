@@ -31,3 +31,13 @@
 .animation-states .sprite-title button {
   padding-inline: 5px;
 }
+.animation-states input[type="range"],
+.sprite-panel input[type="range"] {
+  width: 100%;
+  cursor: pointer;
+  accent-color: var(--accent);
+  padding-inline: 0;
+}
+.animation-states [role="status"] {
+  overflow-wrap: anywhere;
+}

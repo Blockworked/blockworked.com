@@ -2,19 +2,19 @@ const uid = () => crypto.randomUUID().replaceAll("-", "");
 const component = (actor, type) => actor.components.find((c) => c.component === type);
 const spec = (actor) => component(actor, "CharacterController")?.controller;
 
-export function controllerComponent(id = uid()) {
+export function controllerComponent(id = uid(), flat = false) {
   return {
     component: "CharacterController",
     controller: {
       id,
       enabled: true,
       center: [0, 0, 0],
-      radius: 0.5,
-      height: 2,
+      radius: flat ? 16 : 0.5,
+      height: flat ? 64 : 2,
       slope_limit: 45,
-      step_offset: 0.3,
-      skin_width: 0.08,
-      min_move_distance: 0.001,
+      step_offset: flat ? 12 : 0.3,
+      skin_width: flat ? 2 : 0.08,
+      min_move_distance: flat ? 0.05 : 0.001,
       detect_collisions: true,
       overlap_recovery: true,
       layer: 1,
@@ -47,7 +47,7 @@ const switches = [
 ];
 const read = (c, path) => path.split(".").reduce((v, key) => v?.[key], c);
 
-export function checkNumbers(c) {
+export function checkNumbers(c, flat = false) {
   if (
     !c ||
     ![c.center, c.up].every((v) => Array.isArray(v) && v.length === 3) ||
@@ -62,21 +62,23 @@ export function checkNumbers(c) {
   if (c.height < 2 * c.radius) throw Error("Choose a height at least twice the radius.");
   if (c.skin_width > c.radius) throw Error("Reduce skin width to the radius or less.");
   if (c.step_offset > c.height) throw Error("Reduce step height to fit the capsule.");
-  if (!c.up.some((n) => Math.abs(n) >= 1e-6)) throw Error("Set at least one up direction above zero.");
+  if (!c.up.slice(0, flat ? 2 : 3).some((n) => Math.abs(n) >= 1e-6))
+    throw Error("Set at least one up direction above zero.");
 }
 
 // Ordinary blocks stay editable in Code. One Simple move applies gravity once per tick.
-export function arrowControls(actor) {
+export function arrowControls(actor, flat = false) {
   const num = (value) => ({ kind: "Number", value });
   const op = (op, ...args) => ({ kind: "Op", op, args, saved: num(0) });
   const held = (name) => op("KeyDown", { kind: "Text", value: name + " arrow" });
-  const speed = (positive, negative) => op("Mul", num(4), op("Sub", held(positive), held(negative)));
+  const speed = (positive, negative) =>
+    op("Mul", num(flat ? 200 : 4), op("Sub", held(positive), held(negative)));
   const move = {
     type: "ControllerMove",
     mode: "Simple",
     x: speed("right", "left"),
     y: num(0),
-    z: speed("down", "up"),
+    z: flat ? num(0) : speed("down", "up"),
   };
   const block = (kind) => ({ id: uid(), kind });
   const y = Math.max(-220, ...actor.strands.map((s) => s.y)) + 260;
@@ -119,7 +121,25 @@ const motorSelect = {
   space: ["Camera", "World", "Actor"],
   player: Array.from({ length: 8 }, (_, i) => i),
 };
-export function motorComponent(id = uid()) {
+export function motorComponent(id = uid(), flat = false) {
+  const values = Object.fromEntries(motorFields.map(([key, , value]) => [key, value]));
+  if (flat) {
+    for (const key of [
+      "walk_speed",
+      "sprint_speed",
+      "crouch_speed",
+      "ground_acceleration",
+      "ground_braking",
+      "air_acceleration",
+      "terminal_fall_speed",
+      "ground_snap_distance",
+      "slide_speed",
+      "jump_height",
+    ])
+      values[key] *= 48;
+    values.turn_speed = 0;
+    values.crouch_height = 32;
+  }
   return {
     component: "CharacterMotor",
     motor: {
@@ -127,19 +147,20 @@ export function motorComponent(id = uid()) {
       enabled: true,
       owner: "Player",
       player: 0,
-      space: "Camera",
+      space: flat ? "World" : "Camera",
       top_down: false,
-      ...Object.fromEntries(motorFields.map(([key, , value]) => [key, value])),
+      ...values,
       normalize_input: true,
       slide_on_steep: false,
     },
   };
 }
 
-export function checkMotor(m) {
+export function checkMotor(m, flat = false) {
   if (
     !m ||
-    m.top_down !== false ||
+    typeof m.top_down !== "boolean" ||
+    (m.top_down && !flat) ||
     !switchesMotor.every(([key]) => typeof m[key] === "boolean") ||
     !Object.entries(motorSelect).every(([key, choices]) => choices.includes(m[key])) ||
     !Number.isInteger(m.max_jumps) ||
@@ -150,7 +171,7 @@ export function checkMotor(m) {
     throw Error("Unsupported motor: check the movement settings.");
 }
 
-function mountMotor({ panel, on, change, selected }) {
+function mountMotor({ panel, on, change, selected, flat }) {
   const group = document.createElement("fieldset");
   group.setAttribute("aria-label", "Character motor");
   panel.after(group);
@@ -161,6 +182,7 @@ function mountMotor({ panel, on, change, selected }) {
     <span class="game-wide dim"></span>
     ${select("owner", "Driven by")}${select("player", "Player")}${select("space", "Move space")}
     ${motorFields.map(([key, title, , min = 0, max = 100000]) => `<label>${title}<input name="${key}" type="number" step="${key === "max_jumps" ? 1 : "any"}" min="${min}" max="${max}" required></label>`).join("")}
+    ${flat ? '<label class="game-wide game-visible"><input type="checkbox" name="top_down">Top-down movement</label>' : ""}
     ${switchesMotor.map(([key, title]) => `<label class="game-wide game-visible"><input type="checkbox" name="${key}">${title}</label>`).join("")}`;
   const f = group.elements;
   on(group, "keydown", (e) => {
@@ -171,7 +193,7 @@ function mountMotor({ panel, on, change, selected }) {
     change((next) => {
       const actor = selected(next);
       if (target === f.attached) {
-        if (target.checked) actor.components.push(motorComponent());
+        if (target.checked) actor.components.push(motorComponent(undefined, flat));
         else actor.components = actor.components.filter((c) => c.component !== "CharacterMotor");
       } else {
         const m = component(actor, "CharacterMotor").motor;
@@ -181,7 +203,7 @@ function mountMotor({ panel, on, change, selected }) {
             : target.type === "checkbox"
               ? target.checked
               : target.value;
-        checkMotor(m);
+        checkMotor(m, flat);
       }
     });
   });
@@ -196,12 +218,19 @@ function mountMotor({ panel, on, change, selected }) {
       ? "Remove any controller movement blocks to avoid moving twice."
       : m?.owner === "Script"
         ? "Use motor blocks to steer and jump."
-        : m?.player
-          ? "Arrow keys move. Space jumps."
-          : "WASD or arrows move. Space jumps, Shift sprints and C crouches.";
+        : flat
+          ? m?.top_down
+            ? "Use the arrow keys to move."
+            : "Left and right move. Space jumps."
+          : m?.player
+            ? "Arrow keys move. Space jumps."
+            : "WASD or arrows move. Space jumps, Shift sprints and C crouches.";
     for (const field of f) {
       if (field === f.attached) continue;
-      field.parentElement.hidden = !m || (field === f.player && m.owner !== "Player");
+      field.parentElement.hidden =
+        !m ||
+        (flat && ["space", "turn_speed"].includes(field.name)) ||
+        (field === f.player && m.owner !== "Player");
       if (!m) continue;
       if (field.type === "checkbox") field.checked = m[field.name];
       else field.value = m[field.name];
@@ -209,7 +238,8 @@ function mountMotor({ panel, on, change, selected }) {
   };
 }
 
-export function mountController({ fields, change, selected, on }) {
+export function mountController({ fields, change, selected, on, threeD }) {
+  const flat = !threeD;
   const panel = document.createElement("fieldset");
   panel.setAttribute("aria-label", "Character controller");
   fields.after(panel);
@@ -220,7 +250,7 @@ export function mountController({ fields, change, selected, on }) {
     ${numbers.map(([key, label, min, max]) => `<label>${label}<input name="${key}" type="number" step="${key === "layer" ? 1 : "any"}" min="${min}" max="${max}" required></label>`).join("")}
     <button class="game-wide" type="button" name="arrows">Add arrow key blocks</button>`;
   const f = panel.elements;
-  const inspectMotor = mountMotor({ panel, on, change, selected });
+  const inspectMotor = mountMotor({ panel, on, change, selected, flat });
   on(panel, "keydown", (event) => {
     if (event.key === "Enter" && event.target.type === "number") event.target.blur();
   });
@@ -233,13 +263,13 @@ export function mountController({ fields, change, selected, on }) {
           (c) => !["Body", "CharacterController", "CharacterMotor"].includes(c.component),
         );
         if (target.checked) {
-          const item = controllerComponent();
+          const item = controllerComponent(undefined, flat);
           const look = component(actor, "Look").visual;
           const { scale, stretch = [1, 1, 1] } = component(actor, "Place").placement;
           const height =
             look.shape === "Model" ? look.scale[1] : (look.size?.[1] ?? (look.height ?? 0) + look.radius * 2);
           const extent = Math.abs(height * scale * stretch[1]);
-          if (extent > 0 && extent <= 1e5) item.controller.center[1] = 1 - extent / 2;
+          if (extent > 0 && extent <= 1e5) item.controller.center[1] = (item.controller.height - extent) / 2;
           actor.components.push(item);
         }
         return;
@@ -249,13 +279,13 @@ export function mountController({ fields, change, selected, on }) {
       const value = target.type === "checkbox" ? target.checked : target.valueAsNumber;
       if (axis !== undefined) c[name][axis] = value;
       else c[name] = value;
-      checkNumbers(c);
+      checkNumbers(c, flat);
     });
   });
   on(f.arrows, "click", () =>
     change((next) => {
       const actor = selected(next);
-      actor.strands.push(arrowControls(actor));
+      actor.strands.push(arrowControls(actor, flat));
     }),
   );
   return (actor, running) => {
@@ -263,7 +293,8 @@ export function mountController({ fields, change, selected, on }) {
     panel.disabled = running;
     const available =
       !!c ||
-      (component(actor, "Look")?.visual.shape !== "Plane" &&
+      (!["Plane", "Tilemap"].includes(component(actor, "Look")?.visual.shape) &&
+        !component(actor, "Collider") &&
         !component(actor, "Joint") &&
         !component(actor, "Constraint") &&
         !component(actor, "Terrain"));
@@ -273,7 +304,7 @@ export function mountController({ fields, change, selected, on }) {
     panel.querySelector("span").hidden = !!c || !component(actor, "Body");
     for (const field of f) {
       if (field === f.attached || field === f.arrows) continue;
-      field.parentElement.hidden = !c;
+      field.parentElement.hidden = !c || (flat && field.name.endsWith(".2"));
       if (!c) continue;
       if (field.type === "checkbox") field.checked = c[field.name];
       else field.value = read(c, field.name);

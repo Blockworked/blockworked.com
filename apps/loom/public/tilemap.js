@@ -12,6 +12,7 @@ function checkBudget(project, cells, except) {
 
 export function addTilemap(draft, image) {
   const { project } = draft;
+  const threeD = project.world.mode === "ThreeD";
   if (project.actors.length >= 128) throw Error("Remove an actor before adding a tilemap.");
   const width = 16,
     height = 10;
@@ -30,7 +31,7 @@ export function addTilemap(draft, image) {
   );
   const tilemap = {
     tileset: image.id,
-    tile_size: [32, 32],
+    tile_size: threeD ? [1, 1] : [32, 32],
     width,
     height,
     sheet_columns: edge ? image.width / edge : 1,
@@ -46,7 +47,14 @@ export function addTilemap(draft, image) {
     id,
     name,
     components: [
-      { component: "Place", placement: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 } },
+      {
+        component: "Place",
+        placement: {
+          position: [0, threeD ? 0.01 : 0, 0],
+          rotation: [threeD ? -90 : 0, 0, 0],
+          scale: 1,
+        },
+      },
       { component: "Look", visual: { shape: "Tilemap", tilemap } },
       { component: "Render", visible: true, layer: -1 },
     ],
@@ -71,6 +79,7 @@ function resize(map, width, height) {
 export function mountTilemap({
   fields,
   canvas,
+  renderer,
   change,
   selected,
   getDraft,
@@ -79,6 +88,8 @@ export function mountTilemap({
   schedule,
   inspect: refresh,
 }) {
+  const threeD = getDraft().project.world.mode === "ThreeD";
+  const orientations = { Floor: [-90, 0, 0], Wall: [0, 0, 0], "Side wall": [0, 90, 0] };
   const panel = document.createElement("fieldset");
   panel.className = "tile-editor";
   panel.setAttribute("aria-label", "Tilemap");
@@ -86,6 +97,13 @@ export function mountTilemap({
     "<label>" + label + '<input required type="number" name="' + key + '" min="1" max="' + max + '"></label>';
   panel.innerHTML = `
     <div class="game-wide"><strong>Tilemap</strong><button type="button" data-mode>Paint tiles</button></div>
+    ${
+      threeD
+        ? `<label class="game-wide">Orientation<select name="face">
+      <option>Floor</option><option>Wall</option><option>Side wall</option><option disabled>Custom</option>
+    </select></label>`
+        : ""
+    }
     <label class="game-wide">Brush<select aria-label="Brush" name="tool">
       <option value="paint">Paint</option><option value="erase">Erase</option><option value="fill">Fill</option>
       <option value="line">Line</option><option value="rect">Rectangle</option>
@@ -165,6 +183,12 @@ export function mountTilemap({
           toggle.textContent = "Unavailable";
           report(error);
         });
+    }
+    if (threeD) {
+      const { rotation } = actor.components.find((c) => c.component === "Place").placement;
+      el.face.value =
+        Object.keys(orientations).find((name) => orientations[name].every((n, i) => n === rotation[i])) ??
+        "Custom";
     }
     const item = library(getDraft().project)[m.tileset];
     const count = m.sheet_columns * m.sheet_rows;
@@ -273,7 +297,11 @@ export function mountTilemap({
       return;
     }
     edit((m, a, project) => {
-      if (k === "width" || k === "height") {
+      if (k === "face") {
+        a.components.find((c) => c.component === "Place").placement.rotation = [
+          ...orientations[target.value],
+        ];
+      } else if (k === "width" || k === "height") {
         const w = k === "width" ? value : m.width,
           h = k === "height" ? value : m.height;
         checkBudget(project, w * h, a);
@@ -321,11 +349,12 @@ export function mountTilemap({
       }
     });
   };
-  function begin(next, x, y, erase) {
+  function begin(next, x, y, erase, event) {
     const a = selected(next),
       m = mapOf(a),
       place = a.components.find((c) => c.component === "Place").placement;
-    const start = tileCell(m, place, x, y);
+    const cellAt = (x, y, event) => (threeD ? renderer.tilePoint(event, a.id, m) : tileCell(m, place, x, y));
+    const start = cellAt(x, y, event);
     if (!start) return;
     const tool = erase ? "erase" : el.tool.value;
     if (tool === "pick") {
@@ -349,8 +378,8 @@ export function mountTilemap({
     const initial = JSON.stringify(m);
     const shape = tool === "rect" || tool === "line";
     let last;
-    return (x, y) => {
-      const cell = tileCell(m, place, x, y);
+    return (x, y, event) => {
+      const cell = cellAt(x, y, event);
       if (!cell || (last && (tool === "fill" || (last[0] === cell[0] && last[1] === cell[1])))) return;
       brush.from = shape ? start : (last ?? start);
       brush.to = cell;
@@ -362,6 +391,9 @@ export function mountTilemap({
   return {
     inspect,
     begin,
+    finish() {
+      active = false;
+    },
     get loading() {
       return !panel.hidden && !wasm;
     },

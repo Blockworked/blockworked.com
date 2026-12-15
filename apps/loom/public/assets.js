@@ -1,3 +1,5 @@
+import { checkFolder, folderPath, moveAsset, reimport } from "./asset-folders.js";
+import { applyRig, linkRigs, readRig, rigFrame } from "./rig.js";
 import { addTilemap } from "./tilemap.js";
 import { icon } from "./icons.js";
 import { element as el, notice } from "./ui.js";
@@ -10,7 +12,7 @@ import {
   pruneModels,
   validateModels,
 } from "./model-data.js";
-import { spriteCanvas } from "./clips.js";
+import { spriteCanvas, drawRig } from "./clips.js";
 
 const get = (actor, type) => actor.components.find((c) => c.component === type);
 const key = (kind) => kind + "-" + crypto.randomUUID().replaceAll("-", "");
@@ -19,12 +21,34 @@ const type = "application/x-blockloom-asset";
 export function inventory(project) {
   const saved = library(project);
   const entries = new Map();
+  entries.set("scenes", { id: "scenes", name: "Scenes", kind: "Folder", directory: true, protected: true });
+  for (const scene of project.scenes) {
+    const id = "scene-" + scene.id;
+    entries.set(id, {
+      id,
+      scene: scene.id,
+      name: scene.name,
+      kind: "Scene",
+      folder: "scenes",
+      count: scene.actors.length,
+      active: scene.id === project.active_scene,
+    });
+  }
   const meshes = project.plugin_resources?.find((r) => r.type_id === meshRecord.type_id)?.payload ?? {};
   for (const [id, data] of Object.entries(saved)) {
     entries.set(id, {
       id,
       ...data,
-      kind: data.colors ? "Palette" : data.pixels ? "Image" : "Model",
+      directory: id.startsWith("folder-"),
+      kind: id.startsWith("folder-")
+        ? "Folder"
+        : data.rig
+          ? "Skeleton"
+          : data.colors
+            ? "Palette"
+            : data.pixels
+              ? "Image"
+              : "Model",
       uses: 0,
     });
   }
@@ -39,23 +63,42 @@ export function inventory(project) {
       ...saved[id],
     });
   }
-  const materials = new Set();
+  function reference(id, ref) {
+    const entry = entries.get(id);
+    if (!entry) return;
+    (entry.refs ??= []).push(ref);
+    entry.uses++;
+  }
+  for (const entry of entries.values()) {
+    if (entry.rig)
+      for (const image of new Set(Object.values(entry.images)))
+        reference(image, { asset: entry.id, label: entry.name });
+    if (entry.folder) {
+      const folder = entries.get(entry.folder);
+      if (folder) folder.uses = (folder.uses ?? 0) + 1;
+    }
+  }
+  const materials = new Map();
   for (const scene of project.scenes)
     for (const a of scene.actors) {
       const visual = get(a, "Look").visual;
+      const ref = { scene: scene.id, actor: a.id, label: scene.name + " / " + a.name };
+      reference(get(a, "Animation")?.animation.rig, ref);
       const entry = entries.get(visual.tilemap?.tileset ?? visual.path);
       if (entry) {
         if (!entry.uses && !saved[entry.id]) Object.assign(entry, { name: a.name, scale: visual.scale });
-        entry.uses++;
+        reference(entry.id, ref);
       }
       const material = get(a, "Material");
       if (!material || (!visual.color && !visual.tint)) continue;
       const color = visual.color ?? visual.tint;
       const hash = JSON.stringify([material, color]);
-      if (materials.has(hash)) continue;
-      materials.add(hash);
-      const id = "material-" + a.id;
-      entries.set(id, { id, kind: "Material", name: a.name, color, material });
+      if (!materials.has(hash)) {
+        const id = "material-" + a.id;
+        materials.set(hash, id);
+        entries.set(id, { id, kind: "Material", name: a.name, color, material, uses: 0 });
+      }
+      reference(materials.get(hash), ref);
     }
   return entries;
 }
@@ -65,12 +108,18 @@ export function applyAsset(draft, entry, target = draft.selected_actor) {
   if (!actor) throw Error("Select an actor first.");
   if (get(actor, "Terrain")) throw Error("Choose an actor without terrain.");
   const look = get(actor, "Look");
-  if (entry.material) {
-    if (look.visual.shape === "Image") throw Error("Select a 3D actor first.");
+  if (entry.rig) {
+    if (look.visual.tilemap) throw Error("Choose an actor without a tilemap.");
+    applyRig(draft, actor, entry);
+  } else if (entry.material) {
+    if (look.visual.shape === "Image" || look.visual.tilemap) throw Error("Select a 3D actor first.");
     actor.components = actor.components.filter((c) => c.component !== "Material");
     actor.components.push(structuredClone(entry.material));
     look.visual[look.visual.shape === "Model" ? "tint" : "color"] = entry.color;
   } else if (entry.model) {
+    if (look.visual.tilemap) throw Error("Choose an actor without a tilemap.");
+    if (look.visual.path !== entry.id)
+      actor.components = actor.components.filter((c) => c.component !== "Animation");
     look.visual = {
       shape: "Model",
       path: entry.id,
@@ -84,7 +133,9 @@ export function applyAsset(draft, entry, target = draft.selected_actor) {
       if (entry.width % m.sheet_columns || entry.height % m.sheet_rows)
         throw Error("Choose a sheet that fits this tile grid.");
       m.tileset = entry.id;
-    } else if (look.visual.path !== entry.id) {
+    } else if (draft.project.world.mode === "ThreeD") {
+      throw Error("Select a tilemap or create one with New tilemap.");
+    } else if (look.visual.path !== entry.id || get(actor, "Animation")?.animation.rig) {
       actor.components = actor.components.filter((c) => c.component !== "Animation");
       const height = look.visual.size?.[1] ?? look.visual.radius * 2;
       look.visual = {
@@ -115,8 +166,11 @@ async function readFile(file, threeD, wasm) {
     const { model, scale } = await importGeometry(file.name, await file.arrayBuffer());
     return { id: key("mesh"), data: { name, scale }, model };
   }
-  if (threeD || !/\.(png|jpg|jpeg|webp)$/i.test(file.name))
-    throw Error(threeD ? "Choose an OBJ, GLB or GPL file." : "Choose a PNG, JPEG, WebP or GPL file.");
+  if (!threeD && /\.json$/i.test(file.name)) return { id: key("rig"), data: await readRig(file, name, wasm) };
+  if (!/\.(png|jpg|jpeg|webp)$/i.test(file.name))
+    throw Error(
+      threeD ? "Choose an image, OBJ, GLB or GPL file." : "Choose an image, skeleton JSON or GPL file.",
+    );
   const image = await createImageBitmap(file);
   try {
     const { width, height } = image;
@@ -135,13 +189,28 @@ async function readFile(file, threeD, wasm) {
 }
 
 // A bounded isometric thumbnail avoids creating a second GPU device per asset.
-function preview(entry) {
+function preview(entry, entries) {
+  if (entry.directory) return icon("folder-open");
+  if (entry.scene) return icon("layout-panel-left");
   if (entry.pixels) return spriteCanvas(entry);
   const canvas = el("canvas");
   canvas.width = 144;
   canvas.height = 96;
   const ctx = canvas.getContext("2d");
-  if (entry.colors) {
+  if (entry.rig) {
+    if (Object.values(entry.images).some((id) => !id)) return icon("blocks");
+    const bounds = rigFrame(entry, Object.fromEntries(entries));
+    const scale = Math.min(144 / bounds.width, 96 / bounds.height);
+    ctx.translate(72, 48);
+    drawRig(
+      ctx,
+      bounds,
+      entry.setup,
+      bounds.ids.map((id) => spriteCanvas(entries.get(id))),
+      bounds.width * scale,
+      bounds.height * scale,
+    );
+  } else if (entry.colors) {
     const colors = entry.colors.slice(0, 24);
     const cols = Math.min(6, colors.length),
       rows = Math.ceil(colors.length / cols);
@@ -197,22 +266,36 @@ function preview(entry) {
   return canvas;
 }
 
-export function mountAssets({ getDraft, save, getWasm, game, showGame, playing }) {
+export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, playing }) {
   const tray = el("section", "asset-tray");
   tray.setAttribute("aria-label", "Project assets");
   tray.hidden = true;
   tray.innerHTML = `
     <div class="asset-bar">
-      <strong>Assets</strong>
-      <button data-import>Import</button><input hidden multiple type="file" aria-label="Asset files">
+      <button data-home title="Project root" aria-label="Project root"></button>
+      <button data-up title="Up one folder" aria-label="Up one folder"></button>
+      <strong></strong>
+      <button data-folder aria-label="New folder" title="New folder"><span>New folder</span></button>
+      <button data-scene aria-label="New scene" title="New scene"><span>New scene</span></button>
+      <button data-import aria-label="Import" title="Import"><span>Import</span></button><input hidden multiple type="file" aria-label="Asset files">
       <input type="search" placeholder="Search assets" aria-label="Search assets">
-      <span class="asset-size"></span>
+      <select aria-label="Filter assets"><option value="">All types</option></select>
+      <button data-layout></button><span class="asset-size"></span>
       <button data-close title="Close assets" aria-label="Close assets"></button>
     </div>
-    <div class="asset-layout"><div class="asset-items"></div><div class="asset-info" hidden>
+    <form class="asset-create" hidden>
+      <label><span></span><input required></label><button type="button">Cancel</button><button class="primary">Create</button>
+    </form>
+    <div class="asset-layout"><div class="asset-items"></div>
+    <div class="asset-preview" hidden><canvas></canvas><small></small></div>
+    <div class="asset-info" hidden>
       <input aria-label="Asset name" maxlength="64"><small></small>
-      <div><button data-use></button><button data-remove title="Remove asset" aria-label="Remove asset"></button></div>
-    <button data-map hidden>New tilemap</button>
+      <div><button data-use></button><button data-reload aria-label="Reimport" title="Reimport"></button>
+      <input hidden type="file" aria-label="Replacement file">
+      <button data-remove title="Remove asset" aria-label="Remove asset"></button></div>
+      <button data-map hidden>New tilemap</button>
+      <select aria-label="Move to folder" title="Move to folder"></select>
+      <section class="asset-references"></section>
     </div></div>`;
   document.querySelector("main").after(tray);
   const find = (q) => tray.querySelector(q);
@@ -253,6 +336,18 @@ export function mountAssets({ getDraft, save, getWasm, game, showGame, playing }
       setHeight(tray.offsetHeight + (e.key === "ArrowUp" ? 16 : -16));
     }
   };
+  let folder = "",
+    three = false,
+    selectedMap = false,
+    savedAssets;
+  const home = find("[data-home]"),
+    up = find("[data-up]"),
+    layout = find("[data-layout]"),
+    filter = find(".asset-bar select"),
+    move = find(".asset-info select"),
+    reload = find("[data-reload]"),
+    replacement = find('[aria-label="Replacement file"]'),
+    create = find(".asset-create");
   const thumbnails = new Map();
   const opened = () => !tray.hidden;
   let current,
@@ -263,6 +358,7 @@ export function mountAssets({ getDraft, save, getWasm, game, showGame, playing }
     tray.hidden = !value;
     toggle.setAttribute("aria-expanded", String(value));
     if (value) refresh();
+    else endCreate();
   }
   toggle.onclick = () => display(!opened());
   find("[data-close]").append(icon("x"));
@@ -276,27 +372,40 @@ export function mountAssets({ getDraft, save, getWasm, game, showGame, playing }
     const next = getDraft();
     update(next);
     const p = next.project;
+    linkRigs(p);
     p.scenes.find((s) => s.id === p.active_scene).actors = p.actors;
     pruneModels(p);
     if (new TextEncoder().encode(JSON.stringify(p)).length > 2097152)
       throw Error("Project exceeds 2 MiB. Remove assets or use smaller files.");
     const saved = Object.values(library(p));
-    if (saved.length > 64) throw Error("The tray holds up to 64 imports. Remove unused assets first.");
+    if (Object.keys(library(p)).filter((k) => !k.startsWith("folder-")).length > 64)
+      throw Error("The tray holds up to 64 imports. Remove unused assets first.");
     if (saved.reduce((sum, item) => sum + (item.pixels ? item.width * item.height : 0), 0) > 262144)
       throw Error("The image budget is 262,144 pixels. Remove unused images or import smaller files.");
     validateModels(p);
     save(next);
   }
-  async function importFiles(files) {
+  async function importFiles(files, replacing) {
     if (!files.length || busy) return;
     busy = browse.disabled = true;
     try {
       if (files.length > 16) throw Error("Import up to 16 files at once.");
-      const three = getDraft().project.world.mode === "ThreeD";
+      const destination = folder === "scenes" ? "" : folder;
       const items = [];
       for (const file of files) items.push(await readFile(file, three, getWasm));
-      search.value = "";
+      if (!opened() || playing()) return;
+      search.value = filter.value = "";
       edit(({ project }) => {
+        if (replacing) {
+          const item = entries.get(replacing);
+          if (!item) throw Error("Select the asset again.");
+          reimport(project, item, items[0]);
+          current = items[0].id;
+          folder = item.folder ?? "";
+          return;
+        }
+        folder = destination;
+        if (folder && !entries.has(folder)) throw Error("Folder removed. Select a folder and try again.");
         for (const { id, data, model } of items) {
           if (model) {
             project.plugin_resources ??= [];
@@ -304,15 +413,18 @@ export function mountAssets({ getDraft, save, getWasm, game, showGame, playing }
               project.plugin_resources.unshift({ ...meshRecord, payload: {} });
             project.plugin_resources[0].payload[id] = model;
           }
+          if (folder) data.folder = folder;
           library(project, true)[id] = data;
           current = id;
         }
       });
-      list.lastElementChild?.scrollIntoView({ block: "nearest" });
+      list.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
     } catch (e) {
       notice(e.message ?? String(e));
+      refresh();
     } finally {
-      busy = browse.disabled = false;
+      busy = false;
+      browse.disabled = folder === "scenes";
     }
   }
   input.onchange = () => {
@@ -331,12 +443,17 @@ export function mountAssets({ getDraft, save, getWasm, game, showGame, playing }
     try {
       const entry = inventory(getDraft().project).get(id);
       if (!entry || playing()) return;
+      if (entry.directory) return go(id);
+      if (entry.scene) {
+        if (!entry.active) scene({ action: "open", id: entry.scene });
+        return;
+      }
       if (entry.colors) {
         await showGame(true);
         await game().loadPalette(entry);
       } else {
         edit((next) => applyAsset(next, entry, target));
-        if (entry.pixels) await showGame(true);
+        if (entry.pixels || entry.rig) await showGame(true);
       }
     } catch (e) {
       notice(e.message ?? String(e));
@@ -375,6 +492,15 @@ export function mountAssets({ getDraft, save, getWasm, game, showGame, playing }
     }
   };
   use.onclick = () => apply(current);
+  reload.append(icon("refresh-cw"));
+  reload.onclick = () => {
+    replacement.dataset.id = current;
+    replacement.click();
+  };
+  replacement.onchange = () => {
+    importFiles([...replacement.files], replacement.dataset.id);
+    replacement.value = "";
+  };
   name.onkeydown = (e) => {
     if (e.key === "Enter") name.blur();
   };
@@ -382,6 +508,9 @@ export function mountAssets({ getDraft, save, getWasm, game, showGame, playing }
     try {
       const value = name.value.trim();
       if (!value || /[\\/\x00-\x1f]/.test(value)) throw Error("Enter a name without slashes.");
+      const item = entries.get(current);
+      if (item.scene) return scene({ action: "rename", id: item.scene, name: value });
+      if (item.directory) checkFolder(entries, value, item.folder ?? "", current);
       edit(({ project }) => {
         const saved = library(project, true);
         saved[current] ??= { scale: entries.get(current).scale };
@@ -408,63 +537,281 @@ export function mountAssets({ getDraft, save, getWasm, game, showGame, playing }
       notice(e.message);
     }
   };
+  function go(id, selectId) {
+    folder = id;
+    current = selectId;
+    list.scrollTop = 0;
+    search.value = filter.value = "";
+    render();
+  }
+  function relocate(id, to) {
+    try {
+      if ((entries.get(id)?.folder ?? "") === to) return;
+      edit(({ project }) => moveAsset(project, entries, id, to));
+    } catch (e) {
+      notice(e.message);
+      select(current);
+    }
+  }
+  function dropTarget(node, destination) {
+    node.ondragover = (e) => {
+      if (!e.dataTransfer.types.includes(type)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = "move";
+      node.classList.add("drop");
+    };
+    node.ondragleave = () => node.classList.remove("drop");
+    node.ondrop = (e) => {
+      node.classList.remove("drop");
+      const id = e.dataTransfer.getData(type);
+      if (!entries.has(id)) return;
+      e.stopPropagation();
+      e.preventDefault();
+      relocate(id, destination());
+    };
+  }
+  home.append(icon("folder-open"));
+  home.onclick = () => go("");
+  up.append(icon("chevron-left"));
+  const parent = () => entries.get(folder)?.folder ?? "";
+  up.onclick = () => go(parent(), folder);
+  dropTarget(home, () => "");
+  dropTarget(up, parent);
+  move.onchange = () => relocate(current, move.value);
+  function setLayout(rows) {
+    list.classList.toggle("asset-rows", rows);
+    layout.replaceChildren(icon(rows ? "layout-grid" : "layout-panel-left"));
+    layout.title = rows ? "Grid view" : "List view";
+    layout.setAttribute("aria-label", layout.title);
+  }
+  setLayout(false);
+  layout.onclick = () => setLayout(!list.classList.contains("asset-rows"));
+  const folderButton = find("[data-folder]"),
+    sceneButton = find("[data-scene]");
+  folderButton.prepend(icon("plus"));
+  sceneButton.prepend(icon("layout-panel-left"));
+  const bar = find(".asset-bar"),
+    field = create.querySelector("input");
+  function endCreate() {
+    bar.hidden = false;
+    create.hidden = true;
+  }
+  function startCreate(isScene) {
+    bar.hidden = true;
+    create.hidden = false;
+    create.querySelector("span").textContent = isScene ? "Scene name" : "Folder name";
+    field.maxLength = isScene ? 100 : 64;
+    field.value = "";
+    field.focus();
+    create.onsubmit = (e) => {
+      e.preventDefault();
+      try {
+        const value = field.value.trim();
+        if (isScene) {
+          scene({ action: "create", name: value });
+          go("scenes", "scene-" + getDraft().project.active_scene);
+        } else {
+          checkFolder(entries, value, folder);
+          search.value = filter.value = "";
+          edit(({ project }) => {
+            current = key("folder");
+            library(project, true)[current] = { name: value, ...(folder ? { folder } : {}) };
+          });
+        }
+        endCreate();
+      } catch (e) {
+        notice(e.message ?? String(e));
+      }
+    };
+  }
+  folderButton.onclick = () => startCreate(false);
+  sceneButton.onclick = () => startCreate(true);
+  create.querySelector("button").onclick = endCreate;
+  tray.onkeydown = (e) => {
+    if (e.key === "Escape") {
+      if (!create.hidden) endCreate();
+      else if (search.value || filter.value) go(folder);
+      else display(false);
+    } else if (e.key === "F2" && !info.hidden && !name.readOnly) {
+      e.preventDefault();
+      name.focus();
+      name.select();
+    }
+  };
+  const pathText = (id) =>
+    folderPath(entries, id)
+      .map((d) => d.name)
+      .join(" / ");
+  const movable = (item) => !item.protected && !item.material && !item.scene;
+  function detail(item) {
+    if (item.directory) return (item.uses ?? 0) + (item.uses === 1 ? " item" : " items");
+    if (item.scene)
+      return item.count + (item.count === 1 ? " actor" : " actors") + (item.active ? " (open)" : "");
+    if (item.rig) return item.clips.length + " clips";
+    if (item.colors) return item.colors.length + " colors";
+    if (item.pixels) return item.width + " × " + item.height;
+    if (item.model) return item.model.indices.reduce((n, s) => n + s.length, 0) / 12 + " triangles";
+    return "";
+  }
   function select(id) {
     current = id;
     const item = entries.get(id);
     info.hidden = !item;
+    const panel = find(".asset-preview");
+    const source = thumbnails.get(id)?.canvas;
+    panel.hidden = source?.tagName !== "CANVAS";
     if (!item) return;
+    if (!panel.hidden && panel.source !== source) {
+      panel.source = source;
+      const canvas = panel.querySelector("canvas");
+      canvas.width = source.width;
+      canvas.height = source.height;
+      canvas.getContext("2d").drawImage(source, 0, 0);
+      const bytes = new TextEncoder().encode(
+        JSON.stringify(item.model ?? item.material ?? savedAssets[item.id]),
+      ).length;
+      panel.querySelector("small").textContent =
+        bytes < 1024 ? bytes + " bytes" : (bytes / 1024).toFixed(1) + " KiB";
+    }
     for (const tile of list.children) tile.setAttribute("aria-pressed", String(tile.dataset.id === id));
     name.value = item.name;
-    name.readOnly = !!item.material;
-    const detail = item.colors
-      ? item.colors.length + " colors"
-      : item.pixels
-        ? item.width + " × " + item.height
-        : item.model
-          ? item.uses + " in use"
-          : "";
-    info.querySelector("small").textContent = [item.kind, detail].filter(Boolean).join("  /  ");
+    name.maxLength = item.scene ? 100 : 64;
+    name.readOnly = !!(item.material || item.protected);
+    info.querySelector("small").textContent = [item.kind, detail(item)].filter(Boolean).join("  /  ");
     newMap.hidden = !item.pixels;
-    use.textContent = item.colors ? "Load palette" : "Apply to actor";
-    remove.hidden = !!item.material;
+    use.textContent = item.directory
+      ? "Open folder"
+      : item.scene
+        ? "Open scene"
+        : item.colors
+          ? "Load palette"
+          : "Apply to actor";
+    use.disabled = !!item.active || !!(three && item.pixels && !selectedMap);
+    use.title = three && item.pixels && !selectedMap ? "Select a tilemap or use New tilemap." : "";
+    reload.hidden = !(item.pixels || item.colors || item.kind === "Model");
+    replacement.accept = item.pixels ? ".png,.jpg,.jpeg,.webp" : item.colors ? ".gpl" : ".obj,.glb";
+    remove.hidden = !movable(item);
     remove.disabled = !!item.uses;
-    remove.title = item.uses ? "In use by an actor" : "Remove asset";
+    remove.title = item.uses
+      ? item.directory
+        ? "Move contents first"
+        : "In use in this project"
+      : "Remove asset";
+    const folders = [...entries.values()].filter(
+      (d) => d.directory && !d.protected && !folderPath(entries, d.id).includes(item),
+    );
+    move.hidden = !movable(item) || (!folders.length && !item.folder);
+    if (!move.hidden) {
+      move.replaceChildren(
+        new Option("Project root", ""),
+        ...folders.map((d) => new Option(pathText(d.id), d.id)),
+      );
+      move.value = item.folder ?? "";
+    }
+    const refs = find(".asset-references");
+    refs.replaceChildren();
+    if (item.rig) {
+      const missing = Object.keys(item.images).filter((k) => !item.images[k]);
+      if (missing.length) refs.append(el("small", "", "Missing images: " + missing.join(", ")));
+    }
+    if (item.model?.clips.length)
+      refs.append(el("small", "", "Clips: " + item.model.clips.map((c) => c.name).join(", ")));
+    if (item.refs?.length) {
+      refs.append(el("small", "", "Used by"));
+      for (const ref of item.refs) {
+        const jump = el("button", "", ref.label);
+        jump.title = ref.label;
+        jump.onclick = async () => {
+          try {
+            if (ref.asset) return go(entries.get(ref.asset).folder ?? "", ref.asset);
+            if (ref.scene !== getDraft().project.active_scene) scene({ action: "open", id: ref.scene });
+            const next = getDraft();
+            if (next.selected_actor !== ref.actor) {
+              next.selected_actor = ref.actor;
+              save(next);
+            }
+            await showGame(true);
+          } catch (e) {
+            notice(e.message ?? String(e));
+          }
+        };
+        refs.append(jump);
+      }
+    }
   }
   function refresh() {
     if (!opened()) return;
-    const { project } = getDraft();
+    const { project, selected_actor } = getDraft();
     entries = inventory(project);
+    savedAssets = library(project);
+    selectedMap = !!project.actors
+      .find((a) => a.id === selected_actor)
+      ?.components.some((c) => c.visual?.tilemap);
+    if (!entries.has(folder)) folder = "";
     for (const id of thumbnails.keys()) if (!entries.has(id)) thumbnails.delete(id);
-    const three = project.world.mode === "ThreeD";
-    input.accept = three ? ".obj,.glb,.gpl" : ".png,.jpg,.jpeg,.webp,.gpl";
+    three = project.world.mode === "ThreeD";
+    input.accept = ".png,.jpg,.jpeg,.webp,.gpl," + (three ? ".obj,.glb" : ".json");
     tray.inert = playing();
     find(".asset-size").textContent =
       Math.ceil(new TextEncoder().encode(JSON.stringify(project)).length / 1024) + " / 2048 KiB";
+    const selected = filter.value;
+    filter.replaceChildren(
+      new Option("All types", ""),
+      ...[...new Set([...entries.values()].map((i) => i.kind))].sort().map((k) => new Option(k, k)),
+    );
+    filter.value = selected;
+    if (filter.selectedIndex < 0) filter.selectedIndex = 0;
+    sceneButton.disabled = project.scenes.length >= 16;
     render();
   }
   function render() {
     const q = search.value.trim().toLowerCase();
+    const global = !!(q || filter.value);
     const tiles = [];
+    up.hidden = !folder;
+    folderButton.disabled = folder === "scenes";
+    browse.disabled = busy || folder === "scenes";
     for (const item of entries.values()) {
-      if (!(item.name + " " + item.kind).toLowerCase().includes(q)) continue;
-      // Imported pixels and meshes have immutable ids. Only material colors
-      // and the display scale of an existing mesh can change in place.
-      const fingerprint = item.color ?? item.scale?.join();
+      if (!global && (item.folder ?? "") !== folder) continue;
+      if (filter.value && item.kind !== filter.value) continue;
+      if (q && !(item.name + " " + item.kind).toLowerCase().includes(q)) continue;
+      const fingerprint = item.rig ? JSON.stringify(item.images) : (item.color ?? item.scale?.join());
       if (!thumbnails.has(item.id) || thumbnails.get(item.id).fingerprint !== fingerprint)
-        thumbnails.set(item.id, { fingerprint, canvas: preview(item) });
-      const tile = el("button", "asset-item", thumbnails.get(item.id).canvas, el("span", "", item.name));
-      tile.title = item.name + " (" + item.kind + ")";
-      tile.draggable = true;
+        thumbnails.set(item.id, { fingerprint, canvas: preview(item, entries) });
+      const tile = el(
+        "button",
+        "asset-item",
+        thumbnails.get(item.id).canvas,
+        el("span", "", item.name),
+        el("small", "", item.kind),
+        el("small", "", detail(item)),
+      );
+      tile.setAttribute("aria-label", item.name);
+      tile.title = [pathText(item.folder), item.name + " (" + item.kind + ")"].filter(Boolean).join(" / ");
+      tile.draggable = !item.protected && !item.scene;
       tile.dataset.id = item.id;
       tile.onclick = () => select(item.id);
       tile.ondblclick = () => apply(item.id);
+      tile.onkeydown = (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          apply(item.id);
+        }
+      };
       tile.ondragstart = (e) => {
         select(item.id);
         e.dataTransfer.setData(type, item.id);
-        e.dataTransfer.effectAllowed = "copy";
+        e.dataTransfer.effectAllowed = "copyMove";
       };
+      if (item.directory && !item.protected) dropTarget(tile, () => item.id);
       tiles.push(tile);
     }
+    const location = find(".asset-bar strong");
+    location.textContent = global
+      ? tiles.length + (tiles.length === 1 ? " result" : " results")
+      : pathText(folder) || "Assets";
+    location.title = location.textContent;
     list.replaceChildren(...tiles);
     select(tiles.some((t) => t.dataset.id === current) ? current : tiles[0]?.dataset.id);
     if (!tiles.length)
@@ -472,15 +819,15 @@ export function mountAssets({ getDraft, save, getWasm, game, showGame, playing }
         el(
           "p",
           "dim",
-          q
+          global
             ? "No matching assets."
-            : "Drop " +
-                (input.accept.includes(".obj") ? "OBJ, GLB or GPL" : "PNG, JPEG, WebP or GPL") +
-                " files here.",
+            : three
+              ? "Drop images, OBJ, GLB or GPL files here."
+              : "Drop images, Spine or DragonBones JSON, or GPL files here.",
         ),
       );
   }
-  search.oninput = render;
+  filter.onchange = search.oninput = render;
   return {
     refresh,
     update(ready, enabled) {

@@ -1,3 +1,4 @@
+import { validateRig } from "./rig.js";
 import { graphRecord, pruneGraphs, validateGraphs } from "./shader-graph.js";
 
 // Meshes survive the native project codec as one data-only record. Each path
@@ -209,9 +210,11 @@ export function validateLibrary(project) {
     checkKeys(record, [...Object.keys(libraryRecord), "payload"]);
     requireValue(Object.keys(libraryRecord).every((k) => record[k] === libraryRecord[k]));
     requireValue(record.payload && Object.getPrototypeOf(record.payload) === Object.prototype);
-    requireValue(Object.keys(entries).length > 0 && Object.keys(entries).length <= 64);
+    requireValue(Object.keys(entries).length > 0 && Object.keys(entries).length <= 128);
   }
-  let pixels = 0;
+  let pixels = 0,
+    folders = 0;
+  const names = new Set();
   const mesh = project.plugin_resources?.[0];
   for (const [id, item] of Object.entries(entries)) {
     requireValue(
@@ -220,16 +223,42 @@ export function validateLibrary(project) {
         item.name.length <= 64 &&
         !/[\x00-\x1f\\/]/.test(item.name),
     );
-    if (/^mesh-[a-f0-9]{32}$/.test(id)) {
-      checkKeys(item, ["name", "scale"]);
+    const base = ["name"];
+    if (Object.hasOwn(item, "folder")) {
+      base.push("folder");
+      let parent = item.folder;
+      for (let depth = 0; ; depth++) {
+        requireValue(
+          depth < 64 &&
+            typeof parent === "string" &&
+            /^folder-[a-f0-9]{32}$/.test(parent) &&
+            Object.hasOwn(entries, parent),
+        );
+        if (!Object.hasOwn(entries[parent], "folder")) break;
+        parent = entries[parent].folder;
+      }
+    }
+    if (/^folder-[a-f0-9]{32}$/.test(id)) {
+      checkKeys(item, base);
+      const key = (item.folder ?? "") + "/" + item.name.toLowerCase();
+      requireValue(
+        ++folders <= 64 && !names.has(key) && !item.name.startsWith(".") && item.name.trim() === item.name,
+      );
+      names.add(key);
+    } else if (/^mesh-[a-f0-9]{32}$/.test(id)) {
+      checkKeys(item, [...base, "scale"]);
       requireValue(mesh.type_id === meshRecord.type_id && Object.hasOwn(mesh.payload, id));
       requireValue(
         Array.isArray(item.scale) &&
           item.scale.length === 3 &&
           item.scale.every((x) => Number.isFinite(x) && x > 0 && x <= 1e5),
       );
+    } else if (/^rig-[a-f0-9]{32}$/.test(id)) {
+      checkKeys(item, [...base, "rig", "images", "clips", "skins", "setup"]);
+      requireValue(project.world.mode === "TwoD");
+      validateRig(item, entries);
     } else if (/^palette-[a-f0-9]{32}$/.test(id)) {
-      checkKeys(item, ["name", "colors"]);
+      checkKeys(item, [...base, "colors"]);
       requireValue(
         Array.isArray(item.colors) &&
           item.colors.length > 0 &&
@@ -237,13 +266,14 @@ export function validateLibrary(project) {
           item.colors.every((c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c)),
       );
     } else {
-      requireValue(/^image-[a-f0-9]{32}$/.test(id) && project.world.mode === "TwoD");
-      checkKeys(item, ["name", "width", "height", "pixels"]);
+      requireValue(/^image-[a-f0-9]{32}$/.test(id));
+      checkKeys(item, [...base, "width", "height", "pixels"]);
       requireValue([item.width, item.height].every((n) => Number.isInteger(n) && n >= 1 && n <= 1024));
       pixels += item.width * item.height;
       requireValue(pixels <= 262144 && length(item.pixels) === item.width * item.height * 4);
     }
   }
+  requireValue(Object.keys(entries).length - folders <= 64);
   for (const scene of project.scenes)
     for (const actor of scene.actors) {
       const visual = actor.components.find((c) => c.component === "Look")?.visual;
@@ -259,13 +289,40 @@ export function validateLibrary(project) {
         );
         continue;
       }
+      if (visual?.shape === "Model" && animation) {
+        const clips = mesh?.payload?.[visual.path]?.clips;
+        requireValue(!animation.animation.rig && Array.isArray(clips));
+        for (const clip of animation.animation.clips) {
+          const take = clips.find((c) => c.name === (clip.rig_animation || clip.name));
+          requireValue(!clip.sheet && take && Math.abs(clip.seconds - take.duration) < 0.0001);
+        }
+        continue;
+      }
       if (visual?.shape !== "Image") {
         requireValue(!animation);
         continue;
       }
       const item = entries[visual.path];
       requireValue(item?.pixels);
-      for (const { sheet } of animation?.animation.clips ?? [])
+      const spec = animation?.animation;
+      if (spec?.rig) {
+        const rig = entries[spec.rig];
+        requireValue(
+          rig?.rig &&
+            Object.values(rig.images).every(Boolean) &&
+            (!spec.skin || rig.skins.includes(spec.skin)),
+        );
+        for (const c of spec.clips) {
+          const take = rig.clips.find((clip) => clip.name === c.rig_animation);
+          requireValue(
+            (take || (!rig.clips.length && c.rig_animation === "Setup")) &&
+              c.sheet.count === 1 &&
+              c.durations.length === 1 &&
+              Math.abs(c.durations[0] - (take?.seconds ?? 1)) < 0.0001,
+          );
+        }
+      }
+      for (const { sheet } of spec?.clips ?? [])
         requireValue(
           sheet.image === visual.path && item.width % sheet.columns === 0 && item.height % sheet.rows === 0,
         );

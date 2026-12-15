@@ -18,7 +18,7 @@ function vec(a) {
   check(Array.isArray(a) && a.length === 3);
   for (const n of a) number(n);
 }
-const hasBody = (a) => a?.components?.some((c) => c.component === "Body");
+const hasBody = (a) => a?.components?.some((c) => ["Body", "Collider"].includes(c.component));
 export function validateJoints(c, actor, scene) {
   const legacy = c.component === "Joint";
   const s = legacy ? c.joint : c.constraint;
@@ -34,7 +34,7 @@ export function validateJoints(c, actor, scene) {
     return;
   }
   fields(s, Object.keys(constraint("Fixed", "").constraint));
-  check(jointKinds.includes(s.kind));
+  check(jointKinds.includes(s.kind) && (scene.world.mode === "ThreeD" || s.kind !== "Ball"));
   check(typeof s.id === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(s.id));
   for (const v of [s.name, s.break_message])
     check(typeof v === "string" && v.length <= 80 && v === v.trim() && !/[\x00-\x1f]/.test(v));

@@ -3,6 +3,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 import { decode, encode } from "fast-png";
 import { triangleGLB } from "../test/model-fixture.js";
+import { library } from "../public/model-data.js";
 import { applyModel } from "../public/models.js";
 import { local } from "../scripts/local.js";
 import { start3D, primitive } from "../public/scene.js";
@@ -233,5 +234,44 @@ async function checkLighting(page) {
   assert.ok((await measure()).left[0] > 150);
   rt.enabled = false;
   assert.ok((await measure()).left[0] < 20);
+  // The off-screen wall changes its reflected color with the animation and
+  // lets the ray through the transparent cell on the last frame.
+  const tileset = "image-" + "9".repeat(32);
+  library(project, true)[tileset] = {
+    name: "Lights",
+    width: 3,
+    height: 1,
+    pixels: ["00ff00ff0000ffffff000000"],
+  };
+  part(cube, "Look").visual = {
+    shape: "Tilemap",
+    tilemap: {
+      tileset,
+      width: 1,
+      height: 1,
+      tile_size: [4, 4],
+      sheet_columns: 3,
+      sheet_rows: 1,
+      tiles: [0],
+      solid: false,
+      passable: [],
+      autotiles: [],
+      regions: [],
+      animations: [{ tile: 0, frames: [0, 1, 2], fps: 1 }],
+    },
+  };
+  validateProject(project, { publish: true });
+  rt.enabled = true;
+  const green = (await measure()).pixel;
+  assert.ok(green[1] > 150 && green[2] < 20, green.join());
+  cube.tileTime = 1;
+  const blue = (await measure()).pixel;
+  assert.ok(blue[2] > 150 && blue[1] < 20, blue.join());
+  cube.tileTime = 2;
+  const background = (await measure()).pixel;
+  assert.ok(
+    background.every((n) => n < 20),
+    background.join(),
+  );
   await page.evaluate(() => window.destroyLightingScene());
 }

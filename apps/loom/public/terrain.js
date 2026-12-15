@@ -122,14 +122,15 @@ export function mountTerrain({
     }
     actorId = actor.id;
     running = playing;
-    panel.style.display = look.shape === "Plane" ? "grid" : "none";
+    const available = look.shape === "Plane" && !actor.components.some((c) => c.component === "Collider");
+    panel.style.display = available ? "grid" : "none";
     panel.disabled = playing;
     fields.elements.shape.disabled = !!t;
     fields.elements.color.disabled = !!t;
     fields.elements.body.disabled = !!t;
     fields.elements.width.min = t ? "1" : "0.001";
     fields.elements.depth.min = t ? "1" : "0.001";
-    if (look.shape !== "Plane") return;
+    if (!available) return;
     options();
     const layer = t?.layers[Number(f.target.value)];
     const rules = layer?.rules;

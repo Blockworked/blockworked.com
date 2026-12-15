@@ -104,7 +104,7 @@ function cover(project) {
     if (shape === "Image" || shape === "Tilemap") {
       const spec = get("Animation")?.animation;
       sprite(shapes, get("Look").visual, get("Place").placement,
-        spec && openingClip(spec).sheet, get("Render")?.layer ?? 0);
+        spec && openingClip(spec).sheet, get("Render")?.layer ?? 0, spec?.rig);
       continue;
     }
     const [w, h] = size ?? [radius * 2, radius * 2];

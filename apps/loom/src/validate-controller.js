@@ -2,7 +2,8 @@ import { checkNumbers, controllerComponent, checkMotor, motorComponent } from ".
 
 const keys = Object.keys(controllerComponent("").controller);
 const motorKeys = Object.keys(motorComponent("").motor);
-export function validateController(part, actor) {
+export function validateController(part, actor, scene) {
+  const flat = scene?.world?.mode === "TwoD";
   const c = part?.controller;
   const components = Array.isArray(actor) ? actor : actor.components;
   if (part.component === "CharacterMotor") {
@@ -17,7 +18,7 @@ export function validateController(part, actor) {
       !components.some((c) => c.component === "CharacterController")
     )
       throw Error("Unsupported motor: add a character controller.");
-    return checkMotor(m);
+    return checkMotor(m, flat);
   }
   if (
     part?.component !== "CharacterController" ||
@@ -30,9 +31,9 @@ export function validateController(part, actor) {
     components.some(
       (c) =>
         ["Terrain", "Body", "Joint", "Constraint"].includes(c.component) ||
-        (c.component === "Look" && c.visual?.shape === "Plane"),
+        (c.component === "Look" && ["Plane", "Tilemap"].includes(c.visual?.shape)),
     )
   )
     throw Error("Unsupported controller: use a solid actor without a physics body or joint.");
-  checkNumbers(c);
+  checkNumbers(c, flat);
 }

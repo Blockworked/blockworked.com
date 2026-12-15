@@ -266,6 +266,7 @@ const appearance = tool(
   "#panel-tools",
 );
 const assets = mountAssets({
+  scene: (edit) => command("manage_scene", JSON.stringify(edit)),
   getDraft: draft,
   save: (next) => command("scene", JSON.stringify(next)),
   getWasm,

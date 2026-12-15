@@ -1,3 +1,5 @@
+import { library } from "./model-data.js";
+import { mountBlend } from "./blend.js";
 import { icon } from "./icons.js";
 
 export const animationOf = (actor) => actor.components.find((c) => c.component === "Animation")?.animation;
@@ -33,6 +35,23 @@ function options(select, items, value) {
   select.value = value;
 }
 
+function markerNames(clip, rig) {
+  const names = clip.markers.map(({ name }) => name);
+  if (rig) {
+    const list = (value) => (Array.isArray(value) ? value : []);
+    const animation = list(rig.armature?.[0]?.animation).find((a) => a?.name === clip.rig_animation);
+    const collect = (events) => names.push(...list(events).map((event) => event?.name));
+    collect(rig.animations?.[clip.rig_animation]?.events);
+    for (const frame of list(animation?.frame)) {
+      collect(frame?.events);
+      names.push(frame?.event);
+    }
+  }
+  return names.filter(
+    (name) => typeof name === "string" && name.trim() && name.length <= 150 && !/[\x00-\x1f]/.test(name),
+  );
+}
+
 function rename(animation, state, name) {
   if (!name || inUse(animation.states, name, state)) throw Error("Choose a unique state name.");
   if (animation.initial === state.name) animation.initial = name;
@@ -43,7 +62,7 @@ function rename(animation, state, name) {
   state.name = name;
 }
 
-export function mountStates({ fields, change, selected, refresh }) {
+export function mountStates({ fields, change, selected, refresh, getWasm, preview }) {
   const group = document.createElement("fieldset");
   group.setAttribute("aria-label", "Animation states");
   group.className = "animation-states";
@@ -100,6 +119,7 @@ export function mountStates({ fields, change, selected, refresh }) {
     edge = 0,
     activeClip = 0,
     preferredClip,
+    markers = [],
     variables = [];
   function edit(fn) {
     change((next) => {
@@ -108,6 +128,7 @@ export function mountStates({ fields, change, selected, refresh }) {
       fn(animation, state, state?.transitions[edge]);
     });
   }
+  const blend = mountBlend(group.querySelector(".sprite-title"), { edit, getWasm, preview });
   f.addState.onclick = () =>
     edit((a) => {
       const unused = (clip) => !a.states.some((s) => s.clip === clip.name);
@@ -204,7 +225,7 @@ export function mountStates({ fields, change, selected, refresh }) {
           if (value === "Variable")
             t.when = { kind: value, name: variables[0] ?? "speed", compare: "Greater", value: "0" };
           else if (value === "Trigger") t.when = { kind: value, name: t.to };
-          else if (value === "Marker") t.when = { kind: value, name: clip.markers[0].name };
+          else if (value === "Marker") t.when = { kind: value, name: markers[0] };
           else t.when = { kind: value };
           break;
         case "triggerName":
@@ -224,6 +245,7 @@ export function mountStates({ fields, change, selected, refresh }) {
 
   return (a, clipIndex, running, reset, draft, actor) => {
     if (!a) {
+      blend(null);
       group.remove();
       return;
     }
@@ -240,6 +262,9 @@ export function mountStates({ fields, change, selected, refresh }) {
     const states = a.states.map((s) => s.name);
     index = Math.min(index, Math.max(0, states.length - 1));
     const state = a.states[index];
+    variables = [...new Set([...actor.variables, ...draft.project.globals].map((v) => v.name))];
+    group.querySelector("datalist").replaceChildren(...variables.map((v) => new Option(v, v)));
+    blend(state, a.clips, reset);
     group.querySelector("[data-empty]").hidden = !!state;
     f.state.hidden = f.deleteState.hidden = group.querySelector("[data-state]").hidden = !state;
     f.addState.disabled = states.length >= 16;
@@ -257,9 +282,11 @@ export function mountStates({ fields, change, selected, refresh }) {
       a.clips.map((c) => c.name),
       state.clip,
     );
+    f.playClip.parentElement.hidden = !!state.blend;
     f.speed.value = state.speed;
     f.rootMotion.checked = state.root_motion;
-    f.motionX.parentElement.hidden = f.motionY.parentElement.hidden = !state.root_motion;
+    f.motionX.parentElement.hidden = f.motionY.parentElement.hidden =
+      !state.root_motion || (!!a.rig && !state.blend);
     [f.motionX.value, f.motionY.value] = clip.motion;
     options(f.initial, [["Manual", ""], ...states], a.initial);
     f.crossfade.value = a.crossfade;
@@ -271,7 +298,7 @@ export function mountStates({ fields, change, selected, refresh }) {
     const t = transitions[edge];
     group.querySelector("[data-transition]").hidden = f.deleteTransition.hidden = !t;
     f.earlier.hidden = f.later.hidden = transitions.length < 2;
-    if (!t) return { activeClip, speed: state.speed };
+    if (!t) return { activeClip, speed: state.speed, pin: state.root_motion };
     options(
       f.transition,
       transitions.map((item, i) => [summary(item, i), i]),
@@ -280,10 +307,14 @@ export function mountStates({ fields, change, selected, refresh }) {
     f.transition.title = summary(t, edge);
     f.earlier.disabled = !edge;
     f.later.disabled = edge === transitions.length - 1;
-    variables = [...new Set([...actor.variables, ...draft.project.globals].map((v) => v.name))];
     const { kind, name, compare, value } = t.when;
     f.kind.value = kind;
-    f.kind.querySelector('[value="Marker"]').disabled = !clip.markers.length;
+    const rig = a.rig && library(draft.project)[a.rig]?.rig;
+    const sources = state.blend
+      ? a.clips.filter((c) => state.blend.points.some((p) => p.clip === c.name))
+      : [clip];
+    markers = sources.flatMap((c) => markerNames(c, rig));
+    f.kind.querySelector('[value="Marker"]').disabled = !markers.length;
     options(f.to, states, t.to);
     f.blend.value = t.blend < 0 ? "" : t.blend;
     f.blend.placeholder = "Default (" + a.crossfade + ")";
@@ -296,14 +327,13 @@ export function mountStates({ fields, change, selected, refresh }) {
     const hint = group.querySelector("[data-hint]");
     hint.textContent = transitions.length > 1 ? "The first matching transition runs." : "";
     if (kind === "Variable") {
-      group.querySelector("datalist").replaceChildren(...variables.map((v) => new Option(v, v)));
       f.variableName.value = name;
       f.compare.value = compare;
       f.threshold.value = value;
       if (t.to === state.name)
         hint.textContent = "Choose another state. A variable cannot restart its own state.";
     } else if (kind === "Marker") {
-      const names = new Set(clip.markers.map((m) => m.name));
+      const names = new Set(markers);
       if (!names.has(name)) hint.textContent = "This clip has no matching marker. Set one in Clips.";
       options(f.markerName, [...names.add(name)], name);
     } else if (kind === "Trigger") {
@@ -312,6 +342,6 @@ export function mountStates({ fields, change, selected, refresh }) {
     } else if (clip.loop_mode !== "Once")
       hint.textContent = "Set Repeat to Once in Clips so this clip can end.";
     hint.hidden = !hint.textContent;
-    return { activeClip, speed: state.speed };
+    return { activeClip, speed: state.speed, pin: state.root_motion };
   };
 }

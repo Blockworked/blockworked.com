@@ -34,7 +34,7 @@ fn loomTrace(geometry: texture_2d<f32>, instances: texture_2d<f32>, atlas: textu
     var origin = point+surface*0.001;
     for(var bounce=0;bounce<i32(settings.y);bounce++){
       if(budget<=0 || max(max(throughput.r,throughput.g),throughput.b)<0.002){break;}
-      let h = loomCast(geometry,instances,origin,ray,objects,settings.w,budget,false);
+      let h = loomCast(geometry,instances,atlas,origin,ray,objects,settings.w,budget,false);
       budget -= h.spent;
       if(h.slot<0){
         if(isMirror || bounce>0){ result += throughput*sky; }
@@ -47,7 +47,7 @@ fn loomTrace(geometry: texture_2d<f32>, instances: texture_2d<f32>, atlas: textu
       origin += ray*h.distance+h.normal*0.001;
       var shade = max(dot(sun,h.normal),0.0);
       if(shade>0.0 && budget>0 && any(sunlight>vec3f(0.0))){
-        let shadow=loomCast(geometry,instances,origin,sun,objects,settings.w,budget,true);
+        let shadow=loomCast(geometry,instances,atlas,origin,sun,objects,settings.w,budget,true);
         budget -= shadow.spent;
         if(shadow.slot>=0){shade=0.0;}
       }
@@ -69,7 +69,7 @@ fn loomTrace(geometry: texture_2d<f32>, instances: texture_2d<f32>, atlas: textu
         }
         if(cosine<=0.0){continue;}
         if(intensity.w<0.0 && budget>0){
-          let shadow=loomCast(geometry,instances,origin,towards,objects,d,budget,true);
+          let shadow=loomCast(geometry,instances,atlas,origin,towards,objects,d,budget,true);
           budget-=shadow.spent;
           if(shadow.slot>=0){continue;}
         }
@@ -112,7 +112,7 @@ fn loomRead(data:texture_2d<f32>, i:i32)->vec4f{
 
 // Bilinear interpolation stays inside the selected image, even at UV seams.
 fn loomTexture(atlas:texture_2d<f32>, info:vec4f)->vec3f{
-  let size=vec2i(i32(info.z)%512,i32(info.z)/512);
+  let size=vec2i(i32(info.z)%2048,i32(info.z)/2048);
   let coord=fract(info.xy)*vec2f(size)-0.5;
   let a=(vec2i(floor(coord))+size)%size;
   let b=(a+vec2i(1))%size;
@@ -128,7 +128,7 @@ fn loomColor(packed:f32)->vec3f{
   return unpack4x8unorm(u32(packed)).xyz;
 }
 
-fn loomCast(data:texture_2d<f32>, objects:texture_2d<f32>, start:vec3f, dir:vec3f, count:i32, limit:f32, budget:i32, shadow:bool)->LoomHit {
+fn loomCast(data:texture_2d<f32>, objects:texture_2d<f32>, atlas:texture_2d<f32>, start:vec3f, dir:vec3f, count:i32, limit:f32, budget:i32, shadow:bool)->LoomHit {
   var result=LoomHit(vec4f(0.0),vec3f(1.0),vec3f(0.0),limit,-1,0);
   for(var i=0;i<count;i++){
     if(result.spent>=budget){break;}
@@ -176,16 +176,26 @@ fn loomCast(data:texture_2d<f32>, objects:texture_2d<f32>, start:vec3f, dir:vec3
         if(w<0.0 || u+w>1.0){continue;}
         let d=dot(e2,q)/det;
         if(d>0.0001 && d<result.distance){
-          result.distance=d;
-          result.slot=slot;
-          if(shadow){return result;}
-          result.map=vec4f(0.0);
+          var image=vec4f(0.0);
+          var tint=loomColor(a0.w)*(1.0-u-w)+loomColor(a1.w)*u+loomColor(a2.w)*w;
           if(range.z>0.0){
             let st=loomRead(data,node-2);
             let tex=st.xy*(1.0-u-w)+st.zw*u+loomRead(data,node-1).xy*w;
-            result.map=vec4f(tex,range.zw);
+            if(range.w<0.0){
+              let size=vec2i(i32(range.z)%2048,i32(range.z)/2048);
+              let coord=clamp(vec2i(tex*vec2f(size)),vec2i(0),size-vec2i(1));
+              let cell=loomRead(atlas,-1-i32(range.w)+coord.y*size.x+coord.x);
+              if(cell.a<0.5){continue;}
+              tint*=cell.rgb;
+            } else {
+              image=vec4f(tex,range.zw);
+            }
           }
-          result.tint=loomColor(a0.w)*(1.0-u-w)+loomColor(a1.w)*u+loomColor(a2.w)*w;
+          result.distance=d;
+          result.slot=slot;
+          if(shadow){return result;}
+          result.map=image;
+          result.tint=tint;
           let normal=normalize(normalMatrix*cross(e1,e2));
           result.normal=select(normal,-normal,dot(normal,dir)>0.0);
         }

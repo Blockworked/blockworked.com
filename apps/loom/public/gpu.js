@@ -1,3 +1,4 @@
+import { rigFrame } from "./rig.js";
 import { openingClip, mapSize, tileCell, animatedTiles } from "./sprites.js";
 import { library, unpack } from "./model-data.js";
 
@@ -18,7 +19,13 @@ function atlas(scene) {
     data.set(unpack(item.pixels, Uint8Array), offset * 4);
     offset += item.width * item.height;
   }
-  return { offsets, data, height };
+  const rigs = new Map();
+  const assets = library(scene);
+  for (const [id, item] of Object.entries(assets)) {
+    if (item.rig && Object.values(item.images).every(Boolean))
+      rigs.set(id, { ...rigFrame(item, assets), setup: item.setup });
+  }
+  return { offsets, data, height, rigs };
 }
 
 function coordinates(a, atlas, index, frame = 0) {
@@ -44,8 +51,9 @@ function coordinates(a, atlas, index, frame = 0) {
 function shapes(scene) {
   const visible = [];
   for (const actor of scene.actors) {
-    let placement, visual, render;
+    let placement, visual, render, rig;
     for (const c of actor.components) {
+      if (c.component === "Animation") rig = c.animation.rig;
       if (c.component === "Place") placement = c.placement;
       if (c.component === "Look") visual = c.visual;
       if (c.component === "Render") render = c;
@@ -63,6 +71,7 @@ function shapes(scene) {
     if (!(w > 0 && h > 0)) continue;
     visible.push({
       actor,
+      rig,
       x,
       y,
       w,
@@ -184,6 +193,34 @@ class Batch {
     }
   }
 
+  skeleton(actor, x, y, w, h) {
+    const frame = this.atlas.rigs.get(actor.rig);
+    if (!frame) return;
+    const sx = (2 * w * actor.flipX) / frame.width;
+    const sy = (2 * h * actor.flipY) / frame.height;
+    const rotate = (u, v) => [actor.c * sx * u - actor.s * sy * v, actor.s * sx * u + actor.c * sy * v];
+    for (const [i, u, v, a, b, c, d, tw, th, r, g, blue, alpha] of actor.actor.rigPose ?? frame.setup) {
+      const image = this.atlas.offsets.get(frame.ids[i]);
+      if (!image || alpha <= 0) continue;
+      const [dx, dy] = rotate(u - frame.x, v - frame.y);
+      // A slot can shear under a scaled parent. Store its second axis in the
+      // otherwise unused crossfade field so all parts stay in the same batch.
+      this.add(
+        x + dx,
+        y + dy,
+        (tw || image.width) / 2,
+        (th || image.height) / 2,
+        ...rotate(a, b),
+        -2,
+        0,
+        [r, g, blue],
+        alpha,
+        [image.offset, image.width, image.width, image.height],
+        [...rotate(c, d), 0, 0],
+      );
+    }
+  }
+
   tiles(a, x, y, w, h, editing) {
     const m = a.map,
       image = this.atlas.offsets.get(m.tileset);
@@ -238,12 +275,14 @@ class Batch {
       const w = a.w * zoom,
         h = a.h * zoom;
       if (
-        Math.abs(x) > width / 2 + Math.abs(a.c) * w + Math.abs(a.s) * h + 2 ||
-        Math.abs(y) > height / 2 + Math.abs(a.s) * w + Math.abs(a.c) * h + 2
+        !a.rig &&
+        (Math.abs(x) > width / 2 + Math.abs(a.c) * w + Math.abs(a.s) * h + 2 ||
+          Math.abs(y) > height / 2 + Math.abs(a.s) * w + Math.abs(a.c) * h + 2)
       )
         continue;
       const fade = a.actor.spriteFade;
-      if (a.map) this.tiles(a, x, y, w, h, painting && selected === a.actor.id);
+      if (a.rig) this.skeleton(a, x, y, w, h);
+      else if (a.map) this.tiles(a, x, y, w, h, painting && selected === a.actor.id);
       else
         this.add(
           x,
@@ -287,7 +326,8 @@ struct Vertex {
     @location(1) style: vec4f, @location(2) color: vec4f, @location(3) projection: vec2f, @location(4) uv: vec4f, @location(5) previous: vec4f) -> Vertex {
   let corner = vec2f(f32(i & 1u), f32(i >> 1u)) * 2.0 - 1.0;
   let p = corner * (rect.zw + vec2f(select(1.0 + style.w,0.,style.z<0.)));
-  let rotated = mat2x2f(style.xy, vec2f(-style.y, style.x)) * p;
+  let yAxis = select(vec2f(-style.y, style.x), previous.xy, style.z < -1.5);
+  let rotated = mat2x2f(style.xy, yAxis) * p;
   return Vertex(vec4f((rect.xy + rotated) * projection, 0.0, 1.0), p, vec4f(rect.zw, style.zw), color, uv,previous);
 }
 
@@ -309,7 +349,8 @@ fn sampleCell(uv:vec4f, p:vec2f) -> vec4f {
   if (v.uv.y > 0.) {
     let p=v.local/v.shape.xy;
     ink=sampleCell(v.uv,p);
-    if(v.previous.y>0.){
+    if(v.shape.z < -1.5){ ink *= v.color; }
+    else if(v.previous.y>0.){
       let old=sampleCell(v.previous,p);
       let weights=vec2f((1.-v.color.a)*ink.a,v.color.a*old.a);
       let alpha=weights.x+weights.y;
@@ -430,7 +471,8 @@ out vec4 color;
 void main() {
   vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
   local = corner * (rect.zw + (style.z<0. ? 0. : 1.0 + style.w));
-  vec2 rotated = mat2(style.xy, -style.y, style.x) * local;
+  vec2 axisY = style.z < -1.5 ? prior.xy : vec2(-style.y, style.x);
+  vec2 rotated = mat2(style.xy, axisY) * local;
   gl_Position = vec4((rect.xy + rotated) * projection, 0.0, 1.0);
   shape = vec4(rect.zw, style.zw);
   color = tint;
@@ -465,7 +507,8 @@ void main() {
   if (uv.y > 0.) {
     vec2 p=local/shape.xy;
     ink=sampleCell(uv,p);
-    if(previous.y>0.) {
+    if(shape.z < -1.5) { ink *= color; }
+    else if(previous.y>0.) {
       vec4 old=sampleCell(previous,p);
       vec2 weights=vec2((1.-color.a)*ink.a,color.a*old.a);
       float alpha=weights.x+weights.y;

@@ -45,9 +45,11 @@ function textureAtlas(objects, ranges) {
       images.set(key, { image, offset: pixels });
       pixels += image.width * image.height;
     }
-    // Width and height are bounded to 256 by the project validator.
-    range[2] = image.width + image.height * 512;
-    range[3] = images.get(key).offset;
+    // Tile sheets can reach 1024 per axis. The packed size fits in 22 bits.
+    range[2] = image.width + image.height * 2048;
+    const { offset } = images.get(key);
+    // A negative offset marks a nearest-sampled tile sheet with alpha cutouts.
+    range[3] = mesh.geometry.userData.tileset ? -1 - offset : offset;
   });
   const height = Math.max(1, Math.ceil(pixels / rowWidth));
   const data = new Uint8Array(rowWidth * 4 * height);
