@@ -420,7 +420,7 @@ LetterOf LightLevel ListAmount ListAsJson ListContains ListIsEmpty ListItem
 ListItemExists ListItemNumber ListLength LocalizedText Lt Lte Mass Math Mod MotorNumber
 MotorText MouseButtonDown MouseDeltaX MouseDeltaY MouseDown MouseLocked MouseX MouseY Mul
 MyLocalPosition MyParent MyPosition MyRotation Neq NewActor NewLine Not Or ParticleCount
-ParticleEventCount ParticleEventPosition PeakBrightness PlayerConnected PlayerCount
+ParticleEventCount ParticleEventPosition PeakBrightness PlayerConnected PlayerCount PlayerKeyDown
 QueryNumber QueryText Random RayDistance RayHit RayTracingAvailable RoomContaining Round
 SaveSlot SaveSlots SceneLuminance SceneNames ScreenCover SoundPlaying Sub SunElevation
 Tab TileAt TimeOfDay Timer TouchCount TouchX TouchY Touching True UiExists UiFocus
@@ -628,7 +628,14 @@ export function validateProject(project, { publish = false, description = "" } =
     new TextEncoder().encode(JSON.stringify(project)).length <= MAX_PROJECT_BYTES,
     "Project over 2 MiB: reduce the project size and try again",
   );
-  object(project, Object.keys(starter).join(" "));
+  object(project, Object.keys(starter).join(" "), "multiplayer");
+  if (Object.hasOwn(project, "multiplayer")) {
+    // Only the project switch is editable here. Never import LAN discovery or custom ports.
+    check(
+      same(project.multiplayer, { enabled: true, max_guests: 8, port: 7777, announce: false }),
+      "Unsupported network settings: use Multiplayer in the web editor",
+    );
+  }
   id(project.id);
   name(project.name);
   check(

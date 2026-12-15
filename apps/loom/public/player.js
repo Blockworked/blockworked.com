@@ -36,11 +36,8 @@ function bounds(actors) {
   };
 }
 
-export async function playShared(container, project, signal) {
+export function playerView(container, project, signal, fail) {
   signal?.throwIfAborted();
-  const source = JSON.stringify(project);
-  if (new TextEncoder().encode(source).length > 2 * 1024 * 1024 || project.actors.length > 128)
-    throw new Error("Project exceeds playback limits.");
   const { center, width, height } = bounds(project.actors);
   const root = document.createElement("div");
   root.style.cssText = "position:relative;width:100%;height:100%;overflow:hidden";
@@ -49,43 +46,16 @@ export async function playShared(container, project, signal) {
   canvas.setAttribute("aria-label", "Playing project");
   canvas.style.cssText = "display:block;width:100%;height:100%";
   const speech = document.createElement("div");
-  const sandbox = document.createElement("iframe");
-  sandbox.sandbox = "allow-scripts";
-  sandbox.hidden = true;
-  sandbox.referrerPolicy = "no-referrer";
-  sandbox.setAttribute("credentialless", "");
-  const { port1: port, port2 } = new MessageChannel();
-  const lifecycle = new AbortController();
-  const keys = new Set();
-  let renderer,
-    timer,
-    frame,
-    previous,
-    booted = false,
-    playing = false;
-  const first = Promise.withResolvers();
-  function stop() {
-    if (lifecycle.signal.aborted) return;
-    lifecycle.abort();
-    signal?.removeEventListener("abort", stop);
-    cancelAnimationFrame(frame);
-    clearTimeout(timer);
-    port.close();
-    port2.close();
+  let renderer;
+  signal.addEventListener("abort", () => {
     renderer?.destroy();
     root.remove();
-    first.reject(new DOMException("Playback cancelled", "AbortError"));
-  }
-  function fail() {
-    if (lifecycle.signal.aborted) return;
-    const message = "Playback stopped. The project could not run within the player limits.";
-    first.reject(new Error(message));
-    stop();
-    if (playing) container.textContent = message;
-  }
-  function budget(ms) {
-    clearTimeout(timer);
-    timer = setTimeout(fail, ms);
+  });
+  canvas.addEventListener("renderererror", fail, { signal });
+  async function init() {
+    renderer = await createRenderer(canvas);
+    if (signal.aborted) renderer.destroy();
+    signal.throwIfAborted();
   }
   function draw(actors) {
     const w = canvas.clientWidth,
@@ -111,13 +81,68 @@ export async function playShared(container, project, signal) {
     }
     while (speech.childElementCount > count) speech.lastChild.remove();
   }
+  const overlay = document.createElement("div");
+  overlay.style.cssText = "position:absolute;inset:0";
+  showInterface(overlay, project.world.interface);
+  root.append(canvas, overlay, speech);
+  container.replaceChildren(root);
+  return { root, canvas, init, draw };
+}
+
+export async function playShared(container, project, signal, online) {
+  signal?.throwIfAborted();
+  const source = JSON.stringify(project);
+  if (new TextEncoder().encode(source).length > 2 * 1024 * 1024 || project.actors.length > 128)
+    throw new Error("Project exceeds playback limits.");
+  const sandbox = document.createElement("iframe");
+  sandbox.sandbox = "allow-scripts";
+  sandbox.hidden = true;
+  sandbox.referrerPolicy = "no-referrer";
+  sandbox.setAttribute("credentialless", "");
+  const { port1: port, port2 } = new MessageChannel();
+  const lifecycle = new AbortController();
+  const keys = new Set();
+  let timer,
+    frame,
+    previous,
+    booted = false,
+    playing = false;
+  const first = Promise.withResolvers();
+  function stop() {
+    if (lifecycle.signal.aborted) return;
+    lifecycle.abort();
+    signal?.removeEventListener("abort", stop);
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+    port.close();
+    port2.close();
+    first.reject(new DOMException("Playback cancelled", "AbortError"));
+  }
+  function fail() {
+    if (lifecycle.signal.aborted) return;
+    const message = "Playback stopped. The project could not run within the player limits.";
+    first.reject(new Error(message));
+    stop();
+    if (playing) {
+      container.textContent = message;
+      online?.fail(message);
+    }
+  }
+  function budget(ms) {
+    clearTimeout(timer);
+    timer = setTimeout(fail, ms);
+  }
+  const options = { signal: lifecycle.signal };
+  const { root, canvas, init, draw } = playerView(container, project, lifecycle.signal, fail);
+  function input(seconds) {
+    return online
+      ? { seconds, keys: online.keys(), guestKeys: online.guestKeys() }
+      : { seconds, keys: [...keys] };
+  }
   // A stalled VM cannot queue work. Only one frame is allowed in flight.
   function tick(now) {
     budget(2000);
-    port.postMessage({
-      seconds: previous ? Math.min(0.1, (now - previous) / 1000) : 1 / 60,
-      keys: [...keys],
-    });
+    port.postMessage(input(previous ? Math.min(0.1, (now - previous) / 1000) : 1 / 60));
     previous = now;
   }
   port.onmessage = ({ data }) => {
@@ -127,6 +152,7 @@ export async function playShared(container, project, signal) {
       const actors = JSON.parse(data);
       if (!Array.isArray(actors) || actors.length > 128) return fail();
       draw(actors);
+      online?.frame(actors);
       if (!playing) {
         playing = true;
         canvas.focus({ preventScroll: true });
@@ -138,20 +164,20 @@ export async function playShared(container, project, signal) {
     }
   };
   port.onmessageerror = fail;
-  const options = { signal: lifecycle.signal };
-  canvas.addEventListener("renderererror", fail, options);
-  canvas.addEventListener(
-    "keydown",
-    (event) => {
-      if (event.ctrlKey || event.metaKey || event.altKey || event.code === "Tab" || event.code === "Escape")
-        return;
-      if (event.code.startsWith("Arrow") || event.code === "Space") event.preventDefault();
-      if (keys.size < 64) keys.add(event.code);
-    },
-    options,
-  );
-  canvas.addEventListener("keyup", (event) => keys.delete(event.code), options);
-  canvas.addEventListener("blur", () => keys.clear(), options);
+  if (!online) {
+    canvas.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.ctrlKey || event.metaKey || event.altKey || event.code === "Tab" || event.code === "Escape")
+          return;
+        if (event.code.startsWith("Arrow") || event.code === "Space") event.preventDefault();
+        if (keys.size < 64) keys.add(event.code);
+      },
+      options,
+    );
+    canvas.addEventListener("keyup", (event) => keys.delete(event.code), options);
+    canvas.addEventListener("blur", () => keys.clear(), options);
+  }
   signal?.addEventListener("abort", stop, { once: true });
   budget(30000);
   const asset = async (path, method) => {
@@ -166,8 +192,7 @@ export async function playShared(container, project, signal) {
       asset("/blockloom_web.bin", "arrayBuffer"),
     ]);
     lifecycle.signal.throwIfAborted();
-    renderer = await createRenderer(canvas);
-    if (lifecycle.signal.aborted) return renderer.destroy();
+    await init();
     window.addEventListener(
       "message",
       (event) => {
@@ -177,18 +202,13 @@ export async function playShared(container, project, signal) {
         booted = true;
         // Opaque destinations require '*'. Only this specific frame receives the capability.
         sandbox.contentWindow.postMessage({ glue, workerCode, bytes }, "*", [port2, bytes]);
-        port.postMessage({ project: source, seconds: 1 / 60, keys: [] });
+        port.postMessage({ project: source, ...input(1 / 60) });
       },
       options,
     );
     sandbox.src = "/player-frame";
     root.append(sandbox);
   }
-  const overlay = document.createElement("div");
-  overlay.style.cssText = "position:absolute;inset:0";
-  showInterface(overlay, project.world.interface);
-  root.append(canvas, overlay, speech);
-  container.replaceChildren(root);
   start().catch(fail);
   return first.promise;
 }

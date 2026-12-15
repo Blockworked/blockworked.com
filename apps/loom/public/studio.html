@@ -39,6 +39,37 @@
       <section id="devices" hidden></section>
       <div id="loading">Opening project…</div>
     </main>
+    <dialog id="multiplayer-settings" aria-labelledby="multiplayer-heading">
+      <form>
+        <h2 id="multiplayer-heading">Multiplayer</h2>
+        <label class="consent">
+          <input type="checkbox" id="online-enabled" />
+          <span>Allow two players online</span>
+        </label>
+        <p>Publish the game to let a host invite one friend. Drafts stay private.</p>
+        <fieldset>
+          <label>
+            <span>Add movement blocks to <strong id="control-actor"></strong></span>
+            <select id="control-player">
+              <option value="">Keep existing scripts</option>
+              <option value="1">Player 1 (host)</option>
+              <option value="2">Player 2 (guest)</option>
+            </select>
+          </label>
+          <p>Find the player blocks under Events → Multiplayer. Each player has arrow keys and Space.</p>
+          <label class="consent">
+            <input type="checkbox" id="test-guest" checked />
+            <span>Test both players in Game View</span>
+          </label>
+          <p>Use the arrows and Space for player 1. Use WASD and F for player 2.</p>
+        </fieldset>
+        <p role="alert"></p>
+        <div class="buttons">
+          <button type="button" id="cancel-multiplayer">Cancel</button>
+          <button class="primary" type="submit">Apply</button>
+        </div>
+      </form>
+    </dialog>
     <div role="alert" id="notice" hidden></div>
     <script type="module" src="/studio.js"></script>
   </body>

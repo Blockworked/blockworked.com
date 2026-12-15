@@ -15,6 +15,7 @@ const dirty = () => id && raw !== saved;
 
 function status() {
   $("#saved").textContent = !id ? "Saved in this browser" : dirty() ? "Unsaved changes" : "Saved to account";
+  multiplayer.dataset.enabled = String(draft().project.multiplayer?.enabled === true);
 }
 
 // Account projects never enter the anonymous draft slot. A local draft is
@@ -67,6 +68,14 @@ async function loadPreview() {
   return wasm;
 }
 
+const guestKeys = {
+  KeyA: "ArrowLeft",
+  KeyD: "ArrowRight",
+  KeyW: "ArrowUp",
+  KeyS: "ArrowDown",
+  KeyF: "Space",
+};
+let testGuest = true;
 async function startPreview(project) {
   modulePromise ??= loadPreview().catch((e) => {
     modulePromise = null;
@@ -74,8 +83,14 @@ async function startPreview(project) {
   });
   const { Preview } = await modulePromise;
   const vm = new Preview(JSON.stringify(project));
+  const simulate = project.multiplayer?.enabled && testGuest && active !== "devices";
   return {
-    step: (seconds, keys) => JSON.parse(vm.step(seconds, JSON.stringify(keys))),
+    step(seconds, keys) {
+      if (!simulate) return JSON.parse(vm.step(seconds, JSON.stringify(keys)));
+      const guest = keys.map((key) => guestKeys[key]).filter(Boolean);
+      const host = keys.filter((key) => !guestKeys[key]);
+      return JSON.parse(vm.stepOnline(seconds, JSON.stringify(host), JSON.stringify(guest)));
+    },
     destroy: () => vm.free(),
   };
 }
@@ -122,6 +137,45 @@ function historyEdit(action) {
 const undo = tool("Undo", "undo-2", () => historyEdit("undo"), "#actions");
 const redo = tool("Redo", "redo-2", () => historyEdit("redo"), "#actions");
 undo.disabled = redo.disabled = true;
+const settings = $("#multiplayer-settings");
+const enabled = $("#online-enabled");
+const controls = $("#control-player");
+const settingsError = settings.querySelector('[role="alert"]');
+const multiplayer = tool(
+  "Multiplayer",
+  "users",
+  () => {
+    const { project, selected_actor } = draft();
+    $("#control-actor").textContent = project.actors.find((a) => a.id === selected_actor)?.name;
+    enabled.checked = !!project.multiplayer?.enabled;
+    settings.querySelector("fieldset").disabled = !enabled.checked;
+    controls.value = "";
+    $("#test-guest").checked = testGuest;
+    settingsError.textContent = "";
+    settings.showModal();
+  },
+  "#actions",
+);
+multiplayer.id = "multiplayer";
+multiplayer.append("Multiplayer");
+multiplayer.disabled = true;
+enabled.onchange = () => (settings.querySelector("fieldset").disabled = !enabled.checked);
+$("#cancel-multiplayer").onclick = () => settings.close();
+settings.querySelector("form").onsubmit = (event) => {
+  event.preventDefault();
+  try {
+    const player = enabled.checked && controls.value ? Number(controls.value) : null;
+    if (playing) game.stop();
+    if (player || enabled.checked !== !!draft().project.multiplayer?.enabled) {
+      command("multiplayer", JSON.stringify({ enabled: enabled.checked, controls: player }));
+    }
+    testGuest = $("#test-guest").checked;
+    settings.close();
+    if (player && !["split", "code"].includes(active)) switchView("split").catch((e) => notice(e.message));
+  } catch (error) {
+    settingsError.textContent = error.message || String(error);
+  }
+};
 const split = tool(
   "Split Code and Game",
   "columns-2",
@@ -177,6 +231,7 @@ window.loomWorkspace = {
   },
   connect(fn) {
     command = fn;
+    multiplayer.disabled = false;
     resize();
   },
 };
@@ -367,6 +422,7 @@ async function open() {
     };
   }
   saved = raw;
+  multiplayer.hidden = info.kind !== "game";
   document.title = info.title + " · Blockloom";
   $("#title").textContent = info.title;
   $("#back").append(icon("folder-open"));

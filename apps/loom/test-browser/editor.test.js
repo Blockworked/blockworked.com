@@ -317,3 +317,36 @@ test("profile WebGPU canvas gestures", { skip: process.env.LOOM_PROFILE !== "1" 
   await settled();
   await measure("500 steps pan", 980, 510);
 });
+
+test("drag a multiplayer reporter from Events, change the key and the player and reload", async (t) => {
+  const { page, ready, errors, draft, drag, changed } = await editor(t, 920);
+  const reporter = (state) => state.project.actors[0].floating_values[0].value;
+  await page.mouse.click(135, 72);
+  await page.keyboard.type("player", { delay: 40 });
+  await ready();
+  const initial = reporter(await changed(() => drag(112, 322, 512, 193)));
+  assert.equal(initial.op, "PlayerKeyDown");
+  assert.deepEqual(
+    initial.args.map((a) => a.value),
+    [2, "right arrow"],
+  );
+  await page.mouse.click(624, 193);
+  await ready();
+  const withSpace = reporter(await changed(() => page.mouse.click(607, 365)));
+  assert.equal(withSpace.args[1].value, "space");
+  await page.mouse.dblclick(539, 194);
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("1");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(
+    (k) => JSON.parse(localStorage.getItem(k)).project.actors[0].floating_values[0].value.args[0].value === 1,
+    key,
+  );
+  await page.reload();
+  await ready();
+  assert.deepEqual(
+    reporter(await draft()).args.map((a) => a.value),
+    [1, "space"],
+  );
+  assert.deepEqual([...errors], []);
+});

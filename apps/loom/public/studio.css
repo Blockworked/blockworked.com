@@ -76,6 +76,37 @@
   color: var(--danger);
   border-color: var(--border);
 }
+.studio #actions #multiplayer {
+  padding-inline: 7px;
+  font-size: 13px;
+}
+.studio #actions #multiplayer[data-enabled="true"] svg {
+  color: var(--accent);
+}
+#multiplayer-settings fieldset {
+  border: 0;
+  border-top: var(--rule);
+  padding: 0;
+  margin: 16px 0 0;
+  min-width: 0;
+}
+#multiplayer-settings fieldset:disabled {
+  opacity: 0.6;
+}
+#multiplayer-settings label {
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+#multiplayer-settings p:not([role]) {
+  font-size: 14px;
+  color: var(--dim);
+}
+@media (max-width: 900px) {
+  .studio #actions #multiplayer {
+    font-size: 0;
+    gap: 0;
+  }
+}
 #workspace-tabs {
   border-bottom: var(--rule);
   gap: 1px;

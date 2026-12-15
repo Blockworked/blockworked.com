@@ -9,6 +9,23 @@ import starter from "../src/starter.json" with { type: "json" };
 const exported = JSON.parse(readFileSync(new URL("fixtures/starter.blockloom", import.meta.url)));
 const publish = { publish: true };
 
+test("web multiplayer only accepts an explicit opt-in with the default LAN settings", () => {
+  const project = structuredClone(starter);
+  const defaults = { enabled: true, max_guests: 8, port: 7777, announce: false };
+  project.multiplayer = defaults;
+  validateProject(project, publish);
+  for (const change of [
+    { enabled: "yes" },
+    { max_guests: 99 },
+    { port: 4444 },
+    { announce: true },
+    { url: "local" },
+  ]) {
+    project.multiplayer = { ...defaults, ...change };
+    assert.throws(() => validateProject(project), /network settings/);
+  }
+});
+
 function draft(change) {
   const p = structuredClone(exported);
   change(p, p.actors[0], p.actors[0].strands[0].instructions);

@@ -3,8 +3,9 @@ import starter from "./starter.json" with { type: "json" };
 import { validateProject, MAX_PROJECT_BYTES } from "./validate.js";
 import { previewHtml, coverPng } from "./preview.js";
 import { withdraw } from "./projects.js";
+import { PenaltyRoom, publishedGame } from "./rooms.js";
 
-export { PenaltyRoom } from "./rooms.js";
+export { PenaltyRoom };
 
 const utf8 = new TextEncoder();
 const headers = {
@@ -180,12 +181,11 @@ async function store(env, user, data, id) {
   return json({ id: projectId, revision: id ? data.revision + 1 : 1 }, id ? 200 : 201);
 }
 
+const roomId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
 async function roomRequest(req, env, url, user, csrf, id, action) {
   const create = req.method === "POST" && id === undefined;
-  const connect =
-    req.method === "GET" &&
-    action === "socket" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
+  const connect = req.method === "GET" && action === "socket" && roomId.test(id);
   if (!create && !connect) missing();
   if (url.origin !== env.SITE_URL || req.headers.get("origin") !== env.SITE_URL)
     fail(403, "Open the room on Blockloom.");
@@ -205,13 +205,28 @@ async function roomRequest(req, env, url, user, csrf, id, action) {
   const key = (create ? "create:" : "join:") + account;
   if (!(await env.ROOM_LIMIT.limit({ key })).success)
     fail(429, "Too many room requests. Try again in a minute.");
+  const share = url.searchParams.get("share");
+  let game;
+  if (share !== null) {
+    if (!roomId.test(share) || url.searchParams.getAll("share").length !== 1) missing();
+    const release = await publishedGame(env.DB, share);
+    if (!release) missing();
+    // A submission ID always points to the same immutable project. Recheck
+    // publication on every upgrade, but only load the source at creation.
+    if (create) {
+      const project = await read(env, release.object_key);
+      if (project.multiplayer?.enabled !== true)
+        fail(422, "Multiplayer is off. Choose a game that supports online play.");
+      game = { share, actors: project.actors.length };
+    }
+  }
   const room = create ? uuid() : id;
   const stub = env.ROOMS.get(env.ROOMS.idFromName(room));
   if (create) {
     const res = await stub.fetch("https://room/create", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: account }),
+      body: JSON.stringify({ id: account, game }),
     });
     if (res.status !== 201) fail(503, "Room creation failed. Try again.");
     return json({ room }, 201);
@@ -221,6 +236,7 @@ async function roomRequest(req, env, url, user, csrf, id, action) {
       Upgrade: "websocket",
       "Sec-WebSocket-Protocol": "loom.v1",
       "X-Loom-User": account,
+      ...(share && { "X-Loom-Share": share }),
       "X-Loom-Name": encodeURIComponent(user.name),
     },
   });
@@ -439,7 +455,7 @@ async function publicListing(env, source, id) {
   }
   if (source === "share" && /^[a-f0-9-]{36}$/.test(id)) {
     return env.DB.prepare(
-      "SELECT id,title,description,author,cover FROM submissions WHERE id=? AND state='approved'",
+      "SELECT id,title,kind,description,author,cover FROM submissions WHERE id=? AND state='approved'",
     )
       .bind(id)
       .first();
@@ -472,7 +488,10 @@ export default {
         const source = ["share", "draft", "example"].find((key) => url.searchParams.has(key));
         const item = await publicListing(env, source, url.searchParams.get(source));
         const page = previewHtml(asset, env.SITE_URL, source, item);
-        if (source === "example" && item?.id === "penalty-kicks") {
+        if (
+          (source === "example" && item?.id === "penalty-kicks") ||
+          (source === "share" && item?.kind === "game")
+        ) {
           // Explicitly name the same-site socket for browsers that don't
           // match wss: against 'self'. The sandbox keeps connect-src 'none'.
           const csp = page.headers.get("Content-Security-Policy");
