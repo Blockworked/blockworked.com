@@ -58,7 +58,7 @@ function inspect(value, publish, depth = 0, budget = { left: 100000 }, field = "
   }
   check(typeof value === "object");
   if (Array.isArray(value)) {
-    for (const v of list(value)) inspect(v, publish, depth + 1, budget);
+    for (const v of list(value, field === "tiles" ? 4096 : 2048)) inspect(v, publish, depth + 1, budget);
   } else {
     check(Object.getPrototypeOf(value) === Object.prototype);
     for (const key of Object.keys(value)) {
@@ -99,6 +99,144 @@ function position(v) {
   }
 }
 
+function animationSpec(spec) {
+  const fold = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  const { clips, states, initial, crossfade } = spec;
+  check(
+    list(clips, 16).length &&
+      same(spec, { clips, states, initial, crossfade, rig: "", skin: "", slot_tints: [] }),
+  );
+  number(crossfade, 10);
+  check(crossfade >= 0);
+  const labels = new Set();
+  for (const clip of clips) {
+    const { name: label, sheet, fps, loop_mode, markers, durations } = clip;
+    name(label);
+    point(clip.motion, 2, 1000);
+    check(
+      same(clip, {
+        name: label,
+        sheet,
+        fps,
+        loop_mode,
+        markers,
+        durations,
+        frames: [],
+        motion: clip.motion,
+        rig_animation: "",
+        seconds: 0,
+      }),
+    );
+    object(sheet, "columns rows first count image");
+    const { columns, rows, first, count } = sheet;
+    check(
+      [columns, rows, first, count].every(Number.isInteger) &&
+        columns >= 1 &&
+        columns <= 64 &&
+        rows >= 1 &&
+        rows <= 64 &&
+        first >= 0 &&
+        count >= 1 &&
+        count <= 128 &&
+        first + count <= columns * rows,
+    );
+    check(
+      ["Once", "Loop", "PingPong"].includes(loop_mode) && Number.isFinite(fps) && fps >= 0.1 && fps <= 60,
+    );
+    for (const secs of list(durations, count))
+      check(Number.isFinite(secs) && (secs === 0 || (secs >= 0.016 && secs <= 60)));
+    for (const marker of list(markers, count)) {
+      object(marker, "name frame");
+      name(marker.name);
+      check(Number.isInteger(marker.frame) && marker.frame >= 0 && marker.frame < count);
+    }
+    check(new Set(markers.map((m) => m.frame)).size === markers.length);
+
+    check(![...labels].some((n) => fold(n) === fold(label)));
+    labels.add(label);
+  }
+  const targets = new Set();
+  for (const state of list(states, 16)) {
+    object(state, "name clip speed next transitions root_motion");
+    name(state.name);
+    number(state.speed, 8);
+    check(state.speed >= 0 && typeof state.root_motion === "boolean" && labels.has(state.clip));
+    check(state.name === state.name.trim() && ![...targets].some((n) => fold(n) === fold(state.name)));
+    targets.add(state.name);
+  }
+  check(initial === "" || targets.has(initial));
+  for (const state of states) {
+    check(state.next === "" || targets.has(state.next));
+    for (const edge of list(state.transitions, 16)) {
+      object(edge, "to when blend");
+      check(targets.has(edge.to));
+      number(edge.blend, 10);
+      check(edge.blend >= -1);
+      const { when } = edge;
+      if (when.kind === "Ended") {
+        object(when, "kind");
+        continue;
+      }
+      name(when.name);
+      if (when.kind === "Variable") {
+        object(when, "kind name compare value");
+        check(
+          ["Less", "LessOrEqual", "Equal", "NotEqual", "Greater", "GreaterOrEqual"].includes(when.compare),
+        );
+        check(typeof when.value === "string" && when.value.length <= 150);
+      } else {
+        object(when, "kind name");
+        check(["Marker", "Trigger"].includes(when.kind));
+      }
+    }
+  }
+}
+function tilemap(m) {
+  object(
+    m,
+    "tileset tile_size width height sheet_columns sheet_rows tiles solid passable animations autotiles regions",
+  );
+  const count = m.sheet_columns * m.sheet_rows;
+  const valid = (v) => Number.isInteger(v) && v >= 0 && v < count;
+  check(typeof m.tileset === "string" && /^image-[a-f0-9]{32}$/.test(m.tileset));
+  check(
+    [m.width, m.height, m.sheet_columns, m.sheet_rows].every(
+      (v) => Number.isInteger(v) && v >= 1 && v <= 256,
+    ) && count <= 1024,
+  );
+  point(m.tile_size, 2, 1024);
+  check(m.tile_size.every((v) => v >= 1));
+  check(list(m.tiles, 4096).length === m.width * m.height && m.tiles.every((v) => v === -1 || valid(v)));
+  check(typeof m.solid === "boolean" && list(m.passable, count).every(valid));
+  for (const anim of list(m.animations, count)) {
+    object(anim, "tile frames fps");
+    number(anim.fps, 60);
+    check(
+      anim.fps >= 0.1 && valid(anim.tile) && list(anim.frames, 128).length > 0 && anim.frames.every(valid),
+    );
+  }
+  for (const region of list(m.regions, count)) {
+    object(region, "tile kind");
+    check(valid(region.tile) && ["Spawn", "Checkpoint", "Kill", "Ladder", "Water"].includes(region.kind));
+  }
+  for (const entries of [m.regions, m.animations])
+    check(new Set(entries.map((e) => e.tile)).size === entries.length);
+  for (const set of list(m.autotiles, 16)) {
+    object(set, "name mode rules");
+    name(set.name);
+    check(["Edge", "Blob"].includes(set.mode));
+    check(new Set(list(set.rules, 47).map((rule) => rule.mask)).size === set.rules.length);
+    for (const rule of set.rules) {
+      object(rule, "mask tile");
+      check(
+        Number.isInteger(rule.mask) &&
+          rule.mask >= 0 &&
+          rule.mask <= (set.mode === "Edge" ? 15 : 255) &&
+          valid(rule.tile),
+      );
+    }
+  }
+}
 function components(owner, threeD, scene) {
   const items = owner.components;
   const seen = new Set();
@@ -133,68 +271,20 @@ function components(owner, threeD, scene) {
         number(c.placement.scale, 1000);
         if (Object.hasOwn(c.placement, "stretch")) point(c.placement.stretch, 3, 1000);
         break;
-      case "Animation": {
+      case "Animation":
         check(!threeD);
         object(c, "component animation");
-        const { clips } = c.animation;
-        check(
-          list(clips, 1).length === 1 &&
-            same(c.animation, {
-              clips,
-              states: [],
-              initial: "",
-              crossfade: 0,
-              rig: "",
-              skin: "",
-              slot_tints: [],
-            }),
-        );
-        const { name: label, sheet, fps, loop_mode, markers, durations } = clips[0];
-        name(label);
-        check(
-          same(clips[0], {
-            name: label,
-            sheet,
-            fps,
-            loop_mode,
-            markers,
-            durations,
-            frames: [],
-            motion: [0, 0],
-            rig_animation: "",
-            seconds: 0,
-          }),
-        );
-        object(sheet, "columns rows first count image");
-        const { columns, rows, first, count } = sheet;
-        check(
-          [columns, rows, first, count].every(Number.isInteger) &&
-            columns >= 1 &&
-            columns <= 64 &&
-            rows >= 1 &&
-            rows <= 64 &&
-            first >= 0 &&
-            count >= 1 &&
-            count <= 128 &&
-            first + count <= columns * rows,
-        );
-        check(
-          ["Once", "Loop", "PingPong"].includes(loop_mode) && Number.isFinite(fps) && fps >= 0.1 && fps <= 60,
-        );
-        for (const secs of list(durations, count))
-          check(Number.isFinite(secs) && (secs === 0 || (secs >= 0.016 && secs <= 60)));
-        for (const marker of list(markers, count)) {
-          object(marker, "name frame");
-          name(marker.name);
-          check(Number.isInteger(marker.frame) && marker.frame >= 0 && marker.frame < count);
-        }
-        check(new Set(markers.map((m) => m.frame)).size === markers.length);
+        animationSpec(c.animation);
         break;
-      }
       case "Look": {
         object(c, "component visual");
         const v = c.visual;
         if (threeD && v?.shape === "Model") break;
+        if (!threeD && v?.shape === "Tilemap") {
+          object(v, "shape tilemap");
+          tilemap(v.tilemap);
+          break;
+        }
         if (!threeD && v?.shape === "Image") {
           object(v, "shape path size");
           check(typeof v.path === "string" && /^image-[a-f0-9]{32}$/.test(v.path));
@@ -860,9 +950,12 @@ function sceneDocument(project, ids) {
   }
   if (threeD) validateEnvironment(project.world, expected);
   check(same(project.world, expected));
+  let cells = 0;
   const count = { Terrain: 0, Light: 0, Camera: 0 };
   for (const a of list(project.actors, 128)) {
     actor(a, threeD, project);
+    cells += a.components.find((c) => c.component === "Look").visual.tilemap?.tiles.length ?? 0;
+    check(cells <= 4096, "Too many tiles: use at most 4,096 cells per scene");
     for (const c of a.components) if (Object.hasOwn(count, c.component)) count[c.component]++;
     check(!ids.has(a.id));
     ids.add(a.id);

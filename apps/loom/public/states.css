@@ -1,0 +1,33 @@
+.animation-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.animation-row select {
+  text-overflow: ellipsis;
+}
+.animation-row select[hidden] + button {
+  flex: 1;
+}
+.animation-grid {
+  display: contents;
+}
+.animation-states [name="earlier"] svg {
+  transform: rotate(180deg);
+}
+.animation-states small {
+  color: var(--dim);
+  font-size: 12px;
+}
+.sprite-panel[data-states] > label,
+.sprite-panel[data-states] .clip-picker,
+.sprite-panel[data-states] [name="remove"] {
+  display: none;
+}
+.animation-states .sprite-title {
+  gap: 3px;
+}
+.animation-states .sprite-title button {
+  padding-inline: 5px;
+}

@@ -1,4 +1,5 @@
 import { library, unpack } from "./model-data.js";
+import { animationOf, freeName, inUse, mountStates } from "./states.js";
 import { icon } from "./icons.js";
 
 export function spriteCanvas(item) {
@@ -31,7 +32,6 @@ function animationFor(image) {
   };
 }
 
-const clipOf = (actor) => actor.components.find((c) => c.component === "Animation")?.animation.clips[0];
 const look = (actor) => actor.components.find((c) => c.component === "Look").visual;
 
 export function mountClips({ fields, change, selected, getDraft }) {
@@ -42,9 +42,16 @@ export function mountClips({ fields, change, selected, getDraft }) {
     <div class="game-wide sprite-title"><strong>Sprite sheet</strong><button name="outline" title="Show collider" aria-label="Show collider" aria-pressed="false"></button></div>
     <canvas class="game-wide" width="400" height="206"></canvas>
     <button class="game-wide" name="create">Add clip</button>
+    <button name="clips" aria-pressed="true">Clips</button>
+    <button name="states" aria-pressed="false">States</button>
+    <div class="game-wide animation-row clip-picker">
+      <select name="activeClip" aria-label="Clip"></select>
+      <button name="addClip" aria-label="Add clip" title="Add clip"></button>
+      <button name="copyClip" aria-label="Duplicate clip" title="Duplicate clip"></button>
+    </div>
     <div class="game-wide clip-strip" tabindex="0" role="group" aria-label="Clip frames"></div>
     <div class="game-wide clip-transport"><button name="preview" aria-label="Preview clip"></button><output></output><button name="remove" aria-label="Remove clip" title="Remove clip"></button></div>
-    <label class="game-wide">Clip name<input name="clip" maxlength="64" required></label>
+    <label class="game-wide">Clip name<input name="clip" maxlength="150" required></label>
     <label>Columns<input type="number" name="columns" min="1" max="64" required></label>
     <label>Rows<input type="number" name="rows" min="1" max="64" required></label>
     <label>First cell<input type="number" name="first" min="1" required></label>
@@ -59,7 +66,13 @@ export function mountClips({ fields, change, selected, getDraft }) {
     canvas = panel.querySelector("canvas");
   f.outline.append(icon("eye-off"));
   f.remove.append(icon("trash-2"));
+  f.addClip.append(icon("plus"));
+  f.copyClip.append(icon("copy"));
+  const states = mountStates({ fields, change, selected, refresh });
   let current = 0,
+    clipIndex = 0,
+    editingStates = false,
+    previewSpeed = 1,
     source,
     clip,
     timer,
@@ -181,7 +194,7 @@ export function mountClips({ fields, change, selected, getDraft }) {
           display((current + direction + last + 1) % (last + 1));
           step();
         },
-        1000 * (clip.durations[current] || 1 / clip.fps),
+        Math.min(2147483647, (1000 * (clip.durations[current] || 1 / clip.fps)) / previewSpeed),
       );
     }
     step();
@@ -191,10 +204,43 @@ export function mountClips({ fields, change, selected, getDraft }) {
       const a = selected(next);
       a.components.push(animationFor(look(a).path));
     });
+  function refresh(reset = false) {
+    inspect(selected(getDraft()), false, reset);
+  }
+  f.states.onclick = () => {
+    editingStates = true;
+    refresh(true);
+  };
+  f.clips.onclick = () => {
+    editingStates = false;
+    refresh();
+  };
+  function addClip(copy) {
+    change((next) => {
+      const { clips } = animationOf(selected(next));
+      const base = clips[clipIndex];
+      const added = copy ? structuredClone(base) : animationFor(base.sheet.image).animation.clips[0];
+      added.name = freeName(clips, copy ? base.name : "Clip");
+      if (!copy) {
+        const { first, count, rows, columns } = base.sheet;
+        added.sheet = { ...base.sheet, first: (first + count) % (rows * columns), count: 1 };
+      }
+      clipIndex = clips.length;
+      current = 0;
+      clips.push(added);
+    });
+  }
+  f.addClip.onclick = () => addClip(false);
+  f.copyClip.onclick = () => addClip(true);
   f.remove.onclick = () =>
     change((next) => {
       const a = selected(next);
-      a.components = a.components.filter((c) => c.component !== "Animation");
+      const { clips, states } = animationOf(a);
+      const used = states.find((s) => s.clip === clips[clipIndex].name);
+      if (used) throw Error("Clip in use: change the clip in state " + used.name + " first.");
+      clips.splice(clipIndex, 1);
+      current = 0;
+      if (!clips.length) a.components = a.components.filter((c) => c.component !== "Animation");
     });
   panel.onkeydown = (e) => {
     if (e.key === "Enter" && e.target.tagName === "INPUT") e.target.blur();
@@ -206,15 +252,30 @@ export function mountClips({ fields, change, selected, getDraft }) {
     if (!target.reportValidity()) return;
     const value = target.value.trim(),
       key = target.name;
+    if (key === "activeClip") {
+      clipIndex = target.selectedIndex;
+      current = 0;
+      return refresh();
+    }
     change((next) => {
       const a = selected(next),
-        c = clipOf(a),
+        animation = animationOf(a),
+        c = animation.clips[clipIndex],
         s = c.sheet;
       if (key === "clip") {
-        if (!value) throw Error("Enter a clip name.");
+        if (!value || inUse(animation.clips, value, c)) throw Error("Choose a unique clip name.");
+        for (const state of animation.states) if (state.clip === c.name) state.clip = value;
         c.name = value;
       } else if (key === "marker") {
+        const old = c.markers.find((m) => m.frame === current)?.name;
         c.markers = c.markers.filter((m) => m.frame !== current);
+        if (old && value && !c.markers.some((m) => m.name === old)) {
+          for (const state of animation.states) {
+            if (state.clip !== c.name) continue;
+            for (const { when } of state.transitions)
+              if (when.kind === "Marker" && when.name === old) when.name = value;
+          }
+        }
         if (value) c.markers.push({ frame: current, name: value });
       } else if (key === "duration") {
         while (c.durations.length <= current) c.durations.push(0);
@@ -240,16 +301,34 @@ export function mountClips({ fields, change, selected, getDraft }) {
       }
     });
   };
-  return (actor, running) => {
+  function inspect(actor, running, reset = false) {
     stop();
     visual = look(actor);
+    const animation = animationOf(actor);
+    if (actor.id !== actorId || !animation) {
+      clipIndex = current = 0;
+      editingStates = false;
+    }
+    if (!editingStates) states(null);
+
     if (visual.shape !== "Image") {
       panel.remove();
       return;
     }
     if (!panel.isConnected) fields.before(panel);
     panel.disabled = running;
-    clip = clipOf(actor);
+    const previous = clipIndex;
+    clipIndex = Math.min(clipIndex, (animation?.clips.length ?? 1) - 1);
+    const state = editingStates ? states(animation, clipIndex, running, reset, getDraft(), actor) : null;
+    clipIndex = state?.activeClip ?? clipIndex;
+    previewSpeed = state?.speed ?? 1;
+    f.preview.disabled = previewSpeed === 0;
+    if (clipIndex !== previous) current = 0;
+    clip = animation?.clips[clipIndex];
+    panel.toggleAttribute("data-states", editingStates);
+    f.clips.setAttribute("aria-pressed", String(!editingStates));
+    f.states.setAttribute("aria-pressed", String(editingStates));
+    f.clips.hidden = f.states.hidden = !clip;
     if (source?.dataset.id !== visual.path) {
       source = spriteCanvas(library(getDraft().project)[visual.path]);
       source.dataset.id = visual.path;
@@ -258,8 +337,12 @@ export function mountClips({ fields, change, selected, getDraft }) {
     actorId = actor.id;
     f.outline.hidden = !actor.components.some((c) => c.component === "Body" && c.physics.body !== "None");
     f.create.hidden = !!clip;
-    for (const item of panel.querySelectorAll("label,.clip-strip,.clip-transport")) item.hidden = !clip;
+    for (const item of panel.querySelectorAll("label,.clip-strip,.clip-transport,.clip-picker"))
+      item.hidden = !clip;
     if (clip) {
+      f.activeClip.replaceChildren(...animation.clips.map((c) => new Option(c.name, c.name)));
+      f.activeClip.selectedIndex = clipIndex;
+      f.addClip.disabled = f.copyClip.disabled = animation.clips.length >= 16;
       const s = clip.sheet;
       f.clip.value = clip.name;
       f.fps.value = clip.fps;
@@ -270,5 +353,6 @@ export function mountClips({ fields, change, selected, getDraft }) {
       for (const k of ["columns", "rows", "count"]) f[k].value = s[k];
     }
     thumbnails();
-  };
+  }
+  return inspect;
 }

@@ -1,3 +1,4 @@
+import { openingClip } from "../public/sprites.js";
 import { spriteCover } from "./sprite-cover.js";
 import { cover3D } from "./cover3d.js";
 import { start3D } from "../public/scene.js";
@@ -100,9 +101,10 @@ function cover(project) {
     if (get("Render")?.visible === false) continue;
     const { position, scale, rotation, stretch = [1, 1] } = get("Place").placement;
     const { size, color, shape, radius } = get("Look").visual;
-    if (shape === "Image") {
+    if (shape === "Image" || shape === "Tilemap") {
+      const spec = get("Animation")?.animation;
       sprite(shapes, get("Look").visual, get("Place").placement,
-        get("Animation")?.animation.clips[0].sheet, get("Render")?.layer ?? 0);
+        spec && openingClip(spec).sheet, get("Render")?.layer ?? 0);
       continue;
     }
     const [w, h] = size ?? [radius * 2, radius * 2];

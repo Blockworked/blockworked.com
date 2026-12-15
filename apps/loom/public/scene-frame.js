@@ -14,9 +14,48 @@ export const validEnvironmentRow = (row) =>
   number(row[0], -10, 30) &&
   typeof row[1] === "boolean" &&
   number(row[2], 0.1, 1e7);
+// Tile snapshots are relative to the authored map, so guests can rejoin mid-game.
+// Two URL-safe digits carry every tile ID, including -1 for an empty cell.
+const digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+export function mapFrame(cells, original) {
+  if (cells.every((v, i) => v === original[i])) return "";
+  let data = "";
+  for (const v of cells) data += digits[(v + 1) >> 6] + digits[(v + 1) & 63];
+  return data;
+}
+
+export function readMapFrame(data, map) {
+  if (data === "") return [...map.tiles];
+  if (typeof data !== "string" || data.length !== 2 * map.tiles.length) return null;
+  const cells = [];
+  for (let i = 0; i < data.length; i += 2) {
+    const hi = digits.indexOf(data[i]),
+      lo = digits.indexOf(data[i + 1]);
+    const v = hi * 64 + lo - 1;
+    if (hi < 0 || lo < 0 || v >= map.sheet_columns * map.sheet_rows) return null;
+    cells.push(v);
+  }
+  return cells;
+}
 export function validTransformTail(row, threeD) {
-  if (!threeD)
-    return row.length === 10 || (row.length === 11 && Number.isInteger(row[10]) && number(row[10], 0, 127));
+  if (!threeD) {
+    const index = (i, max) => Number.isInteger(row[i]) && number(row[i], 0, max);
+    if (row.length === 10) return true;
+    if (row.length === 12 && typeof row[11] === "string")
+      return (
+        number(row[10], 0, 1e6) &&
+        row[11].length <= 8192 &&
+        row[11].length % 2 === 0 &&
+        /^[a-zA-Z0-9_-]*$/.test(row[11])
+      );
+    return (
+      index(10, 127) &&
+      (row.length === 11 ||
+        (index(11, 15) &&
+          (row.length === 12 ||
+            (row.length === 15 && index(12, 15) && index(13, 127) && number(row[14], 0, 1)))))
+    );
+  }
   if (![13, 18].includes(row.length) || !row.slice(10, 13).every((n) => number(n, -1e6, 1e6))) return false;
   if (row.length === 13) return true;
   const [view, pitch, fov, intensity, energy] = row.slice(13);

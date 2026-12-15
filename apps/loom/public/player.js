@@ -1,3 +1,4 @@
+import { mapSize } from "./sprites.js";
 import { playbackScenes } from "./playback.js";
 import { showInterface } from "./interface-preview.js";
 import { createRenderer } from "./gpu.js";
@@ -16,7 +17,8 @@ function bounds(actors) {
       stretch = [1, 1],
       rotation,
     } = component(actor, "Place").placement;
-    const { size, radius } = component(actor, "Look").visual;
+    const { size: base, radius, tilemap } = component(actor, "Look").visual;
+    const size = tilemap ? mapSize(tilemap) : base;
     const angle = (rotation[2] * Math.PI) / 180,
       c = Math.abs(Math.cos(angle)),
       s = Math.abs(Math.sin(angle));
@@ -87,7 +89,10 @@ export function playerView(container, project, signal, fail, onClick) {
         scale,
       } = component(actor, "Place").placement;
       const look = component(actor, "Look").visual;
-      const rise = (look.radius ?? (look.size?.[1] ?? look.scale?.[1] ?? 0) / 2) * Math.abs(scale);
+      const rise =
+        (look.radius ??
+          (look.size?.[1] ?? look.scale?.[1] ?? (look.tilemap ? mapSize(look.tilemap)[1] : 0)) / 2) *
+        Math.abs(scale);
       if (!bubble.style.position)
         bubble.style.cssText =
           "position:absolute;transform:translate(-50%,calc(-100% - 8px));max-width:min(280px,90%);overflow-wrap:anywhere;padding:6px 10px;border-radius:10px;background:var(--panel);color:var(--text);pointer-events:none";
