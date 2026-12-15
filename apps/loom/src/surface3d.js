@@ -34,12 +34,12 @@ export function materialFor(actor, look, terrain, resources) {
 export function applySurface(mesh, actor, look, terrain) {
   const m=mesh.material;
   const spec=part(actor,"Material")?.material;
-  m.side=spec?.double_sided || terrain || ["Model","Plane"].includes(look.shape) ? DoubleSide : FrontSide;
+  m.side=spec?.double_sided || terrain || ["Model","Plane","Tilemap"].includes(look.shape) ? DoubleSide : FrontSide;
   m.roughness=spec?.roughness ?? mesh.geometry.userData.roughness ?? 0.78;
   m.metalness=spec?.metallic ?? mesh.geometry.userData.metalness ?? 0;
   m.emissive.set(spec?.emissive ?? 0);
   m.emissiveIntensity=spec?.emissive_energy ?? 0;
-  m.color.set(terrain ? "#FFFFFF" : look.tint ?? look.color);
+  m.color.set(terrain || look.tilemap ? "#FFFFFF" : look.tint ?? look.color);
 }
 
 export function lights(scene) {

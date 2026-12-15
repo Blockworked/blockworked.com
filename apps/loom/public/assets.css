@@ -47,9 +47,6 @@
   padding: 3px 8px;
   white-space: nowrap;
 }
-.asset-bar input {
-  width: min(204px, 30vw);
-}
 .asset-bar [data-close] {
   padding: 4px;
   background: none;
@@ -120,7 +117,8 @@
 .asset-info {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: start;
+  scrollbar-width: thin;
   width: min(240px, 42vw);
   padding: 6px 12px;
   border-left: var(--rule);
@@ -212,4 +210,176 @@
 }
 .asset-item canvas {
   image-rendering: pixelated;
+}
+.asset-bar strong {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.asset-bar [data-home],
+.asset-bar [data-up],
+.asset-bar [data-layout] {
+  padding: 5px;
+  border-color: transparent;
+  background: transparent;
+}
+.asset-bar button,
+.asset-info button,
+.asset-info input,
+.asset-tray select {
+  flex-shrink: 0;
+}
+.asset-tray select {
+  font-size: 13px;
+  border-radius: 5px;
+  padding: 2px 5px;
+  height: 27px;
+  min-height: 0;
+  min-width: 0;
+}
+.asset-info > input {
+  width: 100%;
+}
+.asset-tray .asset-item > svg {
+  width: 36px;
+  height: 36px;
+  align-self: center;
+  color: var(--dim);
+}
+.asset-item small {
+  display: none;
+}
+.asset-rows {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+}
+.asset-rows .asset-item {
+  grid-template-columns: 32px minmax(0, 1fr) 22% 26%;
+  grid-template-rows: 1fr;
+  gap: 6px;
+  height: 34px;
+  padding: 3px 7px;
+  justify-items: start;
+  align-items: center;
+}
+.asset-rows .asset-item > svg {
+  width: 20px;
+  height: 20px;
+  justify-self: center;
+}
+.asset-rows .asset-item small {
+  display: block;
+  color: var(--dim);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.asset-items .asset-item.drop,
+.asset-bar button.drop {
+  background: var(--raised);
+  outline: 2px solid var(--accent);
+}
+.asset-create,
+.asset-create label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.asset-create {
+  padding: 5px 10px;
+  border-bottom: var(--rule);
+}
+.asset-create label {
+  min-width: 0;
+}
+.asset-references button {
+  display: block;
+  background: transparent;
+  border: none;
+  padding-inline: 0;
+  height: 23px;
+  width: 100%;
+  text-align: left;
+  color: var(--accent);
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.asset-references button:hover {
+  text-decoration: underline;
+}
+@media (max-width: 900px) {
+  .asset-bar span {
+    display: none;
+  }
+  .asset-bar button {
+    padding-inline: 5px;
+  }
+}
+@media (max-width: 610px) {
+  .asset-bar {
+    gap: 3px;
+    padding-inline: 4px;
+    flex-wrap: wrap;
+  }
+  .asset-bar strong {
+    min-width: 40px;
+  }
+  .asset-info > div {
+    flex-wrap: wrap;
+    gap: 3px;
+  }
+  .asset-rows .asset-item {
+    grid-template-columns: 24px minmax(0, 1fr);
+  }
+  .asset-rows .asset-item small {
+    display: none;
+  }
+}
+.asset-bar select {
+  width: auto;
+}
+.asset-bar input[type="search"] {
+  width: min(204px, 27vw);
+  padding: 3px 8px;
+  min-height: 0;
+}
+.asset-info input:not([type="checkbox"]),
+.asset-create input:not([type="checkbox"]) {
+  min-height: 0;
+  padding: 3px 8px;
+}
+.asset-create input:not([type="checkbox"]) {
+  width: min(320px, 36vw);
+}
+
+.asset-preview {
+  display: grid;
+  width: clamp(116px, 15vw, 200px);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 4px;
+  padding: 8px;
+  border-left: var(--rule);
+  color: var(--dim);
+  text-align: center;
+}
+.asset-preview canvas {
+  background: repeating-conic-gradient(var(--field) 0 25%, var(--soft) 0 50%) 0 0/16px 16px;
+  border-radius: 4px;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.asset-references small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 800px) {
+  .asset-preview {
+    display: none;
+  }
 }

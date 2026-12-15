@@ -106,3 +106,25 @@ test(
     assert.ok(!frames[0].components.some((c) => c.component === "Animation"));
   },
 );
+
+test("Project folders use stable ids and cannot reference missing folders, files or descendants", async () => {
+  const { project } = sample();
+  const entries = library(project);
+  const parent = "folder-" + "1".repeat(32),
+    child = "folder-" + "2".repeat(32);
+  entries[parent] = { name: "Sprites" };
+  entries[child] = { name: "Icons", folder: parent };
+  entries[path].folder = child;
+  validateProject(project, { publish: true });
+  for (const folder of [child, parent, path, "folder-" + "3".repeat(32), "./avatars", "", null]) {
+    entries[parent].folder = folder;
+    assert.throws(() => validateProject(project));
+  }
+  delete entries[parent].folder;
+  entries[child].name = ".hidden";
+  assert.throws(() => validateProject(project));
+  entries[child].name = "Sprites";
+  validateProject(project);
+  delete entries[child].folder;
+  assert.throws(() => validateProject(project));
+});

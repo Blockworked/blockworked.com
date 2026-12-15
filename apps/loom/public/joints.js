@@ -5,7 +5,7 @@ export const motorModes = ["Off", "Velocity", "Position"];
 export const maxJoints = 8;
 const links = (actor) => actor.components.filter((c) => ["Joint", "Constraint"].includes(c.component));
 const spec = (c) => c.constraint ?? c.joint;
-const body = (actor) => actor?.components.find((c) => c.component === "Body")?.physics;
+const body = (actor) => actor?.components.some((c) => c.component === "Body" || c.component === "Collider");
 const axisFor = (kind) => (["Hinge", "Wheel"].includes(kind) ? [0, 0, 1] : [1, 0, 0]);
 
 export function constraint(kind = "Fixed", id = crypto.randomUUID().replaceAll("-", "")) {
@@ -52,7 +52,9 @@ export function reconcileJoints(actors) {
   }
 }
 
-export function mountJoints({ fields, selected, getDraft, change }) {
+export function mountJoints({ fields, selected, getDraft, change, threeD }) {
+  const choices = jointKinds.filter((kind) => threeD || kind !== "Ball");
+  const units = threeD ? "m" : "px";
   const group = document.createElement("fieldset");
   group.setAttribute("aria-label", "Joints");
   fields.after(group);
@@ -113,11 +115,16 @@ export function mountJoints({ fields, selected, getDraft, change }) {
             data.limit.max = 180;
           }
           if (path === "kind") {
-            data.axis = axisFor(value);
-            data.connected_axis = axisFor(value);
+            data.axis = !threeD && value === "Wheel" ? [1, 0, 0] : axisFor(value);
+            data.connected_axis = [...data.axis];
             data.limit = { enabled: false, min: 0, max: 0 };
             if (!motors.includes(value)) data.motor.mode = "Off";
-            if (["Hinge", "Wheel", "Ball"].includes(value)) body(owner).lock_rotation = false;
+            if (["Hinge", "Wheel", "Ball"].includes(value)) {
+              const legacy = owner.components.find((part) => part.physics);
+              if (legacy) legacy.physics.lock_rotation = false;
+              const rigid = owner.components.find((part) => part.rigidbody);
+              if (rigid) rigid.rigidbody.constraints.freeze_rotation.fill(false);
+            }
           }
           if (Math.hypot(...data.axis) < 0.0001) throw Error("Empty joint axis: set a nonzero direction.");
           if (
@@ -168,7 +175,7 @@ export function mountJoints({ fields, selected, getDraft, change }) {
       field(title, el, type === "text");
     }
     function vector(path, title) {
-      for (let i = 0; i < 3; i++) input(path + "." + i, title + " " + "XYZ"[i]);
+      for (let i = 0; i < (threeD ? 3 : 2); i++) input(path + "." + i, title + " " + "XYZ"[i]);
     }
     if (parts.length) {
       let order = 0;
@@ -219,14 +226,14 @@ export function mountJoints({ fields, selected, getDraft, change }) {
       input("enabled", "Enabled", "checkbox");
       targets.unshift(["World", ""]);
     }
-    list("Joint type", legacy ? ["Fixed", "Hinge", "Rope"] : jointKinds, kind, (v) => update("kind", v));
+    list("Joint type", legacy ? ["Fixed", "Hinge", "Rope"] : choices, kind, (v) => update("kind", v));
     list("Connect to", targets, s.target, (v) => update("target", v));
     vector("anchor", "Anchor");
     if (legacy) {
       if (kind === "Rope") input("length", "Rope length", "number", 0.01);
       return;
     }
-    const axial = motors.includes(kind) || kind === "Configurable";
+    const axial = (motors.includes(kind) || kind === "Configurable") && (threeD || kind !== "Hinge");
     if (axial) vector("axis", "Axis");
     input("auto_configure", "Auto anchor", "checkbox");
     if (!s.auto_configure) {
@@ -252,7 +259,13 @@ export function mountJoints({ fields, selected, getDraft, change }) {
           velocity = s.motor.mode === "Velocity";
         input(
           "motor.target",
-          velocity ? (linear ? "Speed (m/s)" : "Speed (°/s)") : linear ? "Target (m)" : "Angle (°)",
+          velocity
+            ? linear
+              ? `Speed (${units}/s)`
+              : "Speed (°/s)"
+            : linear
+              ? `Target (${units})`
+              : "Angle (°)",
         );
         input("motor.max_force", "Max force", "number", 0);
         input("motor.stiffness", "Stiffness", "number", 0);
@@ -266,6 +279,7 @@ export function mountJoints({ fields, selected, getDraft, change }) {
     }
     if (kind === "Configurable") {
       for (const [i, label] of ["Slide X", "Slide Y", "Slide Z", "Turn X", "Turn Y", "Turn Z"].entries()) {
+        if (!threeD && ![0, 1, 5].includes(i)) continue;
         list(label, axisModes, s.axes[i], (v) => update("axes." + i, v));
         if (s.axes[i] === "Limited") {
           const max = i < 3 ? 1e6 : 180;

@@ -53,7 +53,7 @@ export function modelGeometry(visual, resources) {
   return geo;
 }
 
-export function animateModel(mesh, visual, timeMs) {
+export function animateModel(mesh, visual, timeMs, pose) {
   const geo = mesh.geometry,
     state = geo.userData;
   if (!state.ready) {
@@ -61,19 +61,39 @@ export function animateModel(mesh, visual, timeMs) {
     Object.assign(mesh.material, { vertexColors: true, map: state.map ?? null });
     mesh.material.needsUpdate = true;
   }
-  const clip = state.clips.find((c) => c.name === visual.animation) ?? state.clips[0];
-  if (!clip) return;
-  if (state.current !== clip) {
-    state.current = clip;
-    state.frames = clip.frames.map(coordinates);
-    state.started = timeMs;
-  }
-  const t = (((timeMs - state.started) / 1000 / clip.duration) % 1) * (state.frames.length - 1);
-  const index = Math.floor(t);
-  const a = state.frames[index],
-    b = state.frames[index + 1];
+  if (!state.clips.length) return;
+  if (!pose?.length) {
+    const clip = state.clips.find((c) => c.name === visual.animation) ?? state.clips[0];
+    if (state.current !== clip) {
+      state.current = clip;
+      state.started = timeMs;
+    }
+    pose = [[clip.name, ((timeMs - state.started) / 1000) % clip.duration, 1]];
+  } else state.current = null;
   const positions = geo.attributes.position;
-  for (let i = 0; i < a.length; i++) positions.array[i] = a[i] + (b[i] - a[i]) * (t - index);
+  // Skinning is baked by the importer. Interpolate each sample in the shared
+  // bind space, then rebuild normals once for the entire blended pose.
+  const frames = (state.decoded ??= new Map());
+  let total = 0;
+  for (const [name, seconds, weight] of pose) {
+    const clip = state.clips.find((c) => c.name === name);
+    if (!clip || !(weight > 0)) continue;
+    if (!frames.has(clip)) frames.set(clip, clip.frames.map(coordinates));
+    const samples = frames.get(clip);
+    const t = Math.min(1, Math.max(0, seconds / clip.duration)) * (samples.length - 1);
+    const index = Math.min(Math.floor(t), samples.length - 2);
+    const a = samples[index],
+      b = samples[index + 1],
+      mix = t - index;
+    total += weight;
+    const share = weight / total;
+    const dst = positions.array;
+    for (let i = 0; i < a.length; i++) {
+      const value = a[i] + (b[i] - a[i]) * mix;
+      dst[i] = share === 1 ? value : dst[i] + (value - dst[i]) * share;
+    }
+  }
+  if (!total) return;
   positions.needsUpdate = true;
   geo.computeVertexNormals();
   geo.computeBoundingBox();

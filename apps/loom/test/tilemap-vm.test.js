@@ -192,7 +192,7 @@ test("Wasm tile tools and level simulation", { skip: !existsSync(bundle) }, asyn
       ];
       const step = start(project);
       const [landed] = step(90);
-      assert.equal(place(landed).position[1], 22);
+      assert.ok(Math.abs(place(landed).position[1] - 22) < 0.01);
       assert.equal(landed.say, "landed");
       const [falling, layer] = step(30, ["Space"]);
       assert.equal(look(layer).tilemap.tiles[1], -1);
@@ -210,7 +210,9 @@ test("Wasm tile tools and level simulation", { skip: !existsSync(bundle) }, asyn
       place(player).position = axis === "X" ? [-60, 0, 0] : [0, -60, 0];
       player.strands = [script({ type: "WhenStarted" }, { type: "ChangePosition", axis, by: num(130) })];
       const [stopped] = start(project)(2);
-      assert.equal(place(stopped).position[axis === "X" ? 0 : 1], -22);
+      // CCD leaves up to half a pixel of separation at the desktop length scale.
+      const edge = place(stopped).position[axis === "X" ? 0 : 1];
+      assert.ok(edge <= -22 && edge >= -22.51);
     }
   });
 
@@ -229,9 +231,14 @@ test("Wasm tile tools and level simulation", { skip: !existsSync(bundle) }, asyn
       const step = start(project);
       const first = place(step()[0]).position[1];
       const next = place(step(1, ["Space"])[0]).position[1];
+      // Regions are sampled before simulation. The body exits on tick two.
+      const outside = place(step()[0]).position[1];
+      const later = place(step()[0]).position[1];
       const fall = project.world.gravity[1] / 3600;
-      assert.ok(Math.abs(first - fall * factor) < 1e-4);
-      assert.ok(Math.abs(next - 2 * first - fall) < 1e-4);
+      // Rapier integrates four equal substeps per tick.
+      assert.ok(Math.abs(first - (10 / 16) * fall * factor) < 1e-4);
+      assert.ok(Math.abs(next - 2 * first - fall * factor * (1 - 2 / 60)) < 1e-4);
+      assert.ok(Math.abs(later - 2 * outside + next - fall) < 1e-4);
     }
   });
 

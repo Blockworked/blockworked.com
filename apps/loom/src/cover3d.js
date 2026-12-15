@@ -1,5 +1,6 @@
 // Project a bounded opening-frame illustration for the gallery and chat cards.
 // Only math runs in the Worker. No GPU, project scripts or external resources.
+import { spriteCover } from "./sprite-cover.js";
 import { unpack, positionPrecision } from "../public/model-data.js";
 import { Vector3 } from "three/src/math/Vector3.js";
 import { Euler } from "three/src/math/Euler.js";
@@ -110,6 +111,7 @@ export function cover3D({ actors, world, plugin_resources }) {
   const sun = vec(lighting.light_direction).normalize();
   const focal = (270 * camera.zoom) / Math.tan(Math.PI / 8);
   const faces = [];
+  const sampleTiles = spriteCover({ actors, plugin_resources });
   let triangleBudget = 192;
   let glossBudget = 16;
   for (const a of actors) {
@@ -157,6 +159,23 @@ export function cover3D({ actors, world, plugin_resources }) {
         bottom: Math.max(...ys),
         before: [],
       });
+    }
+    if (visual.tilemap) {
+      const samples = [];
+      sampleTiles(samples, visual, {
+        position: [0, 0],
+        rotation: [0, 0, 0],
+        scale,
+        stretch,
+      });
+      const normal = new Vector3(0, 0, 1).applyQuaternion(orientation);
+      if (normal.dot(center) > 0) normal.negate();
+      for (const [x, y, w, h, , , paint] of samples) {
+        const point = (u, v) =>
+          new Vector3(x + (u * w) / 2, y + (v * h) / 2, 0).applyQuaternion(orientation).add(center);
+        face([point(-1, 1), point(-1, -1), point(1, -1), point(1, 1)], normal, paint);
+      }
+      continue;
     }
     if (shape === "Model") {
       const data = plugin_resources?.[0]?.payload[visual.path];

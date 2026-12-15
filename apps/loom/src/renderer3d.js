@@ -1,3 +1,4 @@
+import { animateTiles, applySheet, tileGeometry, tileGrid, tilePoint, tileSheets } from "./tilemap3d.js";
 import { createTracing } from "./tracing.js";
 import { graphFor, graphOrder } from "../public/shader-graph.js";
 import { createEnvironment } from "./environment.js";
@@ -74,6 +75,7 @@ export async function createScene(canvas) {
   outline.renderOrder = 2;
   scene.add(sun, sun.target, ambient, grid, outline);
   const meshes = new Map();
+  const sheets = tileSheets();
   const ray = new Raycaster();
   const nav = navigation(canvas, scene, camera, cast, pick);
   const env = createEnvironment(renderer, scene, camera);
@@ -117,9 +119,12 @@ export async function createScene(canvas) {
       const terrain = component(actor, "Terrain")?.terrain;
       const shader = component(actor, "Material")?.material.shader;
       const model = v.shape === "Model";
+      const m = v.tilemap;
+      const texture = m && sheets.texture(m, resources);
 
       const key = [
         v.shape,
+        m && [texture.id, m.tile_size, m.width, m.height, m.sheet_columns, m.sheet_rows],
         v.path,
         v.radius,
         v.height,
@@ -133,6 +138,7 @@ export async function createScene(canvas) {
       if (
         mesh &&
         (mesh.userData.key !== key ||
+          (m && m.tiles.some((n, i) => n < 0 !== mesh.userData.cells[i] < 0)) ||
           mesh.userData.heights !== terrain?.heights ||
           mesh.userData.holes !== terrain?.holes ||
           mesh.userData.splat !== terrain?.splat)
@@ -141,12 +147,22 @@ export async function createScene(canvas) {
         mesh = null;
       }
       if (!mesh) {
-        const geo = terrain ? terrainGeometry(terrain) : model ? modelGeometry(v, resources) : geometry(v);
+        const geo = m
+          ? tileGeometry(m)
+          : terrain
+            ? terrainGeometry(terrain)
+            : model
+              ? modelGeometry(v, resources)
+              : geometry(v);
         mesh = new Mesh(geo, materialFor(actor, v, terrain, resources));
         if (terrain) updateGrass(mesh, terrain);
         mesh.name = id;
         mesh.userData.key = key;
         mesh.userData.modelPath = v.path;
+        if (m) {
+          applySheet(mesh, m, texture);
+          mesh.userData.cells = m.tiles.slice();
+        }
         if (terrain) for (const k of ["heights", "holes", "splat"]) mesh.userData[k] = terrain[k];
         mesh.userData.plane = v.shape === "Plane";
         mesh.receiveShadow = true;
@@ -161,11 +177,13 @@ export async function createScene(canvas) {
       used.add(id);
       mesh.visible = component(actor, "Render")?.visible !== false;
       applySurface(mesh, actor, v, terrain);
-      if (model) animateModel(mesh, v, performance.now());
+      if (m && animateTiles(mesh.geometry, m, actor.tileTime)) castersChanged = true;
+      if (model) animateModel(mesh, v, performance.now(), actor.modelPose);
       mesh.position.fromArray(p.position);
       mesh.rotation.set(...p.rotation.map(degToRad), "XYZ");
       mesh.scale.fromArray(p.stretch ?? [1, 1, 1]).multiplyScalar(p.scale);
       if (model) mesh.scale.multiply(vector(v.scale));
+      if (m) mesh.scale.set(...mesh.scale.toArray().map(Math.abs));
       mesh.updateMatrixWorld();
       const state = mesh.userData;
       const deform = model && mesh.geometry.userData.clips.length > 0;
@@ -182,10 +200,11 @@ export async function createScene(canvas) {
       }
     }
     for (const mesh of meshes.values()) if (!used.has(mesh.name)) remove(mesh);
+    sheets.prune();
   }
   function draw(
     { actors, world, plugin_resources },
-    { selected, grid: showGrid, editing = false, tool, snap, cameraPreview },
+    { selected, grid: showGrid, editing = false, tool, snap, cameraPreview, painting },
   ) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
@@ -204,14 +223,27 @@ export async function createScene(canvas) {
     sun.position.fromArray(light.light_direction).normalize().multiplyScalar(40).add(sun.target.position);
     ambient.color.set(light.ambient_color);
     ambient.intensity = light.ambient_brightness / 64;
-    grid.visible = !!showGrid;
+    grid.visible = !!showGrid && !painting;
+    for (const mesh of meshes.values()) {
+      const active = painting && selected === mesh.name && mesh.geometry.userData.tileset;
+      if (active && !mesh.userData.tiles) {
+        const map = component(
+          actors.find((a) => a.id === selected),
+          "Look",
+        ).visual.tilemap;
+        mesh.add((mesh.userData.tiles = tileGrid(map)));
+      }
+      if (mesh.userData.tiles) mesh.userData.tiles.visible = !!active;
+    }
     const chosen = meshes.get(selected);
-    outline.visible = !!chosen?.visible;
+    outline.visible = !!chosen?.visible && !painting;
     if (outline.visible) outline.box.setFromObject(chosen).expandByScalar(0.025);
     if (!nav.view) nav.reset(world.camera);
     const current = editing && !cameraPreview ? nav.view : gameCamera(actors, meshes, world);
     nav.attach(
-      editing && !cameraPreview && chosen?.visible ? actors.find((a) => a.id === selected) : null,
+      editing && !cameraPreview && !painting && chosen?.visible
+        ? actors.find((a) => a.id === selected)
+        : null,
       tool,
       snap,
     );
@@ -281,6 +313,7 @@ export async function createScene(canvas) {
         project: (local) => vector(local).applyMatrix4(h.object.matrixWorld).project(camera).toArray(),
       };
     },
+    tilePoint: (event, id, map) => tilePoint(cast(event.clientX, event.clientY).ray, meshes.get(id), map),
     terrainPoint: (event, id) => terrainPoint(cast(event.clientX, event.clientY), meshes.get(id)),
     pick: (event) => pick(event)?.object.name,
     fit(id) {
@@ -293,6 +326,12 @@ export async function createScene(canvas) {
         (Math.tan(degToRad(camera.fov) / 2) * Math.min(1, camera.aspect));
       const view = nav.view;
       const dir = vector(view.position).sub(vector(view.look_at)).normalize();
+      const mesh = meshes.get(id);
+      if (mesh?.geometry.userData.tileset) {
+        dir.set(0, 0, 1).applyQuaternion(mesh.quaternion);
+        // Keep the camera's up axis well-defined when looking straight down.
+        if (Math.abs(dir.y) > 0.9999) dir.set(0, Math.sign(dir.y), 0.001).normalize();
+      }
       nav.reset({
         position: dir.multiplyScalar(Math.max(0.1, distance)).add(target).toArray(),
         look_at: target.toArray(),
@@ -313,6 +352,7 @@ export async function createScene(canvas) {
     destroy() {
       for (const mesh of meshes.values()) remove(mesh);
       syncLights([], meshes);
+      sheets.prune(true);
       tracer?.dispose();
       env.dispose();
       nav.dispose();

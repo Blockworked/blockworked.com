@@ -25,7 +25,7 @@ Production `loom.blockworked.com` is reserved for later.
   the scene. Use the scene menu to add, copy, rename, open or delete scenes
   and set the starting scene. A project can contain up to 16 scenes, all
   2D or all 3D. The 2D runtime supports
-  rectangles, circles, sprite sheets, tilemaps, keys, speech and platform physics.
+  rectangles, circles, sprite sheets, tilemaps, keys, speech and Rapier physics.
   The web import format excludes external files and dynamic libraries.
 - Interface uses Blockloom's native widget designer. Game and Devices
   show a passive preview of the layout. Widget actions and bindings do
@@ -46,7 +46,17 @@ and types. Models and palettes can be reused across scenes. Materials
 come from the actors in the project. Applying one copies its current
 settings. The model and voxel tools also put in-use meshes in the tray.
 
-- For 2D, import PNG, JPEG or WebP. The project stores decoded pixels.
+- Use **New folder** and drag assets onto folders, the back arrow or the
+  root button. **Move to folder** works with the keyboard. Double-click a
+  folder to open it. Search and type filters look across the entire project.
+  Press F2 to rename the selection. Remove folders after emptying them.
+  A project holds up to 64 imports and 64 folders.
+- Use **New scene** or open the **Scenes** folder to switch scenes. Select
+  an asset to preview it and follow a **Used by** link to its actor or rig.
+  **Reimport** replaces an image, model or palette across scenes in one
+  undo step. A replacement sheet must fit the existing grid. Animated
+  models must retain the referenced clips and durations.
+- In either dimension, import PNG, JPEG or WebP. The project stores decoded pixels.
   The total image budget is 262,144 pixels, at most 1,024 along either edge.
   The whole project, including the tray, still needs to fit in 2 MiB.
 - On an image actor choose **Add clip**. Set columns and rows to evenly
@@ -64,20 +74,39 @@ settings. The model and voxel tools also put in-use meshes in the tray.
   crossfade. Root motion applies the clip's X and Y travel per pass.
 - A sprite supports 16 clips, 128 frames per clip, 16 states and 16 transitions
   per state. Renaming clips and states updates their links inside the inspector.
-  Update names in scripts separately. Rigs, blend spaces and skeletal
-  layers still need the desktop editor.
+  Update names in scripts separately.
+- Import Spine or DragonBones JSON and the matching loose images into the
+  same tray folder. Use distinct filenames for each region. Double-click
+  the skeleton to apply it to an actor. Select a clip, scrub its timeline
+  or choose a skin in **Skeleton**. The native player solves bones, IK,
+  keyed attachments and pose crossfades. Imported events appear in marker
+  transitions. Covers use the setup pose.
+  Use one armature, up to 128 bones, 64 slots, 16 skins and 16 animations
+  of up to 60 seconds each. The stored rig can use 256 KiB. Use the desktop
+  editor for mesh deformation and animation layers.
+- In **States**, choose **One input** or **Two inputs** under **Blend space**.
+  Set the variables and assign clips to up to 16 points. Drag **Preview X**
+  and **Preview Y** to try the mix without editing the variables. Play reads
+  motor values such as speed or the actor's variables. The player synchronizes
+  clip phases and blends root travel. Skeletal poses use all active points.
+  A sprite sheet draws the two highest-weight frames.
 - For 3D import OBJ or GLB. GPL palettes work in either mode. Use
   **Load palette** or drag a palette to the inspector.
 - Renaming, importing, removing and applying use the shared undo history.
   Replace an asset on its actors before removing it. Unused tray imports
   are part of the saved and published source. Remove private material first.
 
-## 2D tilemaps
+## 2D and 3D tilemaps
 
-Select an image in **Assets** and choose **New tilemap**. The new actor
-starts behind the others. Under **Map and sheet**, set sheet columns and rows
-to divide the image evenly. Map columns and rows control the level size.
-Resizing keeps the overlapping cells from the top left.
+Select an image in **Assets** and choose **New tilemap**. In 2D the new
+actor starts behind the others, with 32-pixel tiles. In 3D it starts as a
+floor with one-metre tiles. Choose **Wall** or **Side wall** under
+**Orientation**, or rotate the actor freely. With the Game canvas focused,
+press **F** to face the selected map. Alt + drag orbits while painting.
+
+Under **Map and sheet**, set sheet columns and rows to divide the image evenly.
+Map columns and rows control the level size. Resizing keeps the overlapping
+cells from the top left.
 
 Choose a tile and drag in Game to paint. Right drag erases, Space + drag
 pans and **Done** returns to moving actors. Undo reverses a whole stroke.
@@ -86,8 +115,9 @@ The brush menu also offers fill, line, rectangle, scatter and pick. Under
 in desktop mask order. Painting that terrain updates adjoining cells.
 
 - **Solid map** adds a static body. Set **Pass through** on decorative tiles.
-  The browser sweeps actor boxes against filled rectangles. Rotated maps
-  work, but actors use axis-aligned collision boxes.
+  Rapier uses the desktop map's merged solid rectangles, rotated and
+  scaled with the actor. In 3D these form a 0.2-metre thick surface at
+  scale 1. In 2D, select **One-way** to let actors jump through from below.
 - **Tile properties** assigns spawn, checkpoint, kill, ladder or water regions.
   For moving water, enter tile numbers such as `3, 4, 5, 4` and set FPS.
   Animations share the running game clock. **Tile at** and **Paint tile**
@@ -95,7 +125,8 @@ in desktop mask order. Painting that terrain updates adjoining cells.
   An ID of -1 erases. Changes during Play reset on Stop.
 - A scene holds up to 4,096 map cells. Each dimension can be up to 256.
   A sheet can contain up to 1,024 tiles. Room guests receive the current
-  tile changes and sprite pose. Tilemaps are currently 2D only.
+  tile changes and animation clock in both dimensions. A 3D map is a flat
+  grid in space. For volumetric blocks, use the voxel tools.
 
 ## 3D scenes
 
@@ -147,15 +178,52 @@ uses physics and gate triggers.
   Four color layers and one grass layer with up to 10,000 blades are supported.
 - **Import model** reads a self-contained OBJ or GLB up to 8 MiB. Meshes
   support up to 16,000 vertices, 24,000 triangles, one embedded color
-  texture and sampled animation clips. Models use box colliders. Mesh
+  texture and sampled animation clips. Models default to box colliders. Mesh
   and graph records travel in the web project. Desktop file-based assets
   still need the original files.
+- Select an animated GLB and choose **Animate from model**. The desktop
+  animation code creates states for up to eight clips of up to 60 seconds
+  each. Idle, walk and run clips form a speed blend when at least two
+  match. A jump clip can transition on the motor's grounded reading.
+  Set marker frames starting at 1. Root travel uses forward and up in 3D.
+  The renderer blends sampled skinned vertex positions. Editing bones,
+  bone masks, 3D IK and ragdolls still require the desktop editor.
 - The self-hosted Three.js bundle loads for 3D and uses WebGPU with a
   WebGL2 fallback. The isolated public player runs the block VM and
   Rapier in Wasm. Only the host simulates online rooms. Guests receive
-  the scene, transforms, camera, lighting and environment changes.
-  Live rig editing, scene transitions and arbitrary plugin scripts
-  remain outside the browser runtime.
+  the scene, transforms, poses, camera, lighting and environment changes.
+  Rooms limit a frame to 32 KiB. Large rig poses can exceed this limit.
+  The web player cannot run arbitrary plugin scripts.
+
+## Physics in 2D and 3D
+
+Game and the web player run Rapier at 60 fixed steps per second. Distances
+are pixels in 2D and metres in 3D. In the **Physics** menu, choose a dynamic
+body to fall or bounce, a static body for scenery or a kinematic body for
+scripted motion. Enter a mass in kilograms or leave it blank to use density.
+Triggers fire contact events without blocking movement. A static 2D body
+can be a one-way platform.
+
+Choose **Convert to colliders** on an existing body, or **Add collider**
+on an actor with no body. Conversion is undoable. The 2D conversion uses
+the default material (0.4 friction and no bounce). A trigger with no
+explicit mass starts at 1 kg. Static 3D scenery uses a collider alone.
+
+- Add up to eight colliders per actor and 128 per scene. Each can follow
+  the appearance or use a separate shape, offset, rotation, layer, mask,
+  trigger, material and query setting. Keep at least one enabled.
+- 2D supports rectangles, circles, capsules, convex polygons, edges and
+  chains. Enter a pair of coordinates per line, up to 64 points.
+  List polygon points counterclockwise. 3D supports boxes, spheres and
+  capsules. Terrain, voxels and tilemaps keep their own collision paths.
+- Expand **Rigidbody** to adjust mass, damping, gravity, collision detection
+  and axis locks. Mesh colliders, parented bodies, custom inertia, project
+  physics materials and the full desktop solver settings remain unsupported.
+
+Use **Cast ray**, **Cast ball**, **Overlap ball** or **Find closest** to
+query the previous fixed step's colliders. Layers, masks, trigger preferences
+and query visibility apply. Each preview keeps its own last hit per actor.
+The browser allows up to 512 queries per step and 64 results per query.
 
 ### Character movement and joints
 
@@ -163,16 +231,16 @@ Select a solid actor in Game and enable **Character controller**. The
 controller replaces its Body with a moving capsule. Set the slope, step
 and collision options, then add editable arrow controls or enable the
 character motor. Use WASD or the arrow keys, Space to jump, Shift to sprint
-and C to crouch. A motor can follow a player seat or script commands.
+and C to crouch. In 2D, enable **Top-down movement** to move in both axes
+without gravity. A motor can follow a player seat or script commands.
 Remote players have arrows and jump. AI ownership, custom layer overrides
 and host gamepad bindings are unavailable.
 
 For objects with physics bodies, **Add joint** connects the selected actor
 to another body or the world. The browser accepts up to eight constraints
-per actor plus one legacy joint. Fixed, hinge, ball, slider, spring,
-distance, wheel and configurable joints use Rapier. Joint blocks read
-motion and force, set motors and react to breaks. Desktop scenes using
-standalone Rigidbody and Collider components need conversion to Body.
+per actor plus one legacy joint. Fixed, hinge, slider, spring, distance,
+wheel and configurable joints work in both dimensions. Ball joints require
+3D. Joint blocks read motion and force, set motors and react to breaks.
 
 ### Ray tracing and device support
 
@@ -316,7 +384,7 @@ GPUI retains control of backend selection.
 
 The build stages a self-hosted 3D renderer, generated glue and a gzipped module.
 Use `npm run build:3d` after editing the renderer alone. Run
-`LOOM_3D_WEBGPU=1 node --test test-browser/{assets,tilemap,scene3d,scenes,models,graph,navigation,terrain,starters,controller,joints,plugins,tracing}.test.js` for Chromium's
+`LOOM_3D_WEBGPU=1 node --test test-browser/{assets,library,rig,bodies,tilemap,tilemap3d,scene3d,scenes,models,graph,navigation,terrain,starters,controller,joints,plugins,tracing}.test.js` for Chromium's
 software Vulkan WebGPU path in addition to the WebGL2 browser suite. The loader
 decompresses a binary stream and feeds Wasm directly to wasm-bindgen.
 Keep the compressed file below the [Workers asset limit](https://developers.cloudflare.com/workers/platform/limits/).

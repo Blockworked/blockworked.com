@@ -88,3 +88,90 @@ test("dense mesh covers use one bounded silhouette and preserve the opening tint
   assert.equal(polygons.length, 2);
   assert.ok(polygons.some(([points, color]) => points.length === 4 && /^#..0000$/.test(color)));
 });
+
+test("A model pose blends local clip times and samples the end of one-shot clips", async () => {
+  const { geometry, visual } = await create("Slide.glb", triangleGLB());
+  const mesh = { geometry, material: {} };
+  const x = (pose) => {
+    animateModel(mesh, visual, 0, pose);
+    return geometry.attributes.position.getX(0);
+  };
+  const first = x([["Slide", 0, 1]]);
+  const last = x([["Slide", 1, 1]]);
+  assert.ok(Math.abs(last - first - 0.5) < 0.001);
+  assert.equal(
+    x([
+      ["Slide", 0, 0.75],
+      ["Slide", 1, 0.25],
+    ]),
+    first + 0.125,
+  );
+  assert.equal(
+    x([
+      ["Slide", 1, 0.25],
+      ["Slide", 0, 0.75],
+    ]),
+    first + 0.125,
+  );
+});
+
+test("The native motor blend drives model playback and room samples stay bounded", async (t) => {
+  const { existsSync, readFileSync } = await import("node:fs");
+  const bundle = new URL("../public/blockloom_web.bin", import.meta.url);
+  if (!existsSync(bundle)) return t.skip("Build the web editor first");
+  const { gunzipSync } = await import("node:zlib");
+  globalThis.document = { getElementById: () => null };
+  t.after(() => delete globalThis.document);
+  const wasm = await import("../public/blockloom_web.js");
+  await wasm.default({ module_or_path: gunzipSync(readFileSync(bundle)) });
+  const { validTransformTail } = await import("../public/scene-frame.js");
+  const { project } = await create(
+    "Motor.glb",
+    triangleGLB((doc) => {
+      doc.animations = ["Idle", "Run"].map((name) => ({ ...doc.animations[0], name }));
+    }),
+  );
+  const animation = JSON.parse(
+    wasm.model_states(JSON.stringify(["Idle", "Run"].map((name) => ({ name, seconds: 1 }))), 5, 8),
+  );
+  assert.equal(animation.initial, "Locomotion");
+  const actor = project.actors[0];
+  actor.components.push({ component: "Animation", animation });
+  const space = animation.states[0].blend;
+  space.points[0].x = -8;
+  validateProject(project, { publish: true });
+  const vm = new wasm.Preview(JSON.stringify(project));
+  t.after(() => vm.free());
+  const pose = JSON.parse(vm.step(1 / 60, "[]"))[0].modelPose;
+  assert.deepEqual(
+    pose.map(([name, , w]) => [name, w]),
+    [
+      ["Idle", 0.5],
+      ["Run", 0.5],
+    ],
+  );
+  assert.ok(pose[0][1] > 0 && pose[0][1] === pose[1][1]);
+  const row = Array(13).fill(0);
+  assert.ok(
+    validTransformTail(
+      [
+        ...row,
+        [
+          [0, 0.1, 0.5],
+          [1, 0.1, 0.5],
+        ],
+      ],
+      true,
+    ),
+  );
+  for (const sample of [
+    [16, 0, 1],
+    [0, -1, 1],
+    [0, 0, 1.1],
+    ["clip", 0, 1],
+    [1, 0, 1, "x"],
+  ])
+    assert.ok(!validTransformTail([...row, [sample]], true));
+  animation.clips[0].seconds = 12;
+  assert.throws(() => validateProject(project, { publish: true }));
+});

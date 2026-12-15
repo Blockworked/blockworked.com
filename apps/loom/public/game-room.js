@@ -34,15 +34,11 @@ function snapshot(actor, threeD, source) {
     component(actor, "Render")?.visible !== false,
     color(tint) ? tint : "#000000",
     JSON.stringify(say).length > 120 ? say.slice(0, 40).toWellFormed() : say,
-    ...(!threeD && Number.isInteger(actor.sprite)
-      ? [actor.sprite, actor.spriteClip ?? 0, ...(actor.spriteFade ?? []).map(pack)]
-      : []),
-    ...(look.tilemap
-      ? [
-          pack(actor.tileTime ?? 0),
-          mapFrame(look.tilemap.tiles, component(source, "Look").visual.tilemap.tiles),
-        ]
-      : []),
+    ...(!threeD && actor.rigPose
+      ? [actor.rigPose.map((part) => part.map(pack))]
+      : !threeD && Number.isInteger(actor.sprite)
+        ? [actor.sprite, actor.spriteClip ?? 0, ...(actor.spriteFade ?? []).map(pack)]
+        : []),
     ...(threeD ? [rotation[0], rotation[1], stretch[2]].map(pack) : []),
     ...(threeD && (camera || light || material)
       ? [
@@ -52,6 +48,23 @@ function snapshot(actor, threeD, source) {
           light?.intensity ?? 0,
           material?.emissive_energy ?? 0,
         ].map(pack)
+      : []),
+    ...(threeD && actor.modelPose
+      ? [
+          actor.modelPose.map(([name, time, weight]) => [
+            component(source, "Animation").animation.clips.findIndex(
+              (c) => (c.rig_animation || c.name) === name,
+            ),
+            pack(time),
+            pack(weight),
+          ]),
+        ]
+      : []),
+    ...(look.tilemap
+      ? [
+          pack(actor.tileTime ?? 0),
+          mapFrame(look.tilemap.tiles, component(source, "Look").visual.tilemap.tiles),
+        ]
       : []),
   ];
 }
@@ -73,20 +86,38 @@ function applyFrame(actors, rows, threeD, source) {
     place.scale = scale;
     place.stretch = [sx, sy, threeD ? row[12] : 1];
     const look = component(actor, "Look").visual;
-    if (look.shape === "Model") look.tint = tint;
-    else if (look.shape === "Image") {
+    const modelPose = threeD && Array.isArray(row.at(-1));
+    if (modelPose && look.shape !== "Model") return false;
+    if (look.shape === "Model") {
+      if (typeof row.at(-1) === "string") return false;
+      look.tint = tint;
+      actor.modelPose = [];
+      if (modelPose) {
+        const spec = component(source[i], "Animation")?.animation;
+        if (!spec) return false;
+        for (const [index, time, weight] of row.at(-1)) {
+          const clip = spec.clips[index];
+          if (!clip || time > clip.seconds + 0.001) return false;
+          actor.modelPose.push([clip.rig_animation || clip.name, time, weight]);
+        }
+      }
+    } else if (look.shape === "Image") {
       if (typeof row[11] === "string") return false;
-      actor.sprite = row[10] ?? 0;
+      if (Array.isArray(row[10])) {
+        if (!component(actor, "Animation")?.animation.rig) return false;
+        actor.rigPose = row[10];
+      } else actor.sprite = row[10] ?? 0;
       actor.spriteClip = row[11] ?? 0;
       actor.spriteFade = row.length === 15 ? row.slice(12) : undefined;
     } else if (look.tilemap) {
+      if (threeD ? ![15, 20].includes(row.length) : row.length !== 12) return false;
       const base = component(source[i], "Look").visual.tilemap;
-      const cells = readMapFrame(row[11], base);
+      const cells = readMapFrame(row.at(-1), base);
       if (!cells) return false;
       look.tilemap.tiles = cells;
-      actor.tileTime = row[10];
+      actor.tileTime = row.at(-2);
     } else look.color = tint;
-    if (row.length === 18) {
+    if (row.length === (look.tilemap ? 20 : modelPose ? 19 : 18)) {
       const camera = component(actor, "Camera")?.camera;
       if (camera) Object.assign(camera, { view: cameraViews[row[13]], pitch: row[14], fov: row[15] });
       const light = component(actor, "Light")?.light;

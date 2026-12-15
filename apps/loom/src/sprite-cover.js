@@ -1,3 +1,4 @@
+import { rigFrame } from "../public/rig.js";
 import { mapSize, animatedTiles } from "../public/sprites.js";
 import { library, unpack } from "../public/model-data.js";
 
@@ -10,14 +11,18 @@ export function spriteCover(project) {
     a.components.some((c) => c.visual?.shape === "Image" || c.visual?.tilemap),
   ).length;
   const resolution = Math.floor(Math.sqrt(576 / Math.max(1, count)));
-  return (shapes, visual, place, sheet, layer) => {
+  const read = (path) => {
+    if (!decoded.has(path)) decoded.set(path, unpack(images[path].pixels, Uint8Array));
+    return decoded.get(path);
+  };
+  return (shapes, visual, place, sheet, layer, rig) => {
     const map = visual.tilemap;
     const path = map?.tileset ?? visual.path;
     const size = map ? mapSize(map) : visual.size;
     const animated = map && animatedTiles(map);
-    const item = images[path];
-    if (!decoded.has(path)) decoded.set(path, unpack(item.pixels, Uint8Array));
-    const data = decoded.get(path);
+    const item = rig ? { width: resolution, height: resolution } : images[path];
+    const data = rig ? rigPixels(images[rig], images, read, resolution) : read(path);
+    if (rig) sheet = null;
     const columns = map?.sheet_columns ?? sheet?.columns ?? 1;
     const rows = map?.sheet_rows ?? sheet?.rows ?? 1;
     const width = item.width / columns,
@@ -60,4 +65,34 @@ export function spriteCover(project) {
       }
     }
   };
+}
+
+// Composite into the cover's fixed sample grid, independent of bone count.
+function rigPixels(rig, images, read, size) {
+  const frame = rigFrame(rig, images);
+  const result = new Uint8ClampedArray(size * size * 4);
+  for (const [i, x, y, a, b, c, d, tw, th, r, g, blue, alpha] of rig.setup) {
+    const id = frame.ids[i],
+      image = images[id],
+      source = read(id);
+    const det = a * d - b * c;
+    if (Math.abs(det) < 1e-8 || alpha <= 0) continue;
+    for (let row = 0; row < size; row++) {
+      const v = frame.y - y + (0.5 - (row + 0.5) / size) * frame.height;
+      for (let col = 0; col < size; col++) {
+        const u = frame.x - x + ((col + 0.5) / size - 0.5) * frame.width;
+        const tx = Math.floor((0.5 + (d * u - c * v) / (det * (tw || image.width))) * image.width);
+        const ty = Math.floor((0.5 + (b * u - a * v) / (det * (th || image.height))) * image.height);
+        if (tx < 0 || tx >= image.width || ty < 0 || ty >= image.height) continue;
+        const src = (ty * image.width + tx) * 4,
+          dest = (row * size + col) * 4;
+        if (source[src + 3] * alpha < 128) continue;
+        result[dest] = source[src] * r;
+        result[dest + 1] = source[src + 1] * g;
+        result[dest + 2] = source[src + 2] * blue;
+        result[dest + 3] = 255;
+      }
+    }
+  }
+  return result;
 }

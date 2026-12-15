@@ -1,3 +1,5 @@
+import { mountBodies } from "./bodies.js";
+import { validateSceneBodies } from "./body-data.js";
 import { mountTilemap } from "./tilemap.js";
 import { mapSize } from "./sprites.js";
 import { mountClips } from "./clips.js";
@@ -42,12 +44,14 @@ function editProperty(draft, key, value) {
       "gravity_scale",
       "lock_rotation",
       "density",
+      "mass",
+      "one_way",
       "trigger",
       "collision_layer",
       "collision_mask",
     ].includes(key)
   ) {
-    physics[key] = value;
+    physics[key] = key === "mass" && !Number.isFinite(value) ? null : value;
     return;
   }
   if (["light_color", "ambient_color", "illuminance", "ambient_brightness"].includes(key)) {
@@ -57,7 +61,8 @@ function editProperty(draft, key, value) {
   if (/^(gravity|sun)[XYZ]$/.test(key)) {
     const vector = key.startsWith("sun") ? world.lighting.light_direction : world.gravity;
     vector["XYZ".indexOf(key.at(-1))] = value;
-    if (!Math.hypot(...world.lighting.light_direction)) throw new Error("Choose a light direction.");
+    if (key.startsWith("sun") && !Math.hypot(...world.lighting.light_direction))
+      throw new Error("Choose a light direction.");
     return;
   }
   switch (key) {
@@ -102,6 +107,7 @@ function editProperty(draft, key, value) {
         throw Error("Remove the character controller before switching to a plane.");
       if (look.shape === value) return;
       if (world.mode === "ThreeD") {
+        actor.components = actor.components.filter((c) => c.component !== "Animation");
         component(actor, "Look").visual = primitive(value, look.tint ?? look.color);
         break;
       }
@@ -196,9 +202,32 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
   const find = (selector) => root.querySelector(selector);
   const canvas = find("canvas"),
     fields = find("fieldset");
+  const numeric = (name, label, min = -1e6, max = 1e6) =>
+    `<label>${label}<input name="${name}" type="number" min="${min}" max="${max}" step="any" required></label>`;
+  fields.elements.background.parentElement.insertAdjacentHTML(
+    "beforebegin",
+    `
+      <label class="game-wide game-background">Physics<select name="body">
+        <option>None</option><option>Static</option><option>Dynamic</option><option>Kinematic</option>
+      </select></label>
+      ${numeric("friction", "Friction", 0, 10)}${numeric("restitution", "Bounce", 0, 1)}
+      ${numeric("gravity_scale", "Gravity scale", -100, 100)}
+      ${numeric("density", "Density", 0.001, 10000)}
+      <label>Mass (kg)<input name="mass" type="number" placeholder="Auto" min="0.001" max="1000000" step="any"></label>
+      <label class="game-visible"><input name="one_way" type="checkbox">One-way</label>
+      <label class="game-visible"><input name="trigger" type="checkbox">Trigger</label>
+      <label class="game-visible"><input name="lock_rotation" type="checkbox">Lock rotation</label>
+      ${numeric("collision_layer", "Physics layer", 1, 8)}${numeric("collision_mask", "Mask", 0, 255)}`,
+  );
+  fields.elements.collision_layer.step = "1";
+  fields.elements.collision_mask.step = "1";
+  if (!threeD) {
+    fields.insertAdjacentHTML(
+      "beforeend",
+      numeric("gravityX", "Gravity X", -100000, 100000) + numeric("gravityY", "Gravity Y", -100000, 100000),
+    );
+  }
   if (threeD) {
-    const numeric = (name, label, min = -1e6, max = 1e6) =>
-      `<label>${label}<input name="${name}" type="number" min="${min}" max="${max}" step="any" required></label>`;
     const vector = (name, title) =>
       ["X", "Y", "Z"].map((axis) => numeric(name + axis, title + " " + axis, -100000, 100000)).join("");
     const shape = fields.elements.shape;
@@ -217,21 +246,6 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       numeric("depth", "Depth", 0.001, 100000),
     );
     fields.elements.layer.parentElement.remove();
-    fields.elements.background.parentElement.insertAdjacentHTML(
-      "beforebegin",
-      `
-      <label class="game-wide game-background">Physics<select name="body">
-        <option>None</option><option>Static</option><option>Dynamic</option><option>Kinematic</option>
-      </select></label>
-      ${numeric("friction", "Friction", 0, 10)}${numeric("restitution", "Bounce", 0, 1)}
-      ${numeric("gravity_scale", "Gravity scale", -100, 100)}
-      ${numeric("density", "Density", 0.001, 10000)}
-      <label class="game-visible"><input name="trigger" type="checkbox">Trigger</label>
-      <label class="game-visible"><input name="lock_rotation" type="checkbox">Lock rotation</label>
-      ${numeric("collision_layer", "Layer", 1, 8)}${numeric("collision_mask", "Mask", 0, 255)}`,
-    );
-    fields.elements.collision_layer.step = "1";
-    fields.elements.collision_mask.step = "1";
     fields.insertAdjacentHTML(
       "beforeend",
       `
@@ -291,6 +305,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     cameraPreview = false,
     lastFly = 0;
   const options = {
+    threeD,
     root,
     canvas,
     fields,
@@ -308,11 +323,12 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
   };
   const clips = threeD ? null : mountClips(options);
   const paletteColors = mountPalette(options);
-  const tiles = threeD ? null : mountTilemap(options);
+  const tiles = mountTilemap(options);
   const inspectModel = threeD ? installModels(options) : null;
   const voxel = threeD ? mountVoxel(options) : null;
-  const controller = threeD ? mountController(options) : null;
-  const joints = threeD ? mountJoints(options) : null;
+  const controller = mountController(options);
+  const joints = mountJoints(options);
+  const bodies = mountBodies(options);
   const surfaces = threeD ? mountSurfaces(options) : null;
   const environment = threeD ? installEnvironment(fields, change, renderer.tracing) : null;
   const terrain = threeD ? mountTerrain(options) : null;
@@ -327,6 +343,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     if (name === "snap") snap = !snap;
     else if (name === "camera") cameraPreview = !cameraPreview;
     else {
+      tiles.finish();
       mode = name;
       cameraPreview = false;
     }
@@ -346,7 +363,8 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     active.world = world;
     if (threeD) pruneModels(next.project);
     try {
-      if (threeD) reconcileJoints(actors);
+      reconcileJoints(actors);
+      validateSceneBodies(actors, threeD);
       commit(next);
       draft = getDraft();
       report();
@@ -402,7 +420,21 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
               ? "Drag to orbit. Press W to move objects."
               : "Space + drag pans. Alt orbits. Right drag looks around."
         : "Drag an actor to move it. Drag the background to pan.";
+    const body = component(actor, "Body")?.physics;
     const values = {
+      body: look.tilemap ? undefined : (body?.body ?? "None"),
+      friction: body?.friction,
+      restitution: body?.restitution,
+      density: body?.mass == null ? body?.density : undefined,
+      mass: body?.body === "Dynamic" ? (body.mass ?? "") : undefined,
+      one_way: !threeD && body?.body === "Static" ? body.one_way : undefined,
+      trigger: body?.trigger,
+      collision_layer: body?.collision_layer,
+      collision_mask: body?.collision_mask,
+      gravity_scale: body?.gravity_scale,
+      lock_rotation: body?.lock_rotation,
+      gravityX: draft.project.world.gravity[0],
+      gravityY: draft.project.world.gravity[1],
       name: actor.name,
       x: place.position[0],
       y: place.position[1],
@@ -419,21 +451,11 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     };
     if (threeD) {
       const { lighting, gravity } = draft.project.world;
-      const body = component(actor, "Body")?.physics;
       Object.assign(values, {
         z: place.position[2],
         rx: place.rotation[0],
         ry: place.rotation[1],
         depth: (look.size ?? look.scale)?.[look.shape === "Plane" ? 1 : 2],
-        body: body?.body ?? "None",
-        friction: body?.friction,
-        restitution: body?.restitution,
-        density: body?.density,
-        trigger: body?.trigger,
-        collision_layer: body?.collision_layer,
-        collision_mask: body?.collision_mask,
-        gravity_scale: body?.gravity_scale,
-        lock_rotation: body?.lock_rotation,
         light_color: lighting.light_color,
         ambient_color: lighting.ambient_color,
         illuminance: lighting.illuminance,
@@ -445,20 +467,25 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       }
     }
     for (const input of fields.elements) {
+      if (input.closest(".body-editor")) continue;
       const value = values[input.name];
       input.parentElement.hidden = value === undefined;
       if (input.type === "checkbox") input.checked = value;
       else if (input.type !== "color" || value !== undefined) input.value = value ?? "";
     }
     inspectModel?.(draft);
-    tiles?.inspect(actor, running);
+    tiles.inspect(actor, running || cameraPreview);
     if (!running && tiles?.loading) hint.textContent = "Loading tile brushes…";
-    if (tiles?.painting) hint.textContent = "Drag to paint. Right drag erases. Space + drag pans.";
+    if (tiles.painting)
+      hint.textContent = threeD
+        ? "Drag to paint. Right drag erases. F faces the map. Alt orbits."
+        : "Drag to paint. Right drag erases. Space + drag pans.";
     clips?.(actor, running);
     paletteColors(actor, running);
     surfaces?.(actor, running);
-    joints?.(actor, running);
-    controller?.(actor, running);
+    bodies(actor, running);
+    joints(actor, running);
+    controller(actor, running);
     voxel?.(actor, running);
     environment?.(draft.project.world, running);
     terrain?.inspect(actor, running);
@@ -566,6 +593,8 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
         renderer.fly(keys, Math.min(0.1, (time - lastFly) / 1000));
         lastFly = time;
       }
+      if (!runtime && inspectModel?.preview) scene = inspectModel.preview(scene, time);
+      if (!runtime && clips?.preview) scene = clips.preview(scene);
       renderer.draw(scene, {
         tool: mode,
         snap,
@@ -729,9 +758,15 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     const x = center[0] + (event.clientX - rect.left - rect.width / 2) / zoom;
     const y = center[1] - (event.clientY - rect.top - rect.height / 2) / zoom;
     if (tiles?.loading && event.button !== 1 && !keys.has("Space")) return;
-    if (tiles?.painting && !keys.has("Space") && !event.shiftKey && event.button !== 1) {
+    if (
+      tiles.painting &&
+      !keys.has("Space") &&
+      !event.shiftKey &&
+      !(threeD && event.altKey) &&
+      event.button !== 1
+    ) {
       const next = structuredClone(draft);
-      const paint = tiles.begin(next, x, y, event.button === 2);
+      const paint = tiles.begin(next, x, y, event.button === 2, event);
       if (!paint) return;
       gesture = { next, paint, pointerId: event.pointerId };
       canvas.setPointerCapture(event.pointerId);
@@ -775,6 +810,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
         gesture.paint(
           center[0] + (event.clientX - rect.left - rect.width / 2) / zoom,
           center[1] - (event.clientY - rect.top - rect.height / 2) / zoom,
+          event,
         );
         gesture.moved = true;
         schedule();
@@ -908,6 +944,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       disposed = true;
       stop();
       events.abort();
+      clips?.dispose();
       resize.disconnect();
       cancelAnimationFrame(frame);
       renderer.destroy();

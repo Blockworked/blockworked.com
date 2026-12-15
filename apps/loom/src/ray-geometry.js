@@ -69,6 +69,7 @@ export function packGeometry(geometry) {
   write(0, size);
   geometry.userData.rayFaces = ids;
   geometry.userData.rayVersion = position.version;
+  geometry.userData.rayUv = uv?.version;
   return new Float32Array(bytes);
 }
 
@@ -76,7 +77,11 @@ export function packGeometry(geometry) {
 export function refitGeometry(geo) {
   const pos = geo.attributes.position;
   const { rayTree: data, rayFaces } = geo.userData;
-  if (pos.version === geo.userData.rayVersion) return false;
+  const uv = geo.userData.map && geo.attributes.uv;
+  const moved = pos.version !== geo.userData.rayVersion;
+  const animated = geo.userData.rayUv !== uv?.version;
+  if (!moved && !animated) return false;
+  geo.userData.rayUv = uv?.version;
   geo.userData.rayVersion = pos.version;
   const stride = geo.userData.map ? 20 : 12;
   const vertices = pos.array,
@@ -88,19 +93,28 @@ export function refitGeometry(geo) {
     if (count === 0) {
       const second = refit(first),
         end = refit(second);
+      if (!moved) return end;
       for (let axis = 0; axis < 3; axis++) {
         data[at + axis] = Math.min(data[first + axis], data[second + axis]);
         data[at + 4 + axis] = Math.max(data[first + 4 + axis], data[second + 4 + axis]);
       }
       return end;
     }
-    data.fill(Infinity, at, at + 3);
-    data.fill(-Infinity, at + 4, at + 7);
+    if (moved) {
+      data.fill(Infinity, at, at + 3);
+      data.fill(-Infinity, at + 4, at + 7);
+    }
     for (let n = 0; n < count; n++) {
       const triangle = rayFaces[cursor++] * 3;
       const dst = first + stride * n;
       for (let v = 0; v < 3; v++) {
-        const offset = (index ? index[triangle + v] : triangle + v) * 3;
+        const vertex = index ? index[triangle + v] : triangle + v;
+        const offset = vertex * 3;
+        if (animated) {
+          data[dst + 12 + 2 * v] = uv.getX(vertex);
+          data[dst + 13 + 2 * v] = uv.getY(vertex);
+        }
+        if (!moved) continue;
         for (let axis = 0; axis < 3; axis++) {
           const x = vertices[offset + axis];
           data[dst + 4 * v + axis] = v === 0 ? x : x - data[dst + axis];

@@ -1,3 +1,4 @@
+import { validateSceneBodies } from "../public/body-data.js";
 import { validateJoints } from "./validate-joints.js";
 import { validateController } from "./validate-controller.js";
 import { validateModels } from "../public/model-data.js";
@@ -99,12 +100,16 @@ function position(v) {
   }
 }
 
-function animationSpec(spec) {
+function animationSpec(spec, threeD) {
   const fold = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
-  const { clips, states, initial, crossfade } = spec;
+  const { clips, states, initial, crossfade, rig, skin } = spec;
+  check(rig === "" || (!threeD && typeof rig === "string" && /^rig-[a-f0-9]{32}$/.test(rig)));
+  if (skin !== "") {
+    check(!!rig);
+    name(skin);
+  }
   check(
-    list(clips, 16).length &&
-      same(spec, { clips, states, initial, crossfade, rig: "", skin: "", slot_tints: [] }),
+    list(clips, 16).length && same(spec, { clips, states, initial, crossfade, rig, skin, slot_tints: [] }),
   );
   number(crossfade, 10);
   check(crossfade >= 0);
@@ -113,6 +118,10 @@ function animationSpec(spec) {
     const { name: label, sheet, fps, loop_mode, markers, durations } = clip;
     name(label);
     point(clip.motion, 2, 1000);
+    if (clip.rig_animation !== "") {
+      check(threeD || !!rig);
+      name(clip.rig_animation);
+    }
     check(
       same(clip, {
         name: label,
@@ -123,29 +132,37 @@ function animationSpec(spec) {
         durations,
         frames: [],
         motion: clip.motion,
-        rig_animation: "",
-        seconds: 0,
+        rig_animation: clip.rig_animation,
+        seconds: threeD ? clip.seconds : 0,
       }),
     );
-    object(sheet, "columns rows first count image");
-    const { columns, rows, first, count } = sheet;
-    check(
-      [columns, rows, first, count].every(Number.isInteger) &&
-        columns >= 1 &&
-        columns <= 64 &&
-        rows >= 1 &&
-        rows <= 64 &&
-        first >= 0 &&
-        count >= 1 &&
-        count <= 128 &&
-        first + count <= columns * rows,
-    );
+    let count;
+    if (threeD) {
+      number(clip.seconds, 60);
+      check(sheet === null && clip.seconds >= 0.001 && list(durations, 0).length === 0);
+      count = Math.ceil(clip.seconds * fps);
+    } else {
+      object(sheet, "columns rows first count image");
+      const { columns, rows, first } = sheet;
+      count = sheet.count;
+      check(
+        [columns, rows, first, count].every(Number.isInteger) &&
+          columns >= 1 &&
+          columns <= 64 &&
+          rows >= 1 &&
+          rows <= 64 &&
+          first >= 0 &&
+          count >= 1 &&
+          count <= 128 &&
+          first + count <= columns * rows,
+      );
+    }
     check(
       ["Once", "Loop", "PingPong"].includes(loop_mode) && Number.isFinite(fps) && fps >= 0.1 && fps <= 60,
     );
     for (const secs of list(durations, count))
       check(Number.isFinite(secs) && (secs === 0 || (secs >= 0.016 && secs <= 60)));
-    for (const marker of list(markers, count)) {
+    for (const marker of list(markers, Math.min(count, 128))) {
       object(marker, "name frame");
       name(marker.name);
       check(Number.isInteger(marker.frame) && marker.frame >= 0 && marker.frame < count);
@@ -157,7 +174,20 @@ function animationSpec(spec) {
   }
   const targets = new Set();
   for (const state of list(states, 16)) {
-    object(state, "name clip speed next transitions root_motion");
+    object(state, "name clip speed next transitions root_motion", "blend");
+    if (Object.hasOwn(state, "blend")) {
+      const space = state.blend;
+      object(space, "x y points");
+      name(space.x);
+      if (space.y !== "") name(space.y);
+      check(list(space.points, 16).length > 0);
+      for (const p of space.points) {
+        object(p, "clip x y");
+        check(labels.has(p.clip));
+        number(p.x);
+        number(p.y);
+      }
+    }
     name(state.name);
     number(state.speed, 8);
     check(state.speed >= 0 && typeof state.root_motion === "boolean" && labels.has(state.clip));
@@ -240,18 +270,19 @@ function tilemap(m) {
 function components(owner, threeD, scene) {
   const items = owner.components;
   const seen = new Set();
-  for (const c of list(items, threeD ? 18 : 5)) {
-    check(c && (!seen.has(c.component) || c.component === "Constraint"));
+  for (const c of list(items, 26)) {
+    check(c && (!seen.has(c.component) || ["Constraint", "Collider"].includes(c.component)));
     seen.add(c.component);
     switch (c.component) {
+      case "Rigidbody":
+      case "Collider":
+        break;
       case "CharacterMotor":
       case "CharacterController":
-        check(threeD);
         validateController(c, owner, scene);
         break;
       case "Joint":
       case "Constraint":
-        check(threeD);
         validateJoints(c, owner, scene);
         break;
       case "Material":
@@ -272,17 +303,21 @@ function components(owner, threeD, scene) {
         if (Object.hasOwn(c.placement, "stretch")) point(c.placement.stretch, 3, 1000);
         break;
       case "Animation":
-        check(!threeD);
         object(c, "component animation");
-        animationSpec(c.animation);
+        animationSpec(c.animation, threeD);
         break;
       case "Look": {
         object(c, "component visual");
         const v = c.visual;
         if (threeD && v?.shape === "Model") break;
-        if (!threeD && v?.shape === "Tilemap") {
+        if (v?.shape === "Tilemap") {
           object(v, "shape tilemap");
           tilemap(v.tilemap);
+          if (threeD) {
+            const body = items.find((part) => part?.component === "Body");
+            check(v.tilemap.solid ? body?.physics?.body === "Static" : !body);
+            check(!items.some((part) => part?.component === "CharacterController"));
+          }
           break;
         }
         if (!threeD && v?.shape === "Image") {
@@ -313,42 +348,50 @@ function components(owner, threeD, scene) {
         object(c, "component visible layer");
         check(typeof c.visible === "boolean" && Number.isInteger(c.layer) && Math.abs(c.layer) <= 32767);
         break;
-      case "Body":
-        if (threeD) {
-          const {
-            body,
-            lock_rotation,
-            friction,
-            restitution,
-            gravity_scale,
-            density,
-            trigger,
-            collision_layer,
-            collision_mask,
-          } = c.physics ?? {};
-          check(["Static", "Dynamic", "Kinematic"].includes(body) && typeof lock_rotation === "boolean");
-          number(density, 10000);
-          check(density >= 0.001 && typeof trigger === "boolean");
-          check(Number.isInteger(collision_layer) && collision_layer >= 1 && collision_layer <= 8);
-          check(Number.isInteger(collision_mask) && collision_mask >= 0 && collision_mask <= 255);
-          number(friction, 10);
-          number(restitution, 1);
-          number(gravity_scale, 100);
-          check(friction >= 0 && restitution >= 0);
-          const expected = bodyComponent(body);
-          Object.assign(expected.physics, {
-            lock_rotation,
-            friction,
-            restitution,
-            gravity_scale,
-            density,
-            trigger,
-            collision_layer,
-            collision_mask,
-          });
-          check(same(c, expected));
-        } else check(starter.actors.some((a) => a.components.some((x) => same(x, c))));
+      case "Body": {
+        const {
+          body,
+          lock_rotation,
+          friction,
+          restitution,
+          gravity_scale,
+          density,
+          mass,
+          one_way,
+          trigger,
+          collision_layer,
+          collision_mask,
+        } = c.physics ?? {};
+        check(["Static", "Dynamic", "Kinematic"].includes(body) && typeof lock_rotation === "boolean");
+        number(density, 10000);
+        check(typeof one_way === "boolean" && (!one_way || (!threeD && body === "Static")));
+        if (mass !== null) {
+          number(mass, 1e6);
+          check(mass >= 0.001);
+        }
+        check(density >= 0.001 && typeof trigger === "boolean");
+        check(Number.isInteger(collision_layer) && collision_layer >= 1 && collision_layer <= 8);
+        check(Number.isInteger(collision_mask) && collision_mask >= 0 && collision_mask <= 255);
+        number(friction, 10);
+        number(restitution, 1);
+        number(gravity_scale, 100);
+        check(friction >= 0 && restitution >= 0);
+        const expected = bodyComponent(body);
+        Object.assign(expected.physics, {
+          lock_rotation,
+          friction,
+          restitution,
+          gravity_scale,
+          density,
+          mass,
+          one_way,
+          trigger,
+          collision_layer,
+          collision_mask,
+        });
+        check(same(c, expected));
         break;
+      }
       default:
         throw new Error(invalid);
     }
@@ -960,5 +1003,6 @@ function sceneDocument(project, ids) {
     check(!ids.has(a.id));
     ids.add(a.id);
   }
+  validateSceneBodies(project.actors, threeD);
   check(project.actors.length > 0 && count.Terrain <= 4 && count.Light <= 8 && count.Camera <= 1);
 }
