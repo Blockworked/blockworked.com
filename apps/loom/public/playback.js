@@ -16,8 +16,9 @@ export function playbackScenes(project) {
       if (!scene || !Array.isArray(actors) || actors.length !== scene.actors.length || actors.length > 128)
         throw new Error("Invalid scene frame");
       if (environment) {
-        const [post, fog] = JSON.parse(environment);
+        const [post, fog, tracing] = JSON.parse(environment);
         scene.world = { ...scene.world, post, fog };
+        if (tracing) scene.world.lighting = { ...scene.world.lighting, ray_tracing: tracing };
       }
       for (const [i, component] of terrain[index]) actors[i].components.push(component);
       return actors;

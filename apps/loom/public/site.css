@@ -796,3 +796,12 @@ dialog .consent input {
 }
 .starter h3 .dimension { font-size: 12px; font-weight: 500; color: var(--dim); margin-left: auto; margin-right: 8px; }
 @media (min-width: 900px) { .gallery:has(.starter) { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+.device-requirement {
+  display: grid;
+  gap: 6px;
+  margin: 18px 0;
+  font-size: 0.925rem;
+}
+.device-requirement label { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.device-requirement input { margin: 0; width: 16px; height: 16px; accent-color: var(--accent); }
+.device-requirement span { color: var(--dim); }

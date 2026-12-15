@@ -75,7 +75,8 @@ test("create, edit, publish, and join a 3D project", async (t) => {
   await click(host, "Undo");
   await click(host, "Game");
   const game = host.getByLabel("Game view", { exact: true });
-  const field = (name) => host.locator('.game-properties [name="' + name + '"]');
+  const field = (name) =>
+    host.locator('.game-properties [aria-label="Actor and world"] [name="' + name + '"]');
   await host.getByText(process.env.LOOM_3D_WEBGPU ? "WebGPU" : "WebGL2", { exact: true }).waitFor();
   const start = await waitForBlue(game, () => true);
   const box = await game.boundingBox();
@@ -136,6 +137,7 @@ test("create, edit, publish, and join a 3D project", async (t) => {
   const visitor = await page();
   await visitor.goto(origin + link);
   await click(visitor, "Play solo");
+  assert.equal(await visitor.locator(".device-requirement").count(), 0);
   const playing = (p) => p.getByLabel("Playing project");
   await waitForBlue(playing(visitor), ({ y, height }) => y > height * 0.4);
   assert.equal(await visitor.locator('iframe[sandbox="allow-scripts"]').count(), 1);

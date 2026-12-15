@@ -1,3 +1,4 @@
+import { usesTracing } from "./requirements.js";
 import { cameraViews, validTransformTail, validEnvironmentRow } from "./scene-frame.js";
 import { icon } from "./icons.js";
 import { playShared, playerView } from "./player.js";
@@ -181,7 +182,7 @@ function gamepad(pad, canvas, signal, send) {
   return () => current;
 }
 
-export function openGameRoom({ main, item, room, csrf, share }) {
+export function openGameRoom({ main, item, room, csrf, share, tracing }) {
   const game = "/?share=" + encodeURIComponent(share);
   const inviteUrl = location.origin + game + "#room=" + room;
   const url = new URL("/api/rooms/" + room + "/socket", location.origin);
@@ -194,6 +195,7 @@ export function openGameRoom({ main, item, room, csrf, share }) {
   const retry = button("Reconnect", "refresh-cw", connect);
   const toolbar = el("div", "tools", pad, retry);
   const stage = el("div", "play-stage", el("div", "online-bar", status), scene, toolbar);
+  if (tracing) stage.dataset.tracing = tracing;
   addFullscreen(stage, toolbar);
   const roster = el("dl", "online-seats");
   const hint = el("p");
@@ -260,6 +262,7 @@ export function openGameRoom({ main, item, room, csrf, share }) {
     let keys, drawGuest, pending;
     const threeD = item.project.world.mode === "ThreeD";
     const sources = item.project.scenes;
+    const sendsTracing = usesTracing(item.project);
     let sceneIndex = sources.findIndex((s) => s.id === item.project.default_scene);
     const copy = (index) =>
       sources[index].actors.map(({ id, components }) => ({ id, components: structuredClone(components) }));
@@ -274,7 +277,11 @@ export function openGameRoom({ main, item, room, csrf, share }) {
         sceneIndex = index;
       }
       if (threeD && message.environment !== undefined) {
-        if (!validEnvironmentRow(message.environment)) return false;
+        if (!validEnvironmentRow(message.environment) || (!sendsTracing && message.environment.length > 3))
+          return false;
+        const rt = world.lighting.ray_tracing;
+        if (message.environment.length === 6)
+          [rt.enabled, rt.bounces, rt.samples] = message.environment.slice(3);
         [world.post.exposure_ev, world.fog.height.enabled, world.fog.height.distance] = message.environment;
       }
       return applyFrame(actors, message.actors, threeD);
@@ -334,6 +341,13 @@ export function openGameRoom({ main, item, room, csrf, share }) {
                       world.post.exposure_ev,
                       world.fog.height.enabled,
                       world.fog.height.distance,
+                      ...(sendsTracing
+                        ? [
+                            world.lighting.ray_tracing.enabled,
+                            world.lighting.ray_tracing.bounces,
+                            world.lighting.ray_tracing.samples,
+                          ]
+                        : []),
                     ],
                   }
                 : {}),

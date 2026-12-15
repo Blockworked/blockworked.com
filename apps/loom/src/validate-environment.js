@@ -1,6 +1,7 @@
 import { environmentFields, readSetting, writeSetting, validSetting } from "../public/environment.js";
 
 export function validateEnvironment(world, expected) {
+  expected.lighting.ray_tracing = structuredClone(expected.lighting.ray_tracing);
   expected.sky = structuredClone(expected.sky);
   expected.wind = structuredClone(expected.wind);
   expected.post = structuredClone(expected.post);

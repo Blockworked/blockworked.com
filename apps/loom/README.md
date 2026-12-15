@@ -89,8 +89,57 @@ Try [Crossing](https://loom.canary.blockworked.com/?example=crossing),
   WebGL2 fallback. The isolated public player runs the block VM and
   Rapier in Wasm. Only the host simulates online rooms. Guests receive
   the scene, transforms, camera, lighting and environment changes.
-  Desktop character controllers, joints, live rig editing, transition
-  effects and plugin scripts remain outside the browser runtime.
+  Live rig editing, scene transitions and arbitrary plugin scripts
+  remain outside the browser runtime.
+
+### Character movement and joints
+
+Select a solid actor in Game and enable **Character controller**. The
+controller replaces its Body with a moving capsule. Set the slope, step
+and collision options, then add editable arrow controls or enable the
+character motor. Use WASD or the arrow keys, Space to jump, Shift to sprint
+and C to crouch. A motor can follow a player seat or script commands.
+Remote players have arrows and jump. AI ownership, custom layer overrides
+and host gamepad bindings are unavailable.
+
+For objects with physics bodies, **Add joint** connects the selected actor
+to another body or the world. The browser accepts up to eight constraints
+per actor plus one legacy joint. Fixed, hinge, ball, slider, spring,
+distance, wheel and configurable joints use Rapier. Joint blocks read
+motion and force, set motors and react to breaks. Desktop scenes using
+standalone Rigidbody and Collider components need conversion to Body.
+
+### Ray tracing and device support
+
+In Game, turn on **Environment** > **Ray tracing** to trace reflections and
+indirect light. Adjust bounce count, light samples and distance. Projects
+that enable tracing in any scene or contain a tracing switch block show
+a device check on the play page. WebGPU is required for tracing. Visitors
+can turn it off before play. Software adapters default to standard lighting.
+Without WebGPU the same project plays with the WebGL2 lighting path.
+
+Primary surfaces use the existing renderer. Secondary rays traverse triangle
+trees in a WebGPU shader. Rigid transforms update a small instance table.
+Animated models refit their trees. Up to 65,536 triangles participate in
+secondary visibility. Further meshes still draw in the primary view. The
+shader limits traversal to 400 node visits per pixel, so complex scenes may
+lose distant hits or finish fewer samples. Secondary hits use base color,
+emission, the sun and sky. Desktop Solari, hardware ray queries, denoising
+and full path tracing are outside this browser implementation.
+
+### Built-in plugins
+
+- In **Voxel plugin**, generate an 8, 16 or 32 cell wide world, then
+  choose **Edit blocks** to paint, place or remove cells. Regenerating
+  replaces the edits. Up to 512 edited cells per world and 65,536 total
+  cells per scene are supported. Static bodies collide with occupied
+  voxels. Dynamic models retain their box collider.
+- In **Palette plugin**, import a local GIMP palette under 128 KiB and
+  choose a swatch for a 2D or 3D actor. Only the chosen color is saved.
+
+Both plugins share their Rust implementation with desktop. The Wasm build
+links them directly. Published projects carry validated data. They cannot
+install native libraries, fetch plugins or execute uploaded plugin code.
 
 ## Online Penalty kicks
 
@@ -196,7 +245,7 @@ GPUI retains control of backend selection.
 
 The build stages a self-hosted 3D renderer, generated glue and a gzipped module.
 Use `npm run build:3d` after editing the renderer alone. Run
-`LOOM_3D_WEBGPU=1 node --test test-browser/{scene3d,scenes,models,graph,navigation,terrain,starters}.test.js` for Chromium's
+`LOOM_3D_WEBGPU=1 node --test test-browser/{scene3d,scenes,models,graph,navigation,terrain,starters,controller,joints,plugins,tracing}.test.js` for Chromium's
 software Vulkan WebGPU path in addition to the WebGL2 browser suite. The loader
 decompresses a binary stream and feeds Wasm directly to wasm-bindgen.
 Keep the compressed file below the [Workers asset limit](https://developers.cloudflare.com/workers/platform/limits/).

@@ -4,7 +4,13 @@ export const cameraViews = ["Follow", "FirstPerson", "ThirdPerson"];
 const number = (n, min, max) => Number.isFinite(n) && n >= min && n <= max;
 export const validEnvironmentRow = (row) =>
   Array.isArray(row) &&
-  row.length === 3 &&
+  (row.length === 3 ||
+    (row.length === 6 &&
+      typeof row[3] === "boolean" &&
+      Number.isInteger(row[4]) &&
+      number(row[4], 1, 8) &&
+      Number.isInteger(row[5]) &&
+      number(row[5], 1, 32))) &&
   number(row[0], -10, 30) &&
   typeof row[1] === "boolean" &&
   number(row[2], 0.1, 1e7);
