@@ -50,17 +50,35 @@ match for both players. Rooms expire after three minutes idle or fifteen
 minutes total. The invite stays in the URL fragment when the browser
 fetches the page. Chat previews show only the starter.
 
-Online play currently runs the built-in Penalty kicks rules from
+The Penalty kicks starter runs the built-in rules from
 `src/match.js`. A room uses server ticks and accepts only player controls,
 rematch votes and leave requests. Both players render the existing starter
 scene. Only the shooter receives the aim position. Solo play still runs the
 editable blocks in the isolated player. Copies and published projects have
 no access to the room service from their VM.
 
-For creator-authored multiplayer, the next step is a bounded server build of
-the shared Blockloom VM with separate input for each seat. Pin the released
-project revision, connect player join and leave events, and test the same
-scripts in solo and network play before exposing an opt-in project setting.
+## Make a two-player game
+
+1. Select an actor in Studio, open **Multiplayer** and check **Allow two players online**.
+2. Choose **Player 2 (guest)** under **Add movement blocks** and apply.
+   This adds a normal WHEN STARTED stack with four editable key checks.
+   Try the same with Player 1 on a different actor. Undo removes the last edit.
+3. Press Play. With keyboard testing enabled, use the arrows and Space for
+   player 1, and WASD and F for player 2. Turn off keyboard testing in the
+   dialog to try playing alone. These tests stay on the device.
+4. In **Events → Multiplayer**, use the player key and connection reporters,
+   player count, or the player join and leave events. An empty player field
+   matches any guest. The host is always player 1.
+5. Save to your account and publish the game from My projects. Open that
+   release, choose **Play online**, and copy the invite link for a friend.
+   The first signed-in guest gets player 2. Each player uses their own arrows
+   and Space or the onscreen buttons. Play solo remains available.
+
+The host's isolated browser player runs the 2D VM. Keep that tab active.
+Reconnecting a guest keeps the host's game going. Reconnecting a host restarts
+the game. The host can modify the state, so avoid using this for ranked scores.
+Invites work only for the published revision. Edits and local previews never
+open a room. To remove online access to an older release, withdraw it.
 
 ## Local verification
 

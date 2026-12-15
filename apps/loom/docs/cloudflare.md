@@ -45,6 +45,15 @@ headers as sensitive. Avoid logging them. Rooms store hashed account IDs
 and game state, and use socket attachments for connected display names.
 Idle rooms can hibernate. A room alarm clears expired state.
 
+Creator games use the same room binding with a published game ID on creation
+and every upgrade. The site checks the immutable release and the project's
+multiplayer switch. Withdrawal blocks new joins and the room rechecks the
+release every minute. The host runs the VM in the existing network-isolated
+player. The guest sends only arrow and Space inputs. The host returns a
+bounded list of transforms, colors, visibility and short speech bubbles
+in the release's actor order. The room rejects other message types, caps
+each peer at 30 messages per second and stores no scene frames.
+
 Run `npm test` and `npm run test:browser` for the simulation, admission
 checks and a complete two-browser round on isolated local Workers.
 Live verification needs two separate canary accounts. Check that both

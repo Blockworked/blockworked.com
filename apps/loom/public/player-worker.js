@@ -15,7 +15,10 @@ self.onmessage = async ({ data, ports: [port] }) => {
     port.onmessage = ({ data }) => {
       try {
         if (!vm) vm = new Preview(data.project);
-        const frame = vm.step(data.seconds, JSON.stringify(data.keys));
+        const keys = JSON.stringify(data.keys);
+        const frame = Object.hasOwn(data, "guestKeys")
+          ? vm.stepOnline(data.seconds, keys, JSON.stringify(data.guestKeys))
+          : vm.step(data.seconds, keys);
         if (frame.length > 1024 * 1024) return fail();
         port.postMessage(frame);
       } catch {

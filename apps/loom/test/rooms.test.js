@@ -7,77 +7,91 @@ async function setup(t) {
   const { origin, mf, sessions, close } = await local();
   t.after(close);
   const headers = {};
-  let room;
+  const tokens = {};
   for (const [name, token] of Object.entries(sessions)) {
     const auth = { Cookie: "session=" + token, Origin: origin };
     const { csrf } = await (await mf.dispatchFetch(origin + "/api/session", { headers: auth })).json();
+    tokens[name] = csrf;
     headers[name] = {
       ...auth,
       Upgrade: "websocket",
       "Sec-WebSocket-Protocol": "loom.v1, csrf." + csrf,
     };
-    if (name === "creator") {
-      const response = await mf.dispatchFetch(origin + "/api/rooms", {
-        method: "POST",
-        headers: { ...auth, "X-Loom-CSRF": csrf },
-      });
-      assert.equal(response.status, 201);
-      room = (await response.json()).room;
-    }
   }
-  return async (name) => {
-    const response = await mf.dispatchFetch(origin + "/api/rooms/" + room + "/socket", {
-      headers: headers[name],
-    });
-    assert.equal(response.status, 101);
-    assert.equal(response.headers.get("Sec-WebSocket-Protocol"), "loom.v1");
-    const socket = response.webSocket;
-    const closed = Promise.withResolvers();
-    const replaced = Promise.withResolvers();
-    let messages = [],
-      wake;
-    socket.addEventListener("message", ({ data }) => {
-      const message = JSON.parse(data);
-      if (message.type === "closed") {
-        replaced.resolve(message.code);
-        return socket.close(message.code);
-      }
-      messages.push(message);
-      wake?.();
-    });
-    socket.addEventListener("close", ({ code }) => {
-      closed.resolve(code);
-    });
-    socket.accept();
-    return {
-      close: () => socket.close(),
-      closed: closed.promise,
-      replaced: replaced.promise,
-      send: (data) => socket.send(JSON.stringify(data)),
-      async next(until = () => true) {
-        for (;;) {
-          if (!messages.length)
-            await new Promise((resolve) => {
-              wake = resolve;
-            });
-          const event = messages.shift();
-          assert.equal(event.type, "state");
-          if (until(event)) return event;
-        }
+  async function post(path, data = {}, expected = 201, name = "creator") {
+    const response = await mf.dispatchFetch(origin + "/api/" + path, {
+      method: "POST",
+      headers: {
+        Origin: origin,
+        Cookie: headers[name].Cookie,
+        "Content-Type": "application/json",
+        "X-Loom-CSRF": tokens[name],
       },
+      body: JSON.stringify(data),
+    });
+    const result = await response.json();
+    assert.equal(response.status, expected, path + " " + result.error);
+    return result;
+  }
+  async function create(query = "") {
+    const { room } = await post("rooms" + query);
+    return async (name, suffix = query, expected = 101) => {
+      const response = await mf.dispatchFetch(origin + "/api/rooms/" + room + "/socket" + suffix, {
+        headers: headers[name],
+      });
+      assert.equal(response.status, expected);
+      if (expected !== 101) return response.text();
+      assert.equal(response.headers.get("Sec-WebSocket-Protocol"), "loom.v1");
+      const socket = response.webSocket;
+      const closed = Promise.withResolvers();
+      const closeNotice = Promise.withResolvers();
+      let messages = [],
+        wake;
+      socket.addEventListener("message", ({ data }) => {
+        const message = JSON.parse(data);
+        if (message.type === "closed") {
+          closeNotice.resolve(message.code);
+          return socket.close(message.code);
+        }
+        messages.push(message);
+        wake?.();
+      });
+      socket.addEventListener("close", ({ code }) => {
+        closed.resolve(code);
+      });
+      socket.accept();
+      return {
+        close: () => socket.close(),
+        closed: closed.promise,
+        closeNotice: closeNotice.promise,
+        send: (data) => socket.send(JSON.stringify(data)),
+        async next(until = () => true) {
+          for (;;) {
+            if (!messages.length)
+              await new Promise((resolve) => {
+                wake = resolve;
+              });
+            const event = messages.shift();
+            if (!query) assert.equal(event.type, "state");
+            if (until(event)) return event;
+          }
+        },
+      };
     };
-  };
+  }
+  return { create, post, mf, origin };
 }
 
 test(
   "two account seats survive reconnects, reject forged input and end together",
   { timeout: 25000 },
   async (t) => {
-    const join = await setup(t);
+    const { create } = await setup(t);
+    const join = await create();
     const old = await join("creator");
     assert.deepEqual((await old.next()).players, { shooter: "creator", keeper: null });
     const host = await join("creator");
-    assert.equal(await old.replaced, 4001);
+    assert.equal(await old.closeNotice, 4001);
     assert.equal((await host.next()).role, "shooter");
     let guest = await join("other");
     assert.equal((await guest.next()).role, "keeper");
@@ -207,3 +221,99 @@ test("inactive rooms sleep, restore their seats and expire even if both players 
     assert.equal(restored.room, null);
   }
 });
+
+test(
+  "creator rooms bind both seats to an opted-in release and relay only approved controls and frames",
+  { timeout: 25000 },
+  async (t) => {
+    const { create, post, mf, origin } = await setup(t);
+    const project = await (await mf.dispatchFetch(origin + "/api/starter")).json();
+    const consent = { revision: 1, shareSource: true };
+    const save = (kind) => post("projects", { title: "Race", project, kind });
+    const publish = async () => {
+      const { id } = await save("game");
+      return post("projects/" + id + "/publish", consent);
+    };
+    const solo = await publish();
+    await post("rooms?share=" + solo.id, {}, 422);
+    project.multiplayer = { enabled: true, max_guests: 8, port: 7777, announce: false };
+    const draft = await save("game");
+    await post("rooms?share=" + draft.id, {}, 404);
+    const app = await save("app");
+    const submission = await post("projects/" + app.id + "/submit", consent);
+    await post("review/" + submission.id, { state: "approved" }, 200, "reviewer");
+    await post("rooms?share=" + submission.id, {}, 404);
+    const game = await publish();
+    const query = "?share=" + game.id;
+    await post("rooms" + query + "&share=" + game.id, {}, 404);
+    const page = await mf.dispatchFetch(origin + "/" + query);
+    await page.text();
+    assert.ok(
+      page.headers.get("Content-Security-Policy").includes(origin.replace("http:", "ws:") + "/api/rooms/"),
+    );
+
+    const join = await create(query);
+    let host = await join("creator");
+    assert.deepEqual(await host.next(), {
+      type: "state",
+      role: "host",
+      players: { host: "creator", guest: null },
+    });
+    assert.equal(await (await join("other", "")).closed, 4004);
+    assert.equal(await (await join("other", "?share=" + (await publish()).id)).closed, 4004);
+    let guest = await join("other");
+    assert.deepEqual(await guest.next(), {
+      type: "state",
+      role: "guest",
+      players: { host: "creator", guest: "other" },
+    });
+    assert.equal((await host.next()).players.guest, "other");
+    assert.equal(await (await join("reviewer")).closed, 4003);
+
+    const row = [5, 8, 0, 10, 1, 1, 1, true, "#123aBC", "Ready"];
+    const frame = { type: "frame", actors: project.actors.map(() => row) };
+    const input = { type: "input", keys: ["ArrowUp", "Space"] };
+    host.send(frame);
+    assert.deepEqual(await guest.next(), frame);
+    guest.send(input);
+    assert.deepEqual(await host.next(), input);
+
+    for (const invalid of [
+      frame,
+      { ...input, keys: ["KeyA"] },
+      { ...input, keys: ["Space", "Space"] },
+      { ...input, extra: "no" },
+    ]) {
+      guest.send(invalid);
+      assert.equal(await guest.closed, 4002);
+      assert.equal((await host.next()).players.guest, null);
+      guest = await join("other");
+      assert.equal((await guest.next()).role, "guest");
+      assert.equal((await host.next()).players.guest, "other");
+    }
+    for (const invalid of [
+      input,
+      { ...frame, actors: [] },
+      { ...frame, extra: "no" },
+      ...[
+        [0, 1e7],
+        [7, 1],
+        [8, "red"],
+        [9, "x".repeat(81)],
+      ].map(([field, value]) => ({ ...frame, actors: project.actors.map(() => row.with(field, value)) })),
+    ]) {
+      host.send(invalid);
+      assert.equal(await host.closed, 4002);
+      assert.equal((await guest.next()).players.host, null);
+      host = await join("creator");
+      assert.equal((await host.next()).role, "host");
+      assert.equal((await guest.next()).players.host, "creator");
+    }
+    await post("submissions/" + game.id + "/withdraw", {}, 200);
+    await post("rooms" + query, {}, 404);
+    await join("other", query, 404);
+    guest.send({ type: "leave" });
+    assert.equal(await host.closeNotice, 4000);
+    assert.equal(await guest.closeNotice, 4000);
+  },
+);

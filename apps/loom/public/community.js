@@ -345,20 +345,25 @@ async function review() {
 }
 
 const penalties = "/?example=penalty-kicks";
-function onlinePlay(item, play, stage) {
+function onlinePlay(item, play, stage, release) {
   const invite = location.hash.match(
     /^#room=([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/,
   )?.[1];
   const label = invite ? "Join room" : "Play online";
-  const details = invite
-    ? "Join as goalkeeper or return to your spot if you disconnected. Both players can see each other’s display names."
-    : "Take five shots against a friend, then switch roles. Both players need a Blockworked account.";
+  const details = release
+    ? (invite ? "Join as player 2 or return to your seat. " : "Invite a friend to play as player 2. ") +
+      "Both players sign in and share their display names. The host runs the game and receives the guest’s arrow key and Space inputs."
+    : invite
+      ? "Join as goalkeeper or return to your spot if you disconnected. Both players can see each other’s display names."
+      : "Take five shots against a friend, then switch roles. Both players need a Blockworked account.";
   const enter = async () => {
-    const { openRoom } = await import("./online.js");
-    const room = invite || (await api("rooms", "POST", {})).room;
+    const openRoom = release
+      ? (await import("./game-room.js")).openGameRoom
+      : (await import("./online.js")).openRoom;
+    const room = invite || (await api(release ? "rooms?share=" + release : "rooms", "POST", {})).room;
     if (document.fullscreenElement === stage) await document.exitFullscreen();
-    history.replaceState(null, "", penalties + "#room=" + room);
-    await openRoom({ main, item, room, csrf: session.csrf });
+    history.replaceState(null, "", (release ? share(release) : penalties) + "#room=" + room);
+    await openRoom({ main, item, room, csrf: session.csrf, share: release });
   };
   const online = button(
     label,
@@ -440,7 +445,10 @@ async function projectPage(source, id) {
   window.addEventListener("pagehide", () => controller?.abort(), { once: true });
   const controls = el("div", "tools", play);
   const stage = el("div", "play-stage", scene, controls);
-  const multiplayer = starter && item.id === "penalty-kicks" ? onlinePlay(item, play, stage) : null;
+  const penaltiesGame = starter && item.id === "penalty-kicks";
+  const enabled = published && item.kind === "game" && item.project.multiplayer?.enabled;
+  const multiplayer =
+    penaltiesGame || enabled ? onlinePlay(item, play, stage, enabled ? item.id : null) : null;
   if (multiplayer) {
     controls.replaceChildren(el("div", "buttons", play, multiplayer.online));
     window.addEventListener("hashchange", () => location.reload());
@@ -499,8 +507,9 @@ async function projectPage(source, id) {
     "",
     el("h1", "", item.title),
     el("p", "", byline),
-    el("p", "", multiplayer?.details ?? item.description),
-    ...(multiplayer
+    el("p", "", penaltiesGame ? multiplayer.details : item.description),
+    ...(enabled ? [el("p", "", multiplayer.details)] : []),
+    ...(penaltiesGame
       ? [el("p", "", "Use the arrow keys to aim or move the keeper. Press Space to kick.")]
       : []),
     actions,
