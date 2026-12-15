@@ -1,3 +1,4 @@
+import { deviceRequirement } from "./requirements.js";
 import { playerLimit } from "./multiplayer.js";
 import { $, addFullscreen, api, button, element as el, exportFile, link, localKey, notice } from "./ui.js";
 import { icon } from "./icons.js";
@@ -408,7 +409,7 @@ function onlinePlay(item, play, stage, release) {
     const room = invite || (await api(release ? "rooms?share=" + release : "rooms", "POST", {})).room;
     if (document.fullscreenElement === stage) await document.exitFullscreen();
     history.replaceState(null, "", (release ? share(release) : penalties) + "#room=" + room);
-    await openRoom({ main, item, room, csrf: session.csrf, share: release });
+    await openRoom({ main, item, room, csrf: session.csrf, share: release, tracing: stage.dataset.tracing });
   };
   const online = button(
     label,
@@ -545,6 +546,7 @@ async function projectPage(source, id) {
   const author = draft ? session.user.name : starter ? "Blockworked" : item.author;
   const credit = label(item) + " by " + author;
   const byline = published ? credit : metadata(credit, draft ? "Private draft" : "Starter project");
+  const requirement = deviceRequirement(item.project, stage);
   const info = el(
     "section",
     "",
@@ -555,6 +557,7 @@ async function projectPage(source, id) {
     ...(penaltiesGame
       ? [el("p", "", "Use the arrow keys to aim or move the keeper. Press Space to kick.")]
       : []),
+    ...(requirement ? [requirement] : []),
     actions,
   );
   main.replaceChildren(

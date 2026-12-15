@@ -1,3 +1,4 @@
+import { createTracing } from "./tracing.js";
 import { graphFor, graphOrder } from "../public/shader-graph.js";
 import { createEnvironment } from "./environment.js";
 import { materialFor, applySurface, gameCamera, lights } from "./surface3d.js";
@@ -51,6 +52,8 @@ function geometry(look) {
 export async function createScene(canvas) {
   const renderer = new WebGPURenderer({ canvas, antialias: true, forceWebGL: !navigator.gpu });
   await renderer.init();
+  let canTrace = !!renderer.backend.isWebGPUBackend,
+    tracer;
   renderer.shadowMap.enabled = true;
   const scene = new Scene();
   scene.background = new Color();
@@ -225,6 +228,12 @@ export async function createScene(canvas) {
         mesh.userData.wasVisible = mesh.visible;
       }
     }
+    if (canTrace && world.lighting.ray_tracing.enabled) {
+      (tracer ??= createTracing()).update(meshes, world, sun);
+    } else if (tracer) {
+      tracer.dispose();
+      tracer = null;
+    }
     updateShadows();
     env.draw(world);
   }
@@ -242,6 +251,12 @@ export async function createScene(canvas) {
       .find((h) => h.object.visible);
   }
   return {
+    get tracing() {
+      return canTrace;
+    },
+    disableTracing() {
+      canTrace = false;
+    },
     backend: renderer.backend.isWebGPUBackend ? "WebGPU" : "WebGL2",
     draw,
     gesture: nav.gesture,
@@ -253,6 +268,11 @@ export async function createScene(canvas) {
     zoom: nav.zoom,
     get animated() {
       return animated;
+    },
+    voxelPoint(event, id) {
+      const h = pick(event);
+      if (!h?.face || h.object.name !== id) return;
+      return { point: h.object.worldToLocal(h.point).toArray(), normal: h.face.normal.toArray() };
     },
     terrainPoint: (event, id) => terrainPoint(cast(event.clientX, event.clientY), meshes.get(id)),
     pick: (event) => pick(event)?.object.name,
@@ -286,6 +306,7 @@ export async function createScene(canvas) {
     destroy() {
       for (const mesh of meshes.values()) remove(mesh);
       syncLights([], meshes);
+      tracer?.dispose();
       env.dispose();
       nav.dispose();
       grid.dispose();

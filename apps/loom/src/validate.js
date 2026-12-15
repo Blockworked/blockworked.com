@@ -1,3 +1,5 @@
+import { validateJoints } from "./validate-joints.js";
+import { validateController } from "./validate-controller.js";
 import { validateModels } from "../public/model-data.js";
 import { validateSurface, validateEnvironment } from "./surface.js";
 import { validTerrain } from "./validate-terrain.js";
@@ -97,12 +99,23 @@ function position(v) {
   }
 }
 
-function components(items, threeD) {
+function components(owner, threeD, scene) {
+  const items = owner.components;
   const seen = new Set();
-  for (const c of list(items, threeD ? 8 : 4)) {
-    check(c && !seen.has(c.component));
+  for (const c of list(items, threeD ? 18 : 4)) {
+    check(c && (!seen.has(c.component) || c.component === "Constraint"));
     seen.add(c.component);
     switch (c.component) {
+      case "CharacterMotor":
+      case "CharacterController":
+        check(threeD);
+        validateController(c, owner, scene);
+        break;
+      case "Joint":
+      case "Constraint":
+        check(threeD);
+        validateJoints(c, owner, scene);
+        break;
       case "Material":
       case "Light":
       case "Camera":
@@ -659,11 +672,11 @@ function definition(d) {
   check(branches <= 16 && d.pieces.some((p) => p.kind === "Label"));
 }
 
-function actor(a, threeD) {
+function actor(a, threeD, scene) {
   object(a, "id name components strands floating_values comments variables lists dicts block_defs");
   id(a.id);
   name(a.name);
-  components(a.components, threeD);
+  components(a, threeD, scene);
   data(a.variables, a.lists, a.dicts);
   for (const d of list(a.block_defs, 256)) definition(d);
   for (const s of list(a.strands, 1024)) {
@@ -784,7 +797,7 @@ function sceneDocument(project, ids) {
   check(same(project.world, expected));
   const count = { Terrain: 0, Light: 0, Camera: 0 };
   for (const a of list(project.actors, 128)) {
-    actor(a, threeD);
+    actor(a, threeD, project);
     for (const c of a.components) if (Object.hasOwn(count, c.component)) count[c.component]++;
     check(!ids.has(a.id));
     ids.add(a.id);

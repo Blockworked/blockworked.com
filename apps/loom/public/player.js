@@ -57,9 +57,11 @@ export function playerView(container, project, signal, fail, onClick) {
   async function init() {
     renderer = await createRenderer(canvas, project.world);
     if (signal.aborted) renderer.destroy();
+    if (container.closest("[data-tracing=off]")) renderer.disableTracing?.();
     if (renderer.pick && onClick)
       canvas.addEventListener("click", (event) => onClick(renderer.pick(event)), { signal });
     signal.throwIfAborted();
+    return !!renderer.tracing;
   }
   function draw(actors, index, world = project.scenes[index].world) {
     const scene = project.scenes[index];
@@ -220,7 +222,7 @@ export async function playShared(container, project, signal, online) {
       asset("/blockloom_web.bin", "arrayBuffer"),
     ]);
     lifecycle.signal.throwIfAborted();
-    await init();
+    const tracing = await init();
     window.addEventListener(
       "message",
       (event) => {
@@ -230,7 +232,7 @@ export async function playShared(container, project, signal, online) {
         booted = true;
         // Opaque destinations require '*'. Only this specific frame receives the capability.
         sandbox.contentWindow.postMessage({ glue, workerCode, bytes }, "*", [port2, bytes]);
-        port.postMessage({ project: source, ...input(1 / 60) });
+        port.postMessage({ project: source, tracing, ...input(1 / 60) });
       },
       options,
     );

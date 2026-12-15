@@ -46,6 +46,23 @@ function length(chunks) {
   return n;
 }
 
+// The renderer uses baked geometry. Static colliders use the linked plugin's grid.
+export function validateVoxel(recipe) {
+  checkKeys(recipe, ["side", "seed", "preset", "edits"]);
+  const { side, seed, preset, edits } = recipe;
+  requireValue([8, 16, 32].includes(side) && ["island", "flat", "caves"].includes(preset));
+  requireValue(Number.isInteger(seed) && seed >= -2147483648 && seed <= 2147483647);
+  requireValue(Array.isArray(edits) && edits.length <= 512);
+  const seen = new Set();
+  for (const edit of edits) {
+    requireValue(Array.isArray(edit) && edit.length === 4 && edit.every(Number.isInteger));
+    const cell = edit.slice(0, 3);
+    requireValue(cell.every((v) => v >= 0 && v < side) && edit[3] >= 0 && edit[3] <= 7);
+    requireValue(!seen.has(cell.join()));
+    seen.add(cell.join());
+  }
+}
+
 function validateMesh(model) {
   checkKeys(model, [
     "positions",
@@ -56,6 +73,7 @@ function validateMesh(model) {
     "roughness",
     "texture",
     "clips",
+    ...(model?.voxel !== undefined ? ["voxel"] : []),
   ]);
   const vertices = length(model.positions) / 6;
   const count = length(model.indices) / 2;
@@ -85,7 +103,18 @@ function validateMesh(model) {
     requireValue(Array.isArray(clip.frames) && clip.frames.length >= 2 && clip.frames.length <= 120);
     for (const frame of clip.frames) requireValue(length(frame) === 6 * vertices);
   }
-  return { names, triangles: count / 3, vertices };
+  if (Object.hasOwn(model, "voxel")) {
+    validateVoxel(model.voxel);
+    requireValue(model.texture === null && !model.clips.length && model.normals !== null);
+    requireValue(vertices % 4 === 0 && count === (vertices / 4) * 6);
+    const step = positionPrecision / model.voxel.side;
+    requireValue(
+      unpack(model.positions, Int16Array).every(
+        (n) => Math.abs(n) <= positionPrecision / 2 && n % step === 0,
+      ),
+    );
+  }
+  return { names, triangles: count / 3, vertices, cells: (model.voxel?.side ?? 0) ** 3 };
 }
 
 const references = (scene) =>
@@ -117,7 +146,8 @@ export function validateModels(project) {
     requireValue(assets.size > 0 && assets.size <= 64);
   }
   for (const scene of project.scenes) {
-    let triangles = 0,
+    let cells = 0,
+      triangles = 0,
       vertices = 0;
     for (const visual of references(scene)) {
       checkKeys(visual, ["shape", "path", "scale", "tint", "animation"]);
@@ -134,9 +164,11 @@ export function validateModels(project) {
           visual.scale.every((n) => Number.isFinite(n) && n > 0 && n <= 1e5),
       );
       requireValue(visual.animation === "" || asset.names.has(visual.animation));
+      cells += asset.cells;
       triangles += asset.triangles;
       vertices += asset.vertices;
     }
+    if (cells > 65536) throw new Error("Too many voxels: reduce the grid size or split the scene.");
     requireValue(triangles <= 120000 && vertices <= 100000);
   }
 }

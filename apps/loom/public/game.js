@@ -1,3 +1,7 @@
+import { mountPalette } from "./palette.js";
+import { reconcileJoints, mountJoints } from "./joints.js";
+import { mountController } from "./controller.js";
+import { mountVoxel } from "./voxel.js";
 import { sceneTools } from "./scene-tools.js";
 import { installEnvironment } from "./environment.js";
 import { mountSurfaces } from "./surface.js";
@@ -90,6 +94,8 @@ function editProperty(draft, key, value) {
       draft.project.world.background = value.toUpperCase();
       break;
     case "shape":
+      if (value === "Plane" && component(actor, "CharacterController"))
+        throw Error("Remove the character controller before switching to a plane.");
       if (look.shape === value) return;
       if (world.mode === "ThreeD") {
         component(actor, "Look").visual = primitive(value, look.tint ?? look.color);
@@ -157,7 +163,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
         <button type="button" data-tool="locate-fixed" title="Center on actor"></button>
         <button type="button" data-tool="trash-2" title="Delete actor"></button>
       </div>
-      <fieldset>
+      <fieldset aria-label="Actor and world">
         <label class="game-wide">Name<input name="name" maxlength="150" required></label>
         <label>X<input name="x" type="number" min="-1000000" max="1000000" step="any" required></label>
         <label>Y<input name="y" type="number" min="-1000000" max="1000000" step="any" required></label>
@@ -285,9 +291,13 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     getWasm,
     on,
   };
+  const paletteColors = mountPalette(options);
   const inspectModel = threeD ? installModels(options) : null;
+  const voxel = threeD ? mountVoxel(options) : null;
+  const controller = threeD ? mountController(options) : null;
+  const joints = threeD ? mountJoints(options) : null;
   const surfaces = threeD ? mountSurfaces(options) : null;
-  const environment = threeD ? installEnvironment(fields, change) : null;
+  const environment = threeD ? installEnvironment(fields, change, renderer.tracing) : null;
   const terrain = threeD ? mountTerrain(options) : null;
   const palette = threeD ? sceneTools(root, chooseMode) : null;
   function cursor() {
@@ -319,6 +329,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     active.world = world;
     if (threeD) pruneModels(next.project);
     try {
+      if (threeD) reconcileJoints(actors);
       commit(next);
       draft = getDraft();
       report();
@@ -423,7 +434,11 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       else input.value = value ?? "";
     }
     inspectModel?.(draft);
+    paletteColors(actor, running);
     surfaces?.(actor, running);
+    joints?.(actor, running);
+    controller?.(actor, running);
+    voxel?.(actor, running);
     environment?.(draft.project.world, running);
     terrain?.inspect(actor, running);
     schedule();
@@ -582,7 +597,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     inspect();
     canvas.focus();
     try {
-      const player = await startPreview(structuredClone(draft.project));
+      const player = await startPreview(structuredClone(draft.project), renderer.tracing);
       if (generation !== id) return player.destroy();
       runtime = player;
       previous = 0;

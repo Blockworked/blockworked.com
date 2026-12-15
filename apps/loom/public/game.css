@@ -202,3 +202,22 @@
 .game-stage canvas[data-camera] { cursor: default; }
 .actor-surface fieldset { padding-bottom: 4px; }
 .actor-surface .game-background { font-weight: 600; }
+
+.game-plugin { margin: 0 14px 8px; }
+.game-plugin summary {
+  display: list-item;
+  border: 0;
+  padding: 7px 0;
+  font-weight: 600;
+  background: transparent;
+}
+.game-plugin summary:hover { color: var(--accent); }
+.game-plugin fieldset { padding: 4px 0 6px; }
+.palette-swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(28px, 1fr));
+  gap: 4px;
+  max-height: 168px;
+  overflow-y: auto;
+}
+.palette-swatches button:hover { outline: 2px solid var(--text); outline-offset: -2px; }

@@ -14,7 +14,10 @@ self.onmessage = async ({ data, ports: [port] }) => {
     let vm;
     port.onmessage = ({ data }) => {
       try {
-        if (!vm) vm = new Preview(data.project);
+        if (!vm) {
+          vm = new Preview(data.project);
+          vm.setTracingAvailable(!!data.tracing);
+        }
         if (data.actor) vm.click(data.actor);
         const keys = JSON.stringify(data.keys);
         const frame = Object.hasOwn(data, "guestKeys")

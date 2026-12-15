@@ -244,7 +244,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     error.hidden = true;
     canvas.focus();
     try {
-      const preview = await startPreview(structuredClone(project));
+      const preview = await startPreview(structuredClone(project), renderer.tracing);
       if (generation !== current) return preview.destroy();
       runtime = preview;
       controls();

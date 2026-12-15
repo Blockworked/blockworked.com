@@ -15,6 +15,10 @@ export const environmentFields = [
   ["sky.background", "Show sky", "checkbox"],
   ["sky.lighting", "Light scene", "checkbox"],
   ["sky.reflections", "Sky reflections", "checkbox"],
+  ["lighting.ray_tracing.enabled", "Ray tracing", "checkbox"],
+  ["lighting.ray_tracing.bounces", "Bounces", 1, 8],
+  ["lighting.ray_tracing.samples", "Light samples", 1, 32],
+  ["lighting.ray_tracing.gi_distance", "Ray distance", 1, 10000],
   ["wind.speed", "Wind speed", 0, 100],
   ["wind.direction", "Wind angle (°)", 0, 360],
   ["post.exposure_ev", "Exposure (EV)", -10, 30],
@@ -47,13 +51,14 @@ export function writeSetting(world, path, value) {
 }
 export function validSetting(value, field) {
   const [, , type, max] = field;
+  if (field[0].match(/\.(bounces|samples)$/) && !Number.isInteger(value)) return false;
   if (Array.isArray(type)) return type.includes(value);
   if (type === "checkbox") return typeof value === "boolean";
   if (type === "color") return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
   return Number.isFinite(value) && value >= type && value <= max;
 }
 
-export function installEnvironment(fields, change) {
+export function installEnvironment(fields, change, tracing) {
   const controls = document.createElement("fieldset");
   fields.after(controls);
   const title = document.createElement("strong");
@@ -70,9 +75,13 @@ export function installEnvironment(fields, change) {
       input.type = "number";
       input.min = type;
       input.max = max;
-      input.step = "any";
+      input.step = path.match(/\.(bounces|samples)$/) ? "1" : "any";
       input.required = true;
     } else input.type = type;
+    if (path === "lighting.ray_tracing.enabled") {
+      label.title = "Uses WebGPU for secondary rays. Other devices use standard lighting.";
+      if (!tracing) label.append("WebGPU unavailable. ");
+    }
     input.name = path;
     if (type === "checkbox") {
       label.className = "game-wide game-visible";
@@ -98,6 +107,9 @@ export function installEnvironment(fields, change) {
     controls.disabled = running;
     for (const { label, input, path } of rows) {
       label.hidden =
+        (path.startsWith("lighting.ray_tracing.") &&
+          !path.endsWith("enabled") &&
+          !world.lighting.ray_tracing.enabled) ||
         (path.startsWith("sky.") && path !== "sky.kind" && world.sky.kind === "Flat") ||
         (path.startsWith("post.bloom_") && path !== "post.bloom_enabled" && !world.post.bloom_enabled) ||
         (path.startsWith("fog.") && path !== "fog.height.enabled" && !world.fog.height.enabled);

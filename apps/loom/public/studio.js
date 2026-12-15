@@ -89,9 +89,10 @@ function getWasm() {
   });
   return modulePromise;
 }
-async function startPreview(project) {
+async function startPreview(project, tracing) {
   const { Preview } = await getWasm();
   const vm = new Preview(JSON.stringify(project));
+  vm.setTracingAvailable(!!tracing);
   const playback = playbackScenes(project);
   const count = playerLimit(project);
   const guestPlayer = Math.min(testGuest, count);
