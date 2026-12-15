@@ -317,3 +317,56 @@ test(
     assert.equal(await guest.closeNotice, 4000);
   },
 );
+
+test(
+  "eight seats route inputs to the host, reserve reconnects and reopen a departing guest’s spot",
+  { timeout: 25000 },
+  async (t) => {
+    const { create, post, mf, origin } = await setup(t);
+    const project = await (await mf.dispatchFetch(origin + "/api/starter")).json();
+    project.multiplayer = { enabled: true, max_guests: 7, port: 7777, announce: false };
+    const draft = await post("projects", { title: "Eight", project, kind: "game" });
+    const game = await post("projects/" + draft.id + "/publish", { revision: 1, shareSource: true });
+    const join = await create("?share=" + game.id);
+    const names = ["creator", "other", "reviewer", "four", "five", "six", "seven", "eight"];
+    const clients = [];
+    for (const [i, name] of names.entries()) {
+      const peer = await join(name);
+      const state = await peer.next();
+      assert.equal(state.player, i + 1);
+      assert.equal(state.seats.length, 8);
+      assert.deepEqual(state.seats[i], { name, reserved: true });
+      clients.push(peer);
+    }
+    const host = clients[0];
+    await host.next((m) => m.seats.every((s) => s.name));
+    assert.equal(await (await join("nine")).closed, 4003);
+    const input = { type: "input", keys: ["ArrowUp"] };
+    for (const [i, peer] of clients.entries()) {
+      if (!i) continue;
+      peer.send(input);
+      assert.deepEqual(await host.next(), { ...input, player: i + 1 });
+    }
+    const frame = {
+      type: "frame",
+      actors: project.actors.map(() => [22, 3, 0, 0, 1, 1, 1, true, "#334455", ""]),
+    };
+    host.send(frame);
+    for (const peer of clients.slice(1)) assert.deepEqual(await peer.next((m) => m.type !== "state"), frame);
+    clients[2].send({ ...input, player: 2 });
+    assert.equal(await clients[2].closed, 4002);
+    assert.deepEqual((await host.next()).seats[2], { name: null, reserved: true });
+    assert.equal(await (await join("nine")).closed, 4003);
+    clients[7].send(input);
+    assert.deepEqual(await host.next(), { ...input, player: 8 });
+    clients[2] = await join("reviewer");
+    assert.equal((await clients[2].next()).player, 3);
+    await host.next();
+    clients[2].send({ type: "leave" });
+    assert.deepEqual((await host.next()).seats[2], { name: null, reserved: false });
+    clients[2] = await join("nine");
+    assert.equal((await clients[2].next()).player, 3);
+    host.send({ type: "leave" });
+    for (const peer of clients) assert.equal(await peer.closeNotice, 4000);
+  },
+);

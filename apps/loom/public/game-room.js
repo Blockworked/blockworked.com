@@ -167,9 +167,7 @@ export function openGameRoom({ main, item, room, csrf, share }) {
   const toolbar = el("div", "tools", pad, retry);
   const stage = el("div", "play-stage", el("div", "online-bar", status), scene, toolbar);
   addFullscreen(stage, toolbar);
-  const host = el("dd", "online-person");
-  const guest = el("dd", "online-person");
-  let hadGuest = false;
+  const roster = el("dl", "online-seats");
   const hint = el("p");
   const manual = Object.assign(el("input"), { readOnly: true, value: inviteUrl, hidden: true });
   manual.setAttribute("aria-label", "Invite link");
@@ -192,14 +190,14 @@ export function openGameRoom({ main, item, room, csrf, share }) {
     "section",
     "",
     el("h1", "", item.title),
-    el("dl", "online-seats", el("dt", "", "Player 1"), host, el("dt", "", "Player 2"), guest),
+    roster,
     hint,
     el("div", "tools", invite, leave),
     manual,
   );
   main.setAttribute("aria-live", "off");
   main.replaceChildren(el("div", "details online", stage, info));
-  document.title = item.title + " online · Blockloom";
+  document.title = item.title + " online - Blockloom";
   let socket, stop;
   window.addEventListener("pagehide", () => stop(), { once: true });
 
@@ -208,7 +206,7 @@ export function openGameRoom({ main, item, room, csrf, share }) {
     const { signal } = lifecycle;
     status.textContent = "Connecting…";
     retry.hidden = invite.hidden = manual.hidden = true;
-    host.textContent = guest.textContent = "Waiting…";
+    roster.replaceChildren();
     hint.textContent = "";
     socket = new WebSocket(url, ["loom.v1", "csrf." + csrf]);
     stop = () => {
@@ -224,11 +222,12 @@ export function openGameRoom({ main, item, room, csrf, share }) {
       hint.textContent = reconnect ? "Check your connection and try again." : "";
     }
     let role,
-      both,
+      player,
+      seats,
+      active,
       ready = false;
-    let guestKeys = [],
-      lastInput = 0,
-      nextFrame = 0,
+    const inputs = new Map();
+    let nextFrame = 0,
       lastFrame;
     let keys, drawGuest, pending;
     const actors = item.project.actors.map(({ id, components }) => ({
@@ -238,31 +237,43 @@ export function openGameRoom({ main, item, room, csrf, share }) {
     function update() {
       if (!ready) return;
       const hosting = role === "host";
-      status.textContent = both
-        ? hosting
-          ? "You’re player 1"
-          : "You’re player 2"
-        : "Waiting for the other player";
-      invite.hidden = both || !hosting;
+      const full = seats.every((seat) => seat.name);
+      status.textContent = active
+        ? "You’re player " + player
+        : hosting
+          ? seats.length === 2
+            ? "Waiting for the other player"
+            : "Waiting for players"
+          : "Waiting for the host";
+      invite.hidden = full || !hosting;
       if (invite.hidden) manual.hidden = true;
-      hint.textContent = both
+      hint.textContent = active
         ? "Use the arrow keys and Space, or the controls below the game."
         : hosting
-          ? hadGuest
-            ? "Player 2 can return with the same link. The game keeps running on your device."
-            : "Send the private invite link to your friend. The room closes after three minutes of inactivity."
+          ? "Send the private invite link to friends. The room closes after three minutes of inactivity."
           : "Player 1 runs the game. It will restart when they reconnect.";
+      if (hosting && seats.some((seat) => seat.reserved && !seat.name))
+        hint.textContent = "Disconnected players can return with the same link. Their seats are reserved.";
+      if (hosting && seats.length > 2) leave.replaceChildren(icon("log-out"), "End room");
+    }
+    function guestKeys() {
+      const now = performance.now();
+      return seats.slice(1).map(({ name }, index) => {
+        if (!name) return null;
+        const input = inputs.get(index + 2);
+        return input && now - input.time < 1000 ? input.keys : [];
+      });
     }
     async function start() {
       status.textContent = "Loading game…";
       if (role === "host") {
         await playShared(scene, item.project, signal, {
           keys: () => keys?.() ?? [],
-          guestKeys: () => (both ? (performance.now() - lastInput < 1000 ? guestKeys : []) : null),
+          guestKeys,
           frame(frame) {
             const now = performance.now();
             if (
-              !both ||
+              !active ||
               now < nextFrame ||
               socket.readyState !== WebSocket.OPEN ||
               socket.bufferedAmount > 65536
@@ -292,7 +303,7 @@ export function openGameRoom({ main, item, room, csrf, share }) {
         resize.observe(view.canvas);
         signal.addEventListener("abort", () => resize.disconnect());
         gamepad(pad, view.canvas, signal, (message) => {
-          if (both && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+          if (active && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
         });
         view.canvas.focus({ preventScroll: true });
       }
@@ -306,19 +317,32 @@ export function openGameRoom({ main, item, room, csrf, share }) {
       if (message.type === "state") {
         const first = !role;
         role = message.role;
-        const players = message.players;
-        both = !!players.host && !!players.guest;
-        if (players.guest) hadGuest = true;
-        host.textContent = players.host ? players.host + (role === "host" ? " (you)" : "") : "Waiting…";
-        guest.textContent = players.guest ? players.guest + (role === "guest" ? " (you)" : "") : "Waiting…";
+        // Rooms opened before group play used the two named seats.
+        player = message.player ?? (role === "host" ? 1 : 2);
+        seats = message.seats ?? [{ name: message.players.host }, { name: message.players.guest }];
+        active = !!seats[0].name && seats.slice(1).some((seat) => seat.name);
+        roster.replaceChildren();
+        for (const [index, { name, reserved }] of seats.entries()) {
+          const number = index + 1;
+          if (!name) inputs.delete(number);
+          const display = name
+            ? name + (number === player ? " (you)" : "")
+            : reserved
+              ? "Disconnected"
+              : "Waiting…";
+          roster.append(el("dt", "", "Player " + number), el("dd", "online-person", display));
+        }
         lastFrame = null;
-        guestKeys = [];
         if (first) start().catch(() => disconnect("Game unavailable. Reload to try again."));
         else update();
-      } else if (message.type === "input" && role === "host" && both) {
-        guestKeys = message.keys.filter((key) => controls.includes(key));
-        lastInput = performance.now();
-      } else if (message.type === "frame" && role === "guest" && both) {
+      } else if (message.type === "input" && role === "host" && active) {
+        const number = message.player ?? 2;
+        if (seats[number - 1]?.name)
+          inputs.set(number, {
+            keys: message.keys.filter((key) => controls.includes(key)),
+            time: performance.now(),
+          });
+      } else if (message.type === "frame" && role === "guest" && active) {
         if (!drawGuest) pending = message.actors;
         else if (applyFrame(actors, message.actors)) drawGuest();
       }

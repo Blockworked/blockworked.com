@@ -51,6 +51,7 @@
   color: var(--dim);
 }
 .online-person {
+  overflow-wrap: anywhere;
   margin: 0;
   text-align: right;
 }

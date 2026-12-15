@@ -60,7 +60,7 @@ assert.equal(rpc.d1_databases[0].database_id, existing.d1_databases[0].database_
 if (mode === "check-assets" || mode === "create-site") {
   const required = new Set(["_headers", "community.js", "community.html", "studio.js", "studio.html",
     "code.html", "blockloom_web.bin", "blockloom_web.js", "player-frame.html", "player-frame.js",
-    "player.js", "player-worker.js", "online.css", "online.js", "game-room.js"]);
+    "player.js", "player-worker.js", "online.css", "online.js", "game-room.js", "multiplayer.js"]);
   for (const item of readdirSync("public", { recursive: true, withFileTypes: true })) {
     if (item.isDirectory()) continue;
     const path = join(item.parentPath, item.name);
@@ -70,7 +70,7 @@ if (mode === "check-assets" || mode === "create-site") {
     if (item.parentPath === "public") required.delete(item.name);
     const raw = readFileSync(path);
     const bytes = path === "public/blockloom_web.bin" ? gunzipSync(raw) : raw;
-    if (path === "public/blockloom_web.js") assert(raw.includes("stepOnline("), "Rebuild the multiplayer editor.");
+    if (path === "public/blockloom_web.js") assert(raw.includes("stepRoom("), "Rebuild the multiplayer editor.");
     assert(!bytes.includes("/home/") && !bytes.includes("/Users/"), "Remap local paths in " + path);
   }
   assert(!required.size, "Missing canary assets: " + [...required].join(", "));

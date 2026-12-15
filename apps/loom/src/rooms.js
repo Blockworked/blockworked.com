@@ -86,7 +86,7 @@ export class PenaltyRoom {
     this.db = env?.DB;
     this.ctx = ctx;
     this.room = ctx.storage.kv.get("room");
-    this.peers = [null, null];
+    this.peers = Array(this.room?.users.length ?? 2).fill(null);
     if (!this.room) return;
     for (const socket of ctx.getWebSockets()) {
       const saved = socket.deserializeAttachment();
@@ -135,8 +135,9 @@ export class PenaltyRoom {
     if (path === "/create" && req.method === "POST") {
       const { id, game } = await req.json();
       if (!id || this.room) return new Response(null, { status: 409 });
+      this.peers = Array(game?.capacity ?? 2).fill(null);
       this.room = {
-        users: [id, null],
+        users: [id, ...this.peers.slice(1)],
         ...(game ? { game } : { shooter: 0, replay: [false, false], match: createMatch() }),
         idle: Date.now() + IDLE,
         expires: Date.now() + LIFETIME,
@@ -157,6 +158,8 @@ export class PenaltyRoom {
       return new Response(null, { status: 400 });
     const [client, server] = Object.values(new WebSocketPair());
     const room = this.room;
+    const existing = room?.users.indexOf(id);
+    const seat = existing >= 0 ? existing : room?.users.indexOf(null);
     if (
       !room ||
       Date.now() >= this.deadline() ||
@@ -164,13 +167,12 @@ export class PenaltyRoom {
     ) {
       server.accept();
       server.close(4004, "Room expired");
-    } else if (room.users[1] && !room.users.includes(id)) {
+    } else if (seat < 0) {
       server.accept();
       server.close(4003, "Room full");
     } else {
       // A second tab replaces the same player's socket. Disconnecting never
       // frees a reserved seat for another account.
-      const seat = id === room.users[0] ? 0 : 1;
       room.users[seat] = id;
       const previous = this.peers[seat];
       const display = decodeURIComponent(name);
@@ -207,7 +209,15 @@ export class PenaltyRoom {
           JSON.stringify({
             type: "state",
             role: i === 0 ? "host" : "guest",
-            players: { host: this.peers[0]?.name ?? null, guest: this.peers[1]?.name ?? null },
+            ...(this.peers.length === 2
+              ? { players: { host: this.peers[0]?.name ?? null, guest: this.peers[1]?.name ?? null } }
+              : {
+                  player: i + 1,
+                  seats: this.peers.map((peer, seat) => ({
+                    name: peer?.name ?? null,
+                    reserved: !!this.room.users[seat],
+                  })),
+                }),
           }),
         );
         continue;
@@ -276,17 +286,33 @@ export class PenaltyRoom {
       socket.close(4002, "Invalid or excessive input");
       return this.disconnect(socket);
     }
-    if (message.type === "leave") return this.end();
-    if (!this.peers.every(Boolean)) return;
+    if (message.type === "leave") {
+      if (!i || this.peers.length === 2) return this.end();
+      // Explicit departure opens this seat. Network loss keeps it reserved.
+      room.users[i] = null;
+      socket.send(JSON.stringify({ type: "closed", code: 4000 }));
+      socket.close(4000, "Left room");
+      return this.disconnect(socket);
+    }
     if (room.game) {
-      const other = this.peers[1 - i].socket;
-      if (other.readyState !== 1) return;
-      other.send(JSON.stringify(message));
+      if (i === 0) {
+        const guests = this.peers.slice(1).filter((p) => p?.socket.readyState === 1);
+        if (!guests.length) return;
+        const frame = JSON.stringify(message);
+        for (const guest of guests) guest.socket.send(frame);
+      } else {
+        const host = this.peers[0]?.socket;
+        if (host?.readyState !== 1) return;
+        // The server assigns player numbers. Never trust a number sent by a guest.
+        if (this.peers.length > 2) message.player = i + 1;
+        host.send(JSON.stringify(message));
+      }
       room.idle = now + IDLE;
       // Keep frames out of storage. Checkpoint only the idle deadline before sleep.
       if (!this.savedAt || now - this.savedAt >= 10_000) this.save();
       return;
     }
+    if (!this.peers.every(Boolean)) return;
     if (message.type === "replay") {
       if (room.match.phase !== "finished" || room.replay[i]) return;
       room.replay[i] = true;
@@ -314,7 +340,7 @@ export class PenaltyRoom {
     clearTimeout(this.timer);
     this.timer = null;
     this.peers[i] = null;
-    const other = this.peers[1 - i];
+    const other = !this.room.game && this.peers[1 - i];
     if (other) {
       other.move = 0;
       other.tap = 0;

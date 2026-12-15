@@ -192,7 +192,7 @@ test("chat previews show only public listings and their PNGs, without cookies or
   assert.ok(html.includes('property="og:title" content="Jump &quot;high&quot; &amp; &lt;win&gt;"'));
   assert.ok(
     html.includes(
-      'property="og:description" content="By creator · Try &lt;b&gt;up&lt;/b&gt; &quot;now&quot;"',
+      'property="og:description" content="By creator. Try &lt;b&gt;up&lt;/b&gt; &quot;now&quot;"',
     ),
   );
   assert.ok(html.includes('property="og:url" content="' + origin + path + '"'));

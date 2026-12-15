@@ -73,12 +73,12 @@ test("two signed-in browsers play, reconnect, swap sides and leave a private mat
     () => !document.fullscreenElement && document.activeElement === document.querySelector(".online canvas"),
   );
   await host.keyboard.press("Space");
-  for (const p of [host, guest]) await view(p, "0 goals · 1 of 5 shots");
+  for (const p of [host, guest]) await view(p, "0 goals, 1 of 5 shots");
   await guest.reload();
   await view(host, "Waiting for the other player");
   await click(guest, "Join room");
   await view(guest, "You’re in goal");
-  await view(guest, "0 goals · 1 of 5 shots");
+  await view(guest, "0 goals, 1 of 5 shots");
   const third = await create("reviewer");
   await third.goto(invite);
   await click(third, "Join room");
@@ -91,7 +91,7 @@ test("two signed-in browsers play, reconnect, swap sides and leave a private mat
   for (let i = 2; i <= 5; i++) {
     await click(host, "Kick");
     for (const p of [host, guest])
-      await view(p, i - 1 + (i === 2 ? " goal" : " goals") + " · " + i + " of 5 shots");
+      await view(p, i - 1 + (i === 2 ? " goal" : " goals") + ", " + i + " of 5 shots");
   }
   await view(guest, "Round over");
   await click(host, "Play again");
@@ -99,7 +99,7 @@ test("two signed-in browsers play, reconnect, swap sides and leave a private mat
   await click(guest, "Play again");
   await view(host, "You’re in goal");
   await view(guest, "You’re shooting");
-  await view(host, "0 goals · 0 of 5 shots");
+  await view(host, "0 goals, 0 of 5 shots");
   await click(guest, "Leave room");
   await view(host, "This room has ended.");
   await guest.getByRole("button", { name: "Play online" }).waitFor();

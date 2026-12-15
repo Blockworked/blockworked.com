@@ -1,3 +1,4 @@
+import { playerLimit } from "./multiplayer.js";
 import { $, addFullscreen, api, button, element as el, exportFile, link, localKey, notice } from "./ui.js";
 import { icon } from "./icons.js";
 
@@ -39,8 +40,13 @@ function empty(title, message, ...actions) {
   );
 }
 function modal(title, fields, action, glyph, fn, style = "primary") {
-  const dialog = $("dialog"),
-    form = $("dialog form");
+  const parent = $("dialog[open]");
+  const dialog = parent ? el("dialog", "", el("form")) : $("dialog");
+  if (parent) {
+    document.body.append(dialog);
+    dialog.onclose = () => dialog.remove();
+  }
+  const form = dialog.querySelector("form");
   const error = el("div");
   error.role = "alert";
   const cancel = button("Cancel", "x", () => dialog.close());
@@ -54,6 +60,7 @@ function modal(title, fields, action, glyph, fn, style = "primary") {
     try {
       await fn();
       dialog.close();
+      parent?.close();
     } catch (err) {
       error.textContent = err.message;
     } finally {
@@ -112,7 +119,13 @@ function projectForm(source) {
   }
   const editing = Boolean(source?.id);
   const action = editing ? "Save details" : upload ? "Upload" : "Create project";
-  fields.push(el("p", "", "Saving keeps your draft private. You can share it later from My projects."));
+  if (editing && source.releases.length) {
+    fields.push(
+      el("details", "history", el("summary", "", "Publishing history"), ...source.releases.map(releaseRow)),
+    );
+  } else {
+    fields.push(el("p", "", "Saving keeps your draft private. You can share it later from My projects."));
+  }
   modal(
     editing ? "Edit details" : upload ? "Upload project" : "New project",
     fields,
@@ -156,6 +169,9 @@ function cover(item) {
   }
   return scene;
 }
+function metadata(first, second) {
+  return el("span", "metadata", el("span", "", first), " ", el("span", "", second));
+}
 function card(item, href, byline, ...actions) {
   const info = el(
     "div",
@@ -175,7 +191,7 @@ function gallery(items) {
 }
 function releaseRow(release) {
   const status = release.state === "approved" ? "published" : release.state;
-  const row = el("div", "line", el("span", "", "v" + release.revision + " · " + status));
+  const row = el("div", "line", el("span", "", "v" + release.revision + " " + status));
   if (release.state === "approved") row.append(link("Share", "share-2", share(release.id), "button"));
   if (["pending", "approved"].includes(release.state))
     row.append(
@@ -204,10 +220,19 @@ function releaseRow(release) {
   return row;
 }
 function privateCard(item) {
+  const published = item.releases.find((r) => r.state === "approved");
+  const pending = item.releases.find((r) => r.state === "pending");
+  const status = pending
+    ? "In review"
+    : !published
+      ? "Private draft"
+      : published.revision === item.revision
+        ? "Published"
+        : "Unpublished changes";
   const node = card(
     item,
     "/?draft=" + item.id,
-    label(item) + " · Private draft v" + item.revision,
+    metadata(label(item), status),
     link("Edit", "pencil", studio(item.id), "button primary"),
     button("Details", "settings", () => projectForm(item)),
   );
@@ -215,7 +240,7 @@ function privateCard(item) {
   const game = item.kind === "game";
   // Creators can explicitly publish a game already waiting in the old review queue.
   const current = item.releases.find((r) => r.revision === item.revision);
-  const pending = item.releases.find((r) => r.state === "pending");
+  if (published) actions.append(link("Share", "share-2", share(published.id), "button"));
   if ((!current && !pending) || (game && current?.state === "pending")) {
     actions.append(
       button(game ? "Publish" : "Submit for review", "upload", () => {
@@ -229,7 +254,7 @@ function privateCard(item) {
         modal(
           game ? "Publish game?" : "Submit for review",
           [
-            el("p", "", item.title + " · Revision " + item.revision),
+            el("p", "", item.title),
             el(
               "p",
               "",
@@ -275,7 +300,6 @@ function privateCard(item) {
         "danger",
       ),
     );
-  for (const r of item.releases) node.append(releaseRow(r));
   return node;
 }
 async function mine() {
@@ -333,7 +357,7 @@ async function review() {
             return card(
               item,
               null,
-              label(item) + " by " + item.author + " · v" + item.revision,
+              label(item) + " by " + item.author,
               button("Source", "download", async () => exportFile((await api("review/" + item.id)).project)),
               decide("approved", "Approve", "check"),
               decide("rejected", "Reject", "x"),
@@ -351,8 +375,10 @@ function onlinePlay(item, play, stage, release) {
   )?.[1];
   const label = invite ? "Join room" : "Play online";
   const details = release
-    ? (invite ? "Join as player 2 or return to your seat. " : "Invite a friend to play as player 2. ") +
-      "Both players sign in and share their display names. The host runs the game and receives the guest’s arrow key and Space inputs."
+    ? (invite
+        ? "Join the room or return to your seat. "
+        : "Play online with up to " + playerLimit(item.project) + " players. ") +
+      "Players sign in and share their display names. The host runs the game and receives guests’ arrow key and Space inputs."
     : invite
       ? "Join as goalkeeper or return to your spot if you disconnected. Both players can see each other’s display names."
       : "Take five shots against a friend, then switch roles. Both players need a Blockworked account.";
@@ -410,7 +436,7 @@ async function projectPage(source, id) {
   } else {
     item = await api((draft ? "projects/" : "shared/") + encodeURIComponent(id));
   }
-  document.title = item.title + " · Blockloom";
+  document.title = item.title + " - Blockloom";
   const scene = el("div", "player", cover(item));
   let controller, dispose;
   const play = button(
@@ -497,11 +523,9 @@ async function projectPage(source, id) {
       ),
     );
   }
-  const byline = draft
-    ? label(item) + " by " + session.user.name + " · Private draft v" + item.revision
-    : starter
-      ? label(item) + " by Blockworked · Starter project"
-      : label(item) + " by " + item.author + " · Revision " + item.revision;
+  const author = draft ? session.user.name : starter ? "Blockworked" : item.author;
+  const credit = label(item) + " by " + author;
+  const byline = published ? credit : metadata(credit, draft ? "Private draft" : "Starter project");
   const info = el(
     "section",
     "",

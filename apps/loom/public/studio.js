@@ -1,3 +1,4 @@
+import { maxPlayers, playerLimit } from "./multiplayer.js";
 import { $, localKey, notice, api, exportFile } from "./ui.js";
 import { icon } from "./icons.js";
 import { mountDevices } from "./devices.js";
@@ -75,7 +76,7 @@ const guestKeys = {
   KeyS: "ArrowDown",
   KeyF: "Space",
 };
-let testGuest = true;
+let testGuest = 2;
 async function startPreview(project) {
   modulePromise ??= loadPreview().catch((e) => {
     modulePromise = null;
@@ -83,13 +84,16 @@ async function startPreview(project) {
   });
   const { Preview } = await modulePromise;
   const vm = new Preview(JSON.stringify(project));
-  const simulate = project.multiplayer?.enabled && testGuest && active !== "devices";
+  const count = playerLimit(project);
+  const guestPlayer = Math.min(testGuest, count);
+  const simulate = project.multiplayer?.enabled && guestPlayer && active !== "devices";
   return {
     step(seconds, keys) {
       if (!simulate) return JSON.parse(vm.step(seconds, JSON.stringify(keys)));
       const guest = keys.map((key) => guestKeys[key]).filter(Boolean);
       const host = keys.filter((key) => !guestKeys[key]);
-      return JSON.parse(vm.stepOnline(seconds, JSON.stringify(host), JSON.stringify(guest)));
+      const guests = Array.from({ length: count - 1 }, (_, i) => (i + 2 === guestPlayer ? guest : []));
+      return JSON.parse(vm.stepRoom(seconds, JSON.stringify(host), JSON.stringify(guests)));
     },
     destroy: () => vm.free(),
   };
@@ -140,6 +144,31 @@ undo.disabled = redo.disabled = true;
 const settings = $("#multiplayer-settings");
 const enabled = $("#online-enabled");
 const controls = $("#control-player");
+const limit = $("#player-limit");
+const testSeat = $("#test-guest");
+for (let i = 2; i <= maxPlayers; i++) limit.add(new Option(String(i), String(i)));
+function explainTest() {
+  $("#test-keys").textContent =
+    testSeat.value === "0"
+      ? "Play alone with the usual controls."
+      : "Use arrows and Space for player 1, WASD and F for player " +
+        testSeat.value +
+        "." +
+        (Number(limit.value) > 2 ? " Other guests are connected but idle." : "");
+}
+function seatOptions(control, guest) {
+  controls.replaceChildren(new Option("Keep existing scripts", ""), new Option("Player 1 (host)", "1"));
+  testSeat.replaceChildren(new Option("Host only", "0"));
+  for (let i = 2; i <= Number(limit.value); i++) {
+    controls.add(new Option("Player " + i, String(i)));
+    testSeat.add(new Option("Control player " + i + " alongside the host", String(i)));
+  }
+  controls.value = control <= Number(limit.value) ? String(control) : "";
+  testSeat.value = String(Math.min(guest, Number(limit.value)));
+  explainTest();
+}
+limit.onchange = () => seatOptions(controls.value, Number(testSeat.value));
+testSeat.onchange = explainTest;
 const settingsError = settings.querySelector('[role="alert"]');
 const multiplayer = tool(
   "Multiplayer",
@@ -149,8 +178,8 @@ const multiplayer = tool(
     $("#control-actor").textContent = project.actors.find((a) => a.id === selected_actor)?.name;
     enabled.checked = !!project.multiplayer?.enabled;
     settings.querySelector("fieldset").disabled = !enabled.checked;
-    controls.value = "";
-    $("#test-guest").checked = testGuest;
+    limit.value = String(playerLimit(project));
+    seatOptions("", testGuest);
     settingsError.textContent = "";
     settings.showModal();
   },
@@ -166,10 +195,16 @@ settings.querySelector("form").onsubmit = (event) => {
   try {
     const player = enabled.checked && controls.value ? Number(controls.value) : null;
     if (playing) game.stop();
-    if (player || enabled.checked !== !!draft().project.multiplayer?.enabled) {
-      command("multiplayer", JSON.stringify({ enabled: enabled.checked, controls: player }));
+    const { project } = draft();
+    const players = Number(limit.value);
+    if (
+      player ||
+      enabled.checked !== !!project.multiplayer?.enabled ||
+      (enabled.checked && players !== playerLimit(project))
+    ) {
+      command("multiplayer", JSON.stringify({ enabled: enabled.checked, controls: player, players }));
     }
-    testGuest = $("#test-guest").checked;
+    testGuest = Number(testSeat.value);
     settings.close();
     if (player && !["split", "code"].includes(active)) switchView("split").catch((e) => notice(e.message));
   } catch (error) {
@@ -423,7 +458,7 @@ async function open() {
   }
   saved = raw;
   multiplayer.hidden = info.kind !== "game";
-  document.title = info.title + " · Blockloom";
+  document.title = info.title + " - Blockloom";
   $("#title").textContent = info.title;
   $("#back").append(icon("folder-open"));
   if (!account) $("#back").href = "/code";

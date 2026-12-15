@@ -142,7 +142,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     overlay.style.setProperty("--device-scale", String(factor));
     scene.style.width = Math.round(width * factor) + "px";
     scene.style.height = Math.round(height * factor) + "px";
-    size.textContent = width + " × " + height + " · " + Math.round(factor * 100) + "%";
+    size.textContent = width + " × " + height + " (" + Math.round(factor * 100) + "%)";
     const { camera2d, camera } = project.world;
     const scale = camera2d.zoom_height > 0 ? height / camera2d.zoom_height : (camera2d.zoom ?? camera.zoom);
     zoom = factor * (fit ? Math.min(width / 960, height / 540) : scale);
@@ -202,7 +202,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     play.replaceChildren(icon(running ? "square" : "play"), running ? "Stop" : "Play");
     status.firstElementChild.textContent = running
       ? runtime
-        ? "Keyboard input · Esc to stop"
+        ? "Keyboard input. Press Esc to stop"
         : "Starting preview…"
       : "Browser preview";
   }

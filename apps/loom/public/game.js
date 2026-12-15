@@ -200,7 +200,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     find(".game-stage").toggleAttribute("data-playing", running);
     onPlay?.(running);
     hint.textContent = running
-      ? "Preview · Esc to stop"
+      ? "Preview. Press Esc to stop"
       : "Drag an actor to move it. Drag the background to pan.";
     const values = {
       name: actor.name,
