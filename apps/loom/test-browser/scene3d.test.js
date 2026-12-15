@@ -99,9 +99,9 @@ test("create, edit, publish, and join a 3D project", async (t) => {
     await field(key).fill(value);
     await field(key).press("Enter");
   }
-  await host.mouse.move(box.x + 20, box.y + 20);
+  await host.mouse.move(box.x + 85, box.y + 20);
   await host.mouse.down();
-  await host.mouse.move(box.x + 48, box.y + 34, { steps: 3 });
+  await host.mouse.move(box.x + 113, box.y + 34, { steps: 3 });
   await host.mouse.up();
   await click(host, "Set camera");
   const edited = await read();

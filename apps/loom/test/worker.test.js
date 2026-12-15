@@ -205,11 +205,13 @@ test("chat previews show only public listings and their PNGs, without cookies or
   const catalog = await request("examples");
   assert.deepEqual(
     catalog.map((item) => item.id),
-    ["platformer", "penalty-kicks", "pixel-art"],
+    ["platformer", "penalty-kicks", "pixel-art", "crossing", "marble-run", "workshop"],
   );
   for (const item of catalog) {
     const project = await request("examples/" + item.id);
-    assert.equal(JSON.parse(item.cover).shapes.length, project.actors.length);
+    const cover = JSON.parse(item.cover);
+    if (item.dimension === "3D") assert.ok(cover.polygons.length > 0);
+    else assert.equal(cover.shapes.length, project.actors.length);
     const uploaded = await request("projects", owner, "POST", { ...item, project }, 201);
     assert.equal((await request("projects/" + uploaded.id, owner)).cover, item.cover);
     assert.ok(

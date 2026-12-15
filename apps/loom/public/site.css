@@ -794,3 +794,5 @@ dialog .consent input {
     padding-inline: 4px;
   }
 }
+.starter h3 .dimension { font-size: 12px; font-weight: 500; color: var(--dim); margin-left: auto; margin-right: 8px; }
+@media (min-width: 900px) { .gallery:has(.starter) { grid-template-columns: repeat(3,minmax(0,1fr)); } }

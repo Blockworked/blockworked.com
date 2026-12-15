@@ -1,3 +1,10 @@
+import { graphFor, graphOrder } from "../public/shader-graph.js";
+import { createEnvironment } from "./environment.js";
+import { materialFor, applySurface, gameCamera, lights } from "./surface3d.js";
+import { navigation } from "./navigation.js";
+import { terrainGeometry, terrainPoint, updateGrass, syncGrass } from "./terrain3d.js";
+import { modelGeometry, animateModel } from "./model-geometry.js";
+export { importGeometry } from "./model-import.js";
 // Loaded only for a 3D scene. The VM supplies data, never shader or asset URLs.
 import {
   AmbientLight,
@@ -7,27 +14,24 @@ import {
   CapsuleGeometry,
   Color,
   DirectionalLight,
-  DoubleSide,
-  FrontSide,
   GridHelper,
   MathUtils,
   Mesh,
-  MeshStandardMaterial,
   PerspectiveCamera,
-  Plane,
   PlaneGeometry,
   Raycaster,
   Scene,
   SphereGeometry,
-  Spherical,
   Vector2,
   Vector3,
   WebGPURenderer,
 } from "three/webgpu";
 
+// Keep the authored 16:9 view inside portrait devices and narrow split panes.
+const framing = (aspect) => Math.min(1, (aspect * 9) / 16);
 const vector = (a) => new Vector3().fromArray(a);
 const component = (actor, type) => actor.components.find((c) => c.component === type);
-const { clamp, degToRad } = MathUtils;
+const { degToRad } = MathUtils;
 
 function geometry(look) {
   switch (look.shape) {
@@ -68,49 +72,117 @@ export async function createScene(canvas) {
   scene.add(sun, sun.target, ambient, grid, outline);
   const meshes = new Map();
   const ray = new Raycaster();
-  let view;
+  const nav = navigation(canvas, scene, camera, cast, pick);
+  const env = createEnvironment(renderer, scene, camera);
+  const syncLights = lights(scene);
+  let animated = false;
+  // Camera navigation, selection and color edits need no new shadow passes.
+  // A shadow belongs to a light, so also track its pose and projection.
+  let castersChanged = true;
+  function updateShadows() {
+    for (const light of scene.children) {
+      if (!light.isLight || !light.castShadow) continue;
+      const shadow = light.shadow;
+      const key = [
+        ...light.position.toArray(),
+        ...(light.target?.position.toArray() ?? []),
+        light.distance,
+        light.angle,
+      ].join("/");
+      shadow.autoUpdate = false;
+      shadow.needsUpdate ||= castersChanged || light.userData.shadowKey !== key;
+      light.userData.shadowKey = key;
+    }
+    castersChanged = false;
+  }
   function remove(mesh) {
+    castersChanged ||= mesh.castShadow;
     scene.remove(mesh);
-    mesh.geometry.dispose();
-    mesh.material.dispose();
+    mesh.traverse((child) => {
+      child.geometry?.dispose();
+      child.material?.dispose();
+    });
     meshes.delete(mesh.name);
   }
-  function sync(actors) {
+  function sync(actors, resources) {
+    animated = false;
     const used = new Set();
     for (const actor of actors) {
       const { id } = actor;
       const v = component(actor, "Look").visual;
       const p = component(actor, "Place").placement;
-      const key = [v.shape, v.radius, v.height, v.size].join("/");
+      const terrain = component(actor, "Terrain")?.terrain;
+      const shader = component(actor, "Material")?.material.shader;
+      const model = v.shape === "Model";
+
+      const key = [
+        v.shape,
+        v.path,
+        v.radius,
+        v.height,
+        v.size,
+        JSON.stringify(shader),
+        terrain && JSON.stringify([terrain.size, terrain.height, terrain.layers, terrain.grass]),
+      ].join("/");
       let mesh = meshes.get(id);
-      if (mesh && mesh.userData.key !== key) {
+      // Compare immutable grid strings directly. Re-serializing a painted
+      // 129² terrain on every frame costs hundreds of KB per frame.
+      if (
+        mesh &&
+        (mesh.userData.key !== key ||
+          mesh.userData.heights !== terrain?.heights ||
+          mesh.userData.holes !== terrain?.holes ||
+          mesh.userData.splat !== terrain?.splat)
+      ) {
         remove(mesh);
         mesh = null;
       }
       if (!mesh) {
-        mesh = new Mesh(
-          geometry(v),
-          new MeshStandardMaterial({ roughness: 0.78, side: v.shape === "Plane" ? DoubleSide : FrontSide }),
-        );
+        const geo = terrain ? terrainGeometry(terrain) : model ? modelGeometry(v, resources) : geometry(v);
+        mesh = new Mesh(geo, materialFor(actor, v, terrain, resources));
+        if (terrain) updateGrass(mesh, terrain);
         mesh.name = id;
         mesh.userData.key = key;
+        if (terrain) for (const k of ["heights", "holes", "splat"]) mesh.userData[k] = terrain[k];
         mesh.userData.plane = v.shape === "Plane";
         mesh.receiveShadow = true;
-        mesh.castShadow = !mesh.userData.plane;
+        mesh.castShadow = !!terrain || !mesh.userData.plane;
+        const graph = graphFor(resources, shader?.source);
+        mesh.userData.dynamicShader = graph
+          ? graphOrder(graph).some((i) => graph.nodes[i].node === "Time")
+          : !!(shader && shader.speed && shader.mode !== "Solid");
         scene.add(mesh);
         meshes.set(id, mesh);
       }
       used.add(id);
       mesh.visible = component(actor, "Render")?.visible !== false;
-      mesh.material.color.set(v.color);
+      applySurface(mesh, actor, v, terrain);
+      if (model) animateModel(mesh, v, performance.now());
       mesh.position.fromArray(p.position);
       mesh.rotation.set(...p.rotation.map(degToRad), "XYZ");
       mesh.scale.fromArray(p.stretch ?? [1, 1, 1]).multiplyScalar(p.scale);
+      if (model) mesh.scale.multiply(vector(v.scale));
       mesh.updateMatrixWorld();
+      const state = mesh.userData;
+      const deform = model && mesh.geometry.userData.clips.length > 0;
+      animated ||= mesh.visible && (deform || state.dynamicShader);
+      if (mesh.castShadow) {
+        castersChanged ||=
+          deform ||
+          (state.dynamicShader && (!!shader?.source || shader?.mode === "Dissolve")) ||
+          !state.shadowPose?.equals(mesh.matrixWorld) ||
+          state.side !== mesh.material.side;
+        (state.shadowPose ??= mesh.matrixWorld.clone()).copy(mesh.matrixWorld);
+
+        state.side = mesh.material.side;
+      }
     }
     for (const mesh of meshes.values()) if (!used.has(mesh.name)) remove(mesh);
   }
-  function draw({ actors, world }, { selected, grid: showGrid, editing = false }) {
+  function draw(
+    { actors, world, plugin_resources },
+    { selected, grid: showGrid, editing = false, tool, snap, cameraPreview },
+  ) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h) return;
@@ -118,7 +190,8 @@ export async function createScene(canvas) {
     const width = Math.floor(w * dpr),
       height = Math.floor(h * dpr);
     if (canvas.width !== width || canvas.height !== height) renderer.setSize(width, height, false);
-    sync(actors);
+    sync(actors, plugin_resources);
+    syncLights(actors, meshes);
     const light = world.lighting;
     scene.background.set(world.background);
     sun.color.set(light.light_color);
@@ -131,15 +204,29 @@ export async function createScene(canvas) {
     const chosen = meshes.get(selected);
     outline.visible = !!chosen?.visible;
     if (outline.visible) outline.box.setFromObject(chosen).expandByScalar(0.025);
-    view ??= structuredClone(world.camera);
-    const current = editing ? view : world.camera;
+    if (!nav.view) nav.reset(world.camera);
+    const current = editing && !cameraPreview ? nav.view : gameCamera(actors, meshes, world);
+    nav.attach(
+      editing && !cameraPreview && chosen?.visible ? actors.find((a) => a.id === selected) : null,
+      tool,
+      snap,
+    );
+    camera.fov = current.fov ?? 45;
     camera.aspect = w / h;
-    camera.zoom = current.zoom;
+    camera.zoom = current.zoom * framing(camera.aspect);
     camera.position.fromArray(current.position);
     camera.lookAt(...current.look_at);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    renderer.render(scene, camera);
+    for (const mesh of meshes.values()) {
+      if (mesh.userData.grass) animated = syncGrass(mesh, camera, world.wind) || animated;
+      if (mesh.castShadow && mesh.userData.wasVisible !== mesh.visible) {
+        castersChanged = true;
+        mesh.userData.wasVisible = mesh.visible;
+      }
+    }
+    updateShadows();
+    env.draw(world);
   }
   function cast(x, y) {
     const rect = canvas.getBoundingClientRect();
@@ -154,67 +241,36 @@ export async function createScene(canvas) {
       .intersectObjects([...meshes.values()], false)
       .find((h) => h.object.visible);
   }
-  function gesture(event) {
-    const { clientX: x, clientY: y, button, shiftKey, altKey } = event;
-    const hit = button === 0 && !altKey && pick(event);
-    const target = vector(view.look_at);
-    const offset = vector(view.position).sub(target);
-    const distance = offset.length();
-    const pan = button === 1 || (shiftKey && !hit);
-    // The ground remains selectable by click. Dragging over it orbits, unless
-    // Shift is held to raise the plane. Alt always orbits through objects.
-    const orbit = !pan && (!hit || (hit.object.userData.plane && !shiftKey && !event.ctrlKey));
-    const plane = hit && new Plane().setFromNormalAndCoplanarPoint(new Vector3(0, 1, 0), hit.point);
-    const units = (2 * distance * Math.tan(degToRad(camera.fov) / 2)) / (canvas.clientHeight * view.zoom);
-    const basis = camera.quaternion.clone();
-    return {
-      id: hit?.object.name,
-      navigation: orbit || pan,
-      move(dx, dy) {
-        if (orbit) {
-          const angles = new Spherical().setFromVector3(offset);
-          angles.theta -= dx * 0.008;
-          angles.phi = clamp(angles.phi - dy * 0.008, 0.01, Math.PI - 0.01);
-          view.position = new Vector3().setFromSpherical(angles).add(target).toArray();
-        } else if (pan) {
-          const next = new Vector3(-dx, dy, 0).multiplyScalar(units).applyQuaternion(basis).add(target);
-          view.look_at = next.toArray();
-          view.position = next.add(offset).toArray();
-        } else if (shiftKey) {
-          return [0, -dy * units, 0];
-        } else {
-          const end = cast(x + dx, y + dy).ray.intersectPlane(plane, new Vector3());
-          return end?.sub(hit.point).toArray() ?? [0, 0, 0];
-        }
-      },
-    };
-  }
   return {
     backend: renderer.backend.isWebGPUBackend ? "WebGPU" : "WebGL2",
     draw,
-    gesture,
+    gesture: nav.gesture,
+    camera: nav.camera,
+    fly: nav.fly,
+    speed: nav.speed,
+    hover: nav.hover,
+    reset: nav.reset,
+    zoom: nav.zoom,
+    get animated() {
+      return animated;
+    },
+    terrainPoint: (event, id) => terrainPoint(cast(event.clientX, event.clientY), meshes.get(id)),
     pick: (event) => pick(event)?.object.name,
-    camera: () => structuredClone(view),
-    reset(camera) {
-      view = structuredClone(camera);
-    },
-    zoom(factor) {
-      view.zoom = clamp(view.zoom * factor, 0.01, 100);
-    },
     fit(id) {
       const box = new Box3();
       for (const mesh of meshes.values()) if (id ? mesh.name === id : mesh.visible) box.expandByObject(mesh);
       if (box.isEmpty()) return;
       const target = box.getCenter(new Vector3());
       const distance =
-        (box.getSize(new Vector3()).length() * 0.6) /
+        (box.getSize(new Vector3()).length() * 0.6 * framing(camera.aspect)) /
         (Math.tan(degToRad(camera.fov) / 2) * Math.min(1, camera.aspect));
+      const view = nav.view;
       const dir = vector(view.position).sub(vector(view.look_at)).normalize();
-      view = {
+      nav.reset({
         position: dir.multiplyScalar(Math.max(0.1, distance)).add(target).toArray(),
         look_at: target.toArray(),
         zoom: 1,
-      };
+      });
     },
     speech(bubble, id) {
       const mesh = meshes.get(id);
@@ -229,6 +285,9 @@ export async function createScene(canvas) {
     },
     destroy() {
       for (const mesh of meshes.values()) remove(mesh);
+      syncLights([], meshes);
+      env.dispose();
+      nav.dispose();
       grid.dispose();
       outline.dispose();
       sun.dispose();

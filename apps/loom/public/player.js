@@ -1,3 +1,4 @@
+import { playbackScenes } from "./playback.js";
 import { showInterface } from "./interface-preview.js";
 import { createRenderer } from "./gpu.js";
 
@@ -38,7 +39,8 @@ function bounds(actors) {
 
 export function playerView(container, project, signal, fail, onClick) {
   signal?.throwIfAborted();
-  const { center, width, height } = bounds(project.world.mode === "ThreeD" ? [] : project.actors);
+  let previous;
+  let framing;
   const root = document.createElement("div");
   root.style.cssText = "position:relative;width:100%;height:100%;overflow:hidden";
   const canvas = document.createElement("canvas");
@@ -59,11 +61,21 @@ export function playerView(container, project, signal, fail, onClick) {
       canvas.addEventListener("click", (event) => onClick(renderer.pick(event)), { signal });
     signal.throwIfAborted();
   }
-  function draw(actors) {
+  function draw(actors, index, world = project.scenes[index].world) {
+    const scene = project.scenes[index];
+    if (previous !== scene) {
+      framing = bounds(scene.world.mode === "ThreeD" ? [] : scene.actors);
+      showInterface(overlay, scene.world.interface);
+      previous = scene;
+    }
+    const { center, width, height } = framing;
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     const zoom = Math.min(4, Math.max(0.02, 0.84 * Math.min(w / width, h / height)));
-    renderer.draw({ actors, world: project.world }, { center, zoom, selected: null, grid: false });
+    renderer.draw(
+      { actors, world, plugin_resources: project.plugin_resources },
+      { center, zoom, selected: null, grid: false },
+    );
     let count = 0;
     for (const actor of actors) {
       if (!actor.say || component(actor, "Render")?.visible === false) continue;
@@ -73,7 +85,7 @@ export function playerView(container, project, signal, fail, onClick) {
         scale,
       } = component(actor, "Place").placement;
       const look = component(actor, "Look").visual;
-      const rise = (look.radius ?? look.size[1] / 2) * Math.abs(scale);
+      const rise = (look.radius ?? (look.size?.[1] ?? look.scale?.[1] ?? 0) / 2) * Math.abs(scale);
       if (!bubble.style.position)
         bubble.style.cssText =
           "position:absolute;transform:translate(-50%,calc(-100% - 8px));max-width:min(280px,90%);overflow-wrap:anywhere;padding:6px 10px;border-radius:10px;background:var(--panel);color:var(--text);pointer-events:none";
@@ -86,7 +98,6 @@ export function playerView(container, project, signal, fail, onClick) {
   }
   const overlay = document.createElement("div");
   overlay.style.cssText = "position:absolute;inset:0";
-  showInterface(overlay, project.world.interface);
   root.append(canvas, overlay, speech);
   container.replaceChildren(root);
   return { root, canvas, init, draw };
@@ -94,7 +105,10 @@ export function playerView(container, project, signal, fail, onClick) {
 
 export async function playShared(container, project, signal, online) {
   signal?.throwIfAborted();
-  const source = JSON.stringify(project);
+  // Studio runs the scene being edited. Published and private play pages
+  // start at the boot scene, even when another scene was last edited.
+  const source = JSON.stringify({ ...project, active_scene: project.default_scene });
+  const playback = playbackScenes(project);
   if (new TextEncoder().encode(source).length > 2 * 1024 * 1024 || project.actors.length > 128)
     throw new Error("Project exceeds playback limits.");
   const sandbox = document.createElement("iframe");
@@ -156,11 +170,17 @@ export async function playShared(container, project, signal, online) {
   port.onmessage = ({ data }) => {
     clearTimeout(timer);
     try {
-      if (typeof data !== "string" || data.length > 1024 * 1024) return fail();
-      const actors = JSON.parse(data);
-      if (!Array.isArray(actors) || actors.length > 128) return fail();
-      draw(actors);
-      online?.frame(actors);
+      if (typeof data?.frame !== "string" || data.frame.length > 1024 * 1024 || !Number.isInteger(data.scene))
+        return fail();
+      if (
+        data.environment !== undefined &&
+        (typeof data.environment !== "string" || data.environment.length > 8192)
+      )
+        return fail();
+      const actors = playback.actors(data.scene, data.frame, data.environment);
+      const world = playback.scenes[data.scene].world;
+      draw(actors, data.scene, world);
+      online?.frame(actors, data.scene, world);
       if (!playing) {
         playing = true;
         canvas.focus({ preventScroll: true });

@@ -1,5 +1,6 @@
 // Project a bounded opening-frame illustration for the gallery and chat cards.
 // Only math runs in the Worker. No GPU, project scripts or external resources.
+import { unpack, positionPrecision } from "../public/model-data.js";
 import { Vector3 } from "three/src/math/Vector3.js";
 import { Euler } from "three/src/math/Euler.js";
 import { Quaternion } from "three/src/math/Quaternion.js";
@@ -21,7 +22,82 @@ function clip(points) {
   return out;
 }
 
-export function cover3D({ actors, world }) {
+// For dense meshes keep the projected outline bounded. The points furthest
+// along successive screen directions walk the silhouette in winding order.
+function silhouette(points, right, up, forward) {
+  const directions = Array.from({ length: 24 }, (_, i) => {
+    const angle = (i * Math.PI) / 12;
+    return {
+      axis: right.clone().multiplyScalar(Math.cos(angle)).addScaledVector(up, Math.sin(angle)),
+      best: -Infinity,
+    };
+  });
+  const step = Math.ceil(points.length / 1024);
+  for (let i = 0; i < points.length; i += step) {
+    const p = points[i];
+    const depth = p.dot(forward);
+    if (depth < near) continue;
+    for (const dir of directions) {
+      const distance = p.dot(dir.axis) / depth;
+      if (distance > dir.best) {
+        dir.best = distance;
+        dir.point = p;
+      }
+    }
+  }
+  return [...new Set(directions.map((dir) => dir.point).filter(Boolean))];
+}
+
+// Centre depth alone lets large floors paint over objects at the far end.
+// For overlapping bounds, order faces wholly behind a visible plane first.
+// Intersecting geometry and cycles retain the centre-depth fallback.
+function paintOrder(faces) {
+  faces.sort((a, b) => b.depth - a.depth);
+  // A diagonal edge can separate two faces even when their boxes overlap.
+  // Exclude those pairs so they cannot introduce false depth cycles.
+  function separated(a, b) {
+    const corners = a.corners;
+    for (let i = 0; i < corners.length; i++) {
+      const [x, y] = corners[i],
+        [u, v] = corners[(i + 1) % corners.length];
+      const dx = u - x,
+        dy = v - y;
+      if (!dx && !dy) continue;
+      const project = ([px, py]) => (px - x) * dy - (py - y) * dx;
+      const first = corners.map(project),
+        second = b.corners.map(project);
+      if (Math.max(...first) <= Math.min(...second) || Math.max(...second) <= Math.min(...first)) return true;
+    }
+    return false;
+  }
+  const behind = (a, b) => a.vertices.every((v) => b.normal.dot(v) <= b.offset + 1e-6);
+  // Cap polygon overlap work on dense uploads. Ordinary starter scenes
+  // compare a few hundred pairs after the bounds check.
+  let budget = 12000;
+  for (let i = 0; i < faces.length && budget > 0; i++) {
+    const a = faces[i];
+    for (let j = i + 1; j < faces.length; j++) {
+      const b = faces[j];
+      if (a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom) continue;
+      if (--budget <= 0) break;
+      const first = behind(a, b),
+        second = behind(b, a);
+      if (first !== second && !separated(a, b) && !separated(b, a))
+        (first ? b : a).before.push(first ? a : b);
+    }
+  }
+  const out = [];
+  function paint(f) {
+    if (f.visited) return;
+    f.visited = true;
+    f.before.forEach(paint);
+    out.push([f.corners, f.fill]);
+  }
+  faces.forEach(paint);
+  return out;
+}
+
+export function cover3D({ actors, world, plugin_resources }) {
   const { camera, lighting, background } = world;
   const eye = vec(camera.position);
   const forward = vec(camera.look_at).sub(eye).normalize();
@@ -34,23 +110,27 @@ export function cover3D({ actors, world }) {
   const sun = vec(lighting.light_direction).normalize();
   const focal = (270 * camera.zoom) / Math.tan(Math.PI / 8);
   const faces = [];
+  let triangleBudget = 192;
   for (const a of actors) {
     const get = (key) => a.components.find((c) => c.component === key);
     if (get("Render")?.visible === false) continue;
-    const { color, shape, size, radius, height = 0 } = get("Look").visual;
+    const visual = get("Look").visual;
+    const { shape, radius, height = 0 } = visual;
+    const color = visual.color ?? visual.tint;
+    const size = shape === "Model" ? visual.scale : visual.size;
     const { position, scale, rotation, stretch = [1, 1, 1] } = get("Place").placement;
     const orientation = new Quaternion().setFromEuler(new Euler(...rotation.map((v) => (v * Math.PI) / 180)));
     const center = vec(position).sub(eye);
     const transform = (p) =>
       p.multiply(vec(stretch)).multiplyScalar(scale).applyQuaternion(orientation).add(center);
-    function face(vertices, normal) {
+    function face(vertices, normal, paint = color) {
       const points = clip(vertices.map((v) => new Vector3(v.dot(right), -v.dot(up), v.dot(forward))));
       if (points.length < 3) return;
       const intensity =
         lighting.ambient_brightness / 125 + (Math.max(0, normal.dot(sun)) * lighting.illuminance) / 14000;
       const fill =
         "#" +
-        color
+        paint
           .slice(1)
           .match(/../g)
           .map((c) =>
@@ -61,7 +141,75 @@ export function cover3D({ actors, world }) {
           .join("");
       const corners = points.map((p) => [round((p.x * focal) / p.z), round((p.y * focal) / p.z)]);
       const depth = points.reduce((sum, p) => sum + p.z, 0) / points.length;
-      faces.push({ depth, corners, fill });
+      const xs = corners.map((p) => p[0]),
+        ys = corners.map((p) => p[1]);
+      faces.push({
+        depth,
+        corners,
+        fill,
+        vertices,
+        normal,
+        offset: normal.dot(vertices[0]),
+        left: Math.min(...xs),
+        right: Math.max(...xs),
+        top: Math.min(...ys),
+        bottom: Math.max(...ys),
+        before: [],
+      });
+    }
+    if (shape === "Model") {
+      const data = plugin_resources?.[0]?.payload[visual.path];
+      if (!data) continue;
+      const clip = data.clips.find((c) => c.name === visual.animation) ?? data.clips[0];
+      const positions = unpack(clip?.frames[0] ?? data.positions, Int16Array);
+      const indices = unpack(data.indices, Uint16Array);
+      const colors = unpack(data.colors, Uint8Array);
+      const points = [];
+      const dimensions = vec(size).multiplyScalar(1 / positionPrecision);
+      for (let i = 0; i < positions.length; i += 3)
+        points.push(transform(new Vector3().fromArray(positions, i).multiply(dimensions)));
+      const tx = data.texture;
+      const pixels = tx && unpack(tx.pixels, Uint8Array);
+      const uv = tx && unpack(tx.uv, Int16Array);
+      const tint = color
+        .slice(1)
+        .match(/../g)
+        .map((c) => parseInt(c, 16));
+      function sample(a, b, c) {
+        let index = 0;
+        if (tx) {
+          const coord = (axis, size) => {
+            const value = (uv[2 * a + axis] + uv[2 * b + axis] + uv[2 * c + axis]) / (3 * 2047);
+            return Math.floor((value - Math.floor(value)) * size);
+          };
+          index = 4 * (coord(1, tx.height) * tx.width + coord(0, tx.width));
+        }
+        return (
+          "#" +
+          tint
+            .map((channel, i) => {
+              const linear = (colors[3 * a + i] + colors[3 * b + i] + colors[3 * c + i]) / (3 * 255);
+              return Math.round((channel * Math.sqrt(linear) * (pixels?.[index + i] ?? 255)) / 255)
+                .toString(16)
+                .padStart(2, "0");
+            })
+            .join("")
+        );
+      }
+      if (indices.length > triangleBudget * 3) {
+        const outline = silhouette(points, right, up, forward);
+        if (outline.length >= 3)
+          face(outline, forward.clone().negate(), sample(indices[0], indices[1], indices[2]));
+      } else {
+        triangleBudget -= indices.length / 3;
+        for (let i = 0; i < indices.length; i += 3) {
+          const [a, b, c] = indices.subarray(i, i + 3);
+          const normal = points[b].clone().sub(points[a]).cross(points[c].clone().sub(points[a])).normalize();
+          if (normal.dot(points[a]) > 0) normal.negate();
+          face([points[a], points[b], points[c]], normal, sample(a, b, c));
+        }
+      }
+      continue;
     }
     if (shape === "Sphere" || shape === "Capsule") {
       // Two semicircles at opposite ends of the projected local Y axis.
@@ -109,6 +257,6 @@ export function cover3D({ actors, world }) {
       }
     }
   }
-  const polygons = faces.sort((a, b) => b.depth - a.depth).map(({ corners, fill }) => [corners, fill]);
+  const polygons = paintOrder(faces);
   return JSON.stringify({ background, shapes: [], polygons });
 }

@@ -1,3 +1,8 @@
+import { sceneTools } from "./scene-tools.js";
+import { installEnvironment } from "./environment.js";
+import { mountSurfaces } from "./surface.js";
+import { mountTerrain } from "./terrain.js";
+import { installModels, pruneModels } from "./models.js";
 import { bodyComponent, primitive, solids } from "./scene.js";
 import { showInterface } from "./interface-preview.js";
 import { createRenderer, pickActor } from "./gpu.js";
@@ -15,6 +20,7 @@ function editProperty(draft, key, value) {
   const actor = selected(draft),
     place = placement(actor),
     look = visual(actor);
+  const size = look.size ?? look.scale;
   const { world } = draft.project;
   const physics = component(actor, "Body")?.physics;
   if (key === "body") {
@@ -69,7 +75,7 @@ function editProperty(draft, key, value) {
       place.rotation[key === "rx" ? 0 : 1] = value;
       break;
     case "depth":
-      look.size[look.shape === "Plane" ? 1 : 2] = value;
+      size[look.shape === "Plane" ? 1 : 2] = value;
       break;
     case "rotation":
       place.rotation[2] = value;
@@ -78,7 +84,7 @@ function editProperty(draft, key, value) {
       place.scale = value;
       break;
     case "color":
-      look.color = value.toUpperCase();
+      look[look.shape === "Model" ? "tint" : "color"] = value.toUpperCase();
       break;
     case "background":
       draft.project.world.background = value.toUpperCase();
@@ -86,7 +92,7 @@ function editProperty(draft, key, value) {
     case "shape":
       if (look.shape === value) return;
       if (world.mode === "ThreeD") {
-        component(actor, "Look").visual = primitive(value, look.color);
+        component(actor, "Look").visual = primitive(value, look.tint ?? look.color);
         break;
       }
       if (value === "Circle") {
@@ -100,11 +106,11 @@ function editProperty(draft, key, value) {
       look.shape = value;
       break;
     case "width":
-      look.size[0] = value;
+      size[0] = value;
       break;
     case "height":
       if (look.shape === "Capsule") look.height = value;
-      else look.size[1] = value;
+      else size[1] = value;
       break;
     case "radius":
       look.radius = value;
@@ -120,9 +126,11 @@ function editProperty(draft, key, value) {
       break;
     }
   }
+  const terrain = component(actor, "Terrain");
+  if (terrain && ["width", "depth"].includes(key)) terrain.terrain.size = [...size];
 }
 
-export async function mountGame(container, { getDraft, commit, startPreview, onPlay, historyEdit }) {
+export async function mountGame(container, { getDraft, commit, startPreview, onPlay, historyEdit, getWasm }) {
   const threeD = getDraft().project.world.mode === "ThreeD";
   const root = document.createElement("section");
   root.className = "game-view";
@@ -176,6 +184,9 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       ["X", "Y", "Z"].map((axis) => numeric(name + axis, title + " " + axis, -100000, 100000)).join("");
     const shape = fields.elements.shape;
     shape.replaceChildren(...solids.map((kind) => new Option(kind === "Cuboid" ? "Box" : kind, kind)));
+    const modelOption = new Option("Model", "Model");
+    modelOption.hidden = true;
+    shape.append(modelOption);
     fields.elements.y.parentElement.insertAdjacentHTML("afterend", numeric("z", "Z"));
     fields.elements.rotation.parentElement.firstChild.data = "Rotate Z (°)";
     fields.elements.rotation.parentElement.insertAdjacentHTML(
@@ -223,7 +234,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       });
     find(".game-toolbar").prepend(saveCamera);
     canvas.title =
-      "Drag an object to move it, Shift-drag to lift. Alt-drag to orbit, middle-drag to pan. Ctrl-drag to move a plane. Scroll to zoom.";
+      "Pan with middle drag or Space + drag. Alt + drag orbits. Right drag looks around, WASD flies and Q/E changes height. Shift lifts objects. Ctrl + drag moves a plane.";
   }
   const bubbles = find(".game-bubbles"),
     error = find(".game-error"),
@@ -256,6 +267,45 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     generation = 0,
     previous = 0;
   let autoFit = !threeD;
+  let mode = "translate",
+    snap = false,
+    cameraPreview = false,
+    lastFly = 0;
+  const options = {
+    root,
+    canvas,
+    fields,
+    renderer,
+    selected,
+    getDraft: () => draft,
+    change,
+    report,
+    schedule,
+    commitDraft,
+    getWasm,
+    on,
+  };
+  const inspectModel = threeD ? installModels(options) : null;
+  const surfaces = threeD ? mountSurfaces(options) : null;
+  const environment = threeD ? installEnvironment(fields, change) : null;
+  const terrain = threeD ? mountTerrain(options) : null;
+  const palette = threeD ? sceneTools(root, chooseMode) : null;
+  function cursor() {
+    canvas.toggleAttribute("data-pan", !running && (keys.has("Space") || mode === "pan"));
+    canvas.toggleAttribute("data-orbit", !running && mode === "orbit");
+    canvas.toggleAttribute("data-camera", cameraPreview && !running);
+  }
+  function chooseMode(name) {
+    if (gesture || running) return;
+    if (name === "snap") snap = !snap;
+    else if (name === "camera") cameraPreview = !cameraPreview;
+    else {
+      mode = name;
+      cameraPreview = false;
+    }
+    canvas.focus({ preventScroll: true });
+    inspect();
+  }
 
   function report(reason) {
     error.hidden = !reason;
@@ -264,8 +314,10 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
 
   function commitDraft(next) {
     const { actors, world, scenes } = next.project;
-    scenes[0].actors = actors;
-    scenes[0].world = world;
+    const active = scenes.find((s) => s.id === next.project.active_scene);
+    active.actors = actors;
+    active.world = world;
+    if (threeD) pruneModels(next.project);
     try {
       commit(next);
       draft = getDraft();
@@ -288,13 +340,15 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     }
   }
 
-  function inspect() {
-    const doc = draft.project.world.interface;
+  function showDocument(doc) {
     const snapshot = JSON.stringify(doc);
     if (lastDocument !== snapshot) {
       showInterface(overlay, doc);
       lastDocument = snapshot;
     }
+  }
+  function inspect() {
+    showDocument(draft.project.world.interface);
     const actor = selected(draft),
       place = placement(actor),
       look = visual(actor),
@@ -302,15 +356,23 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     tools["trash-2"].disabled = running || draft.project.actors.length < 2;
     tools["grid-3x3"].disabled = running;
     fields.disabled = running;
+    cursor();
+    palette?.update(mode, snap, cameraPreview);
     if (threeD)
       for (const button of root.querySelectorAll(".game-toolbar button, [data-tool=locate-fixed]"))
-        button.disabled = running;
+        button.disabled = running || cameraPreview;
     find(".game-stage").toggleAttribute("data-playing", running);
     onPlay?.(running);
     hint.textContent = running
       ? "Preview. Press Esc to stop"
       : threeD
-        ? "Drag to move or orbit. Shift lifts. Middle drag pans."
+        ? cameraPreview
+          ? "Game camera. Press C to edit the scene."
+          : mode === "pan"
+            ? "Drag to pan. Press W to move objects."
+            : mode === "orbit"
+              ? "Drag to orbit. Press W to move objects."
+              : "Space + drag pans. Alt orbits. Right drag looks around."
         : "Drag an actor to move it. Drag the background to pan.";
     const values = {
       name: actor.name,
@@ -319,9 +381,9 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       rotation: place.rotation[2],
       scale: place.scale,
       shape: look.shape,
-      color: look.color,
-      width: look.size?.[0],
-      height: look.shape === "Plane" ? undefined : (look.height ?? look.size?.[1]),
+      color: look.tint ?? look.color,
+      width: (look.size ?? look.scale)?.[0],
+      height: look.shape === "Plane" ? undefined : (look.height ?? (look.size ?? look.scale)?.[1]),
       radius: look.radius,
       visible: render?.visible ?? true,
       layer: render?.layer ?? 0,
@@ -334,7 +396,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
         z: place.position[2],
         rx: place.rotation[0],
         ry: place.rotation[1],
-        depth: look.size?.[look.shape === "Plane" ? 1 : 2],
+        depth: (look.size ?? look.scale)?.[look.shape === "Plane" ? 1 : 2],
         body: body?.body ?? "None",
         friction: body?.friction,
         restitution: body?.restitution,
@@ -360,6 +422,10 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       if (input.type === "checkbox") input.checked = value;
       else input.value = value ?? "";
     }
+    inspectModel?.(draft);
+    surfaces?.(actor, running);
+    environment?.(draft.project.world, running);
+    terrain?.inspect(actor, running);
     schedule();
   }
 
@@ -434,7 +500,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       }
       const { position, scale } = placement(actor),
         look = visual(actor);
-      const h = (look.radius ?? look.size[1] / 2) * Math.abs(scale);
+      const h = (look.radius ?? (look.size ?? look.scale)[1] / 2) * Math.abs(scale);
       bubble.style.left = canvas.clientWidth / 2 + (position[0] - center[0]) * zoom + "px";
       bubble.style.top = canvas.clientHeight / 2 - (position[1] + h - center[1]) * zoom + "px";
     }
@@ -448,27 +514,35 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
   function draw(time) {
     frame = 0;
     if (!canvas.clientWidth || !canvas.clientHeight) return;
-    const current = gesture?.next ?? draft;
+    const current = terrain?.draft ?? gesture?.next ?? draft;
     let scene = current.project;
     try {
       if (runtime) {
         const actors = runtime.step(previous ? Math.min(0.1, (time - previous) / 1000) : 0, [...keys]);
         previous = time;
-        scene = { ...scene, actors };
+        scene = { ...runtime.scene, actors };
+        showDocument(scene.world.interface);
+      }
+      if (gesture?.drag?.look) {
+        renderer.fly(keys, Math.min(0.1, (time - lastFly) / 1000));
+        lastFly = time;
       }
       renderer.draw(scene, {
+        tool: mode,
+        snap,
+        cameraPreview,
         center,
         zoom,
         editing: !running,
-        selected: running ? null : current.selected_actor,
-        grid: grid && !running,
+        selected: running || cameraPreview ? null : current.selected_actor,
+        grid: grid && !running && !cameraPreview,
       });
       if (runtime) speak(scene.actors);
       const label =
         Math.round((threeD ? (running ? scene.world.camera.zoom : renderer.camera().zoom) : zoom) * 100) +
         "%";
       if (tools.reset.textContent !== label) tools.reset.textContent = label;
-      if (runtime) schedule();
+      if (runtime || renderer.animated || gesture?.drag?.look) schedule();
     } catch (e) {
       if (running) stop();
       report(e);
@@ -477,14 +551,17 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
 
   function cancelDrag() {
     if (!gesture) return;
+    gesture.drag?.end?.(true);
     const { pointerId, origin, next } = gesture;
     gesture = null;
     if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
     if (!next && !threeD) center = origin;
+    keys.clear();
     inspect();
   }
 
   function stop() {
+    terrain?.cancel();
     cancelDrag();
     generation++;
     keys.clear();
@@ -583,7 +660,12 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     "wheel",
     (event) => {
       event.preventDefault();
-      if (gesture || (threeD && running)) return;
+      if (gesture?.drag?.look) {
+        const speed = renderer.speed(Math.exp(-event.deltaY * 0.002));
+        hint.textContent = "Fly speed " + speed.toFixed(1) + " m/s";
+        return;
+      }
+      if (gesture || (threeD && (running || cameraPreview))) return;
       const rect = canvas.getBoundingClientRect();
       const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1);
       scaleAt(
@@ -597,16 +679,29 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
   on(canvas, "click", (event) => {
     if (runtime && threeD) runtime.click(renderer.pick(event));
   });
+  on(canvas, "contextmenu", (event) => event.preventDefault());
+  on(canvas, "auxclick", (event) => event.preventDefault());
   on(canvas, "pointerdown", (event) => {
-    if (gesture || event.button > 1 || (threeD && running)) return;
-    canvas.focus();
+    if (gesture || event.button > 2 || (threeD && (running || cameraPreview))) return;
+    event.preventDefault();
+    canvas.focus({ preventScroll: true });
     const rect = canvas.getBoundingClientRect();
     const x = center[0] + (event.clientX - rect.left - rect.width / 2) / zoom;
     const y = center[1] - (event.clientY - rect.top - rect.height / 2) / zoom;
-    const drag = threeD && renderer.gesture(event);
+    const drag = threeD && renderer.gesture(event, mode, keys.has("Space"));
+    if (drag?.look) {
+      lastFly = performance.now();
+      hint.textContent = "WASD to fly, Q/E for height. Shift boosts speed.";
+    }
     const actor = threeD
-      ? draft.project.actors.find((a) => a.id === drag.id)
-      : !running && event.button === 0 && !event.shiftKey && pickActor(draft.project, x, y);
+      ? drag.transform
+        ? selected(draft)
+        : draft.project.actors.find((a) => a.id === drag.id)
+      : !running &&
+        event.button === 0 &&
+        !event.shiftKey &&
+        !keys.has("Space") &&
+        pickActor(draft.project, x, y);
     const next = actor ? structuredClone(draft) : null;
     if (next) next.selected_actor = actor.id;
     gesture = {
@@ -621,7 +716,8 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     canvas.setPointerCapture(event.pointerId);
     schedule();
   });
-  on(canvas, "pointermove", (event) => {
+  function movePointer(event) {
+    if (!gesture && threeD && !running && !cameraPreview && renderer.hover(event)) schedule();
     if (gesture?.pointerId !== event.pointerId) return;
     const { x, y, origin, next } = gesture;
     const dx = event.clientX - x,
@@ -629,10 +725,12 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     if (!gesture.moved && Math.hypot(dx, dy) < 3) return;
     gesture.moved = true;
     if (threeD) {
-      const delta = gesture.drag.move(dx, dy);
+      const delta = gesture.drag.move(event, next ? placement(selected(next)) : null);
       if (delta && next) {
         const place = placement(selected(next));
-        place.position = origin.map((v, i) => clamp(round(v + delta[i]), -1e6, 1e6));
+        place.position = origin.map((v, i) =>
+          clamp(snap ? Math.round((v + delta[i]) * 4) / 4 : round(v + delta[i]), -1e6, 1e6),
+        );
         for (const [i, key] of ["x", "y", "z"].entries()) fields.elements[key].value = place.position[i];
       } else if (gesture.drag.navigation) gesture.next = null;
     } else if (next) {
@@ -646,11 +744,19 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       center = [origin[0] - dx / zoom, origin[1] + dy / zoom];
     }
     schedule();
-  });
+  }
+  on(canvas, "pointermove", movePointer);
   on(canvas, "pointerup", (event) => {
     if (gesture?.pointerId !== event.pointerId) return;
-    const { next, moved } = gesture;
+    movePointer(event);
+    const { next, moved, drag } = gesture;
+    drag?.end?.(false);
     gesture = null;
+    if (drag?.look) {
+      keys.clear();
+      inspect();
+    }
+    schedule();
     if (next && (moved || next.selected_actor !== draft.selected_actor)) commitDraft(next);
   });
   on(canvas, "lostpointercapture", cancelDrag);
@@ -662,9 +768,25 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
   on(root, "keydown", (event) => {
     if (event.key === "Escape") {
       if (event.target.matches("input,select")) inspect();
+      if (cameraPreview) chooseMode("camera");
       return stop();
     }
     if (event.target.matches("input,select,textarea")) return;
+    if (!running && event.target === canvas && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (event.code === "Space" || gesture?.drag?.look) {
+        if (event.code === "Tab") return;
+        keys.add(event.code);
+        cursor();
+        event.preventDefault();
+        return;
+      }
+      if (threeD && !gesture && !event.repeat) {
+        const action = palette.shortcuts.get(event.code);
+        if (action) chooseMode(action);
+        if (event.code === "KeyF") tools["locate-fixed"].click();
+        if (event.code === "KeyG") tools["grid-3x3"].click();
+      }
+    }
     if (
       running &&
       event.target === canvas &&
@@ -680,8 +802,15 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       historyEdit(event.shiftKey ? "redo" : "undo");
     }
   });
-  on(window, "keyup", (event) => keys.delete(event.code));
-  on(canvas, "blur", () => keys.clear());
+  on(window, "keyup", (event) => {
+    keys.delete(event.code);
+    cursor();
+  });
+  on(canvas, "blur", () => {
+    keys.clear();
+    cursor();
+    cancelDrag();
+  });
   const resize = new ResizeObserver(() => (autoFit ? fit() : schedule()));
   resize.observe(canvas);
   inspect();
@@ -691,7 +820,9 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     play,
     refresh() {
       stop();
+      const lastScene = draft.project.active_scene;
       draft = getDraft();
+      if (threeD && draft.project.active_scene !== lastScene) renderer.reset(draft.project.world.camera);
       inspect();
       if (autoFit) fit();
     },

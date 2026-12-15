@@ -22,9 +22,11 @@ Production `loom.blockworked.com` is reserved for later.
   Click a tab to expand it and Split to bring both back. Pick an actor in
   the tree or on the game canvas and edit its blocks and properties.
   Play starts a disposable in-memory VM. Stop restores
-  the scene. Each web project has one scene. The 2D runtime supports
+  the scene. Use the scene menu to add, copy, rename, open or delete scenes
+  and set the starting scene. A project can contain up to 16 scenes, all
+  2D or all 3D. The 2D runtime supports
   rectangles, circles, keys, speech and platform physics. The web import
-  format excludes native plugins, external assets, models and tilemaps.
+  format excludes native plugins, external assets and tilemaps.
 - Interface uses Blockloom's native widget designer. Game and Devices
   show a passive preview of the layout. Widget actions and bindings do
   not execute. Devices simulates logical screen sizes and rotation.
@@ -42,24 +44,53 @@ Choose **Create**, then **Scene** and **3D**, or open the
 The template uses metres, positive Y up and forward along negative Z.
 The actor tree adds boxes, spheres, capsules and finite ground planes.
 
-- Drag an object along the ground, or hold Shift to change its height.
-  Drag on empty space or a plane to orbit. Alt-drag orbits over any actor,
-  Ctrl-drag moves a plane and middle-drag pans. Scroll to zoom.
-- **Set camera** saves the current angle, target and zoom for Play, Devices,
-  the shared player and cover art. The percentage button returns to that
-  view. Gallery and chat covers approximate the opening frame with polygons.
-- Open **Game** or **Appearance** to edit geometry, color, physics, gravity
-  and lighting. Use the actor inspector to change individual stretch axes.
-  The grid and selection bounds disappear during play.
-- 3D playback uses the same block VM as 2D and a Rapier simulation in Wasm.
-  Movement, rotations, glides, keyboard input, picking, collisions, triggers,
-  forces, torque and multiplayer controls run in the web preview. Desktop
-  features such as character controllers, joints, rigging, plugin scripts
-  and advanced rendering effects are outside the web runtime.
-- The self-hosted Three.js bundle loads only for 3D. The browser uses WebGPU
-  when available and falls back to WebGL2. The public player keeps project
-  code in the existing isolated worker. Only the host simulates online rooms.
-  Guests receive bounded actor state including all three rotation axes.
+Try [Crossing](https://loom.canary.blockworked.com/?example=crossing),
+[Marble run](https://loom.canary.blockworked.com/?example=marble-run) or
+[Desk fan](https://loom.canary.blockworked.com/?example=workshop). Choose
+**Edit** to open a separate browser copy with the working blocks.
+
+### Game controls
+
+- Drag a solid along the ground. Shift-drag a solid to lift it. Ctrl-drag
+  moves the ground. W, E and R select Move, Rotate and Scale. X toggles
+  snapping. F frames the selection and G toggles the grid.
+- Middle-drag or Space-drag to pan anywhere. Shift-drag pans over the ground
+  or empty space. The Pan tool (H) also works with a single mouse button.
+  Drag the background to orbit, Alt-drag over an object or choose Orbit (O).
+- Scroll to zoom. Hold the right button to look around and fly with WASD.
+  Q and E change height, Shift speeds up flight and scrolling changes speed.
+  Escape cancels a drag. Navigation leaves actor transforms alone.
+- **Set camera** saves the view. C previews the game camera. An actor camera
+  can follow an actor or use first or third person. Gallery and chat covers
+  approximate the starting scene with flat polygons and the saved world camera.
+
+### Rendering and assets
+
+- In Game or Appearance, choose Material to set metallic, roughness and
+  emission or use a shader preset. **New graph** edits node wiring.
+  **Import graph** reads JSON or the graph header from a desktop shader.
+  Only the 17 supported node operations run. Shader source is discarded.
+  The renderer accepts up to 48 nodes per graph and 512 expanded operations.
+- Add up to eight point or spot lights. Up to two cast shadows in addition
+  to the sun. Environment includes gradient skies, wind, height fog, exposure,
+  tone mapping, bloom, grading and vignette. Sky lighting uses two hemispheres
+  and reflections sample the gradient. Desktop tone mapping and ray tracing
+  can produce different results.
+- Select a plane and choose **Add terrain**. Sculpt, paint layers or cut
+  holes. The renderer and Rapier read the same 129 by 129 grid. Desktop
+  reads inline grids. Web import requires inline data for edited tiles.
+  Four color layers and one grass layer with up to 10,000 blades are supported.
+- **Import model** reads a self-contained OBJ or GLB up to 8 MiB. Meshes
+  support up to 16,000 vertices, 24,000 triangles, one embedded color
+  texture and sampled animation clips. Models use box colliders. Mesh
+  and graph records travel in the web project. Desktop file-based assets
+  still need the original files.
+- The self-hosted Three.js bundle loads for 3D and uses WebGPU with a
+  WebGL2 fallback. The isolated public player runs the block VM and
+  Rapier in Wasm. Only the host simulates online rooms. Guests receive
+  the scene, transforms, camera, lighting and environment changes.
+  Desktop character controllers, joints, live rig editing, transition
+  effects and plugin scripts remain outside the browser runtime.
 
 ## Online Penalty kicks
 
@@ -165,7 +196,7 @@ GPUI retains control of backend selection.
 
 The build stages a self-hosted 3D renderer, generated glue and a gzipped module.
 Use `npm run build:3d` after editing the renderer alone. Run
-`LOOM_3D_WEBGPU=1 node --test test-browser/scene3d.test.js` for Chromium's
+`LOOM_3D_WEBGPU=1 node --test test-browser/{scene3d,scenes,models,graph,navigation,terrain,starters}.test.js` for Chromium's
 software Vulkan WebGPU path in addition to the WebGL2 browser suite. The loader
 decompresses a binary stream and feeds Wasm directly to wasm-bindgen.
 Keep the compressed file below the [Workers asset limit](https://developers.cloudflare.com/workers/platform/limits/).
@@ -185,7 +216,7 @@ Only session cookies go to the private Community identity RPC. The server
 resolves the owner for every private read and mutation and checks the origin
 and a per-session CSRF token on writes. Responses under `/api/` use no-store.
 The authenticated API accepts up to 50 drafts per account and 2 MiB per
-project. The validator checks a bounded single-scene project schema. Private
+project. The validator checks all scenes and embedded assets. Private
 R2 objects use generated keys and SHA-256 checksums. D1 advances a draft
 revision conditionally, pins submitted objects and stores compact gallery
 covers. Daily cleanup reclaims unreferenced objects after a day, including

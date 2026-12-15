@@ -1,3 +1,6 @@
+import { validateModels } from "../public/model-data.js";
+import { validateSurface, validateEnvironment } from "./surface.js";
+import { validTerrain } from "./validate-terrain.js";
 import { solids, bodyComponent } from "../public/scene.js";
 import { maxPlayers } from "../public/multiplayer.js";
 import starter from "./starter.json" with { type: "json" };
@@ -30,13 +33,18 @@ function same(a, b) {
   return keys.length === Object.keys(b).length && keys.every((k) => Object.hasOwn(b, k) && same(a[k], b[k]));
 }
 
-function inspect(value, publish, depth = 0, budget = { left: 100000 }) {
+function inspect(value, publish, depth = 0, budget = { left: 100000 }, field = "", isTerrain = false) {
   check(depth <= 48 && --budget.left >= 0, "Project too complex: reduce nesting or split up scripts");
   if (value === null || typeof value === "boolean") return;
   if (typeof value === "number") return check(Number.isFinite(value) && Math.abs(value) <= 1e15);
   if (typeof value === "string") {
-    check(value.length <= 8192 && !value.includes("\0"));
-    if (publish && value !== starter.scenes[0].path) {
+    const grid =
+      isTerrain && ["heights", "holes", "splat"].includes(field) && /^grid1:[0-9a-f]{1,133128}$/.test(value);
+    check((value.length <= 8192 || grid) && !value.includes("\0"));
+    if (
+      publish &&
+      !(depth === 3 && field === "path" && /^assets\/scenes\/[^/\\]+\.blockscene$/.test(value))
+    ) {
       check(
         !/(?:-----BEGIN [^\n]*PRIVATE KEY|\b(?:bearer\s+|password\s*[:=]|api[_ -]?key\s*[:=]|token\s*[:=]|secret\s*[:=])|(?:https?|file|data|javascript):|[\\]|(?:^|\s)\/\S|\.\.\/|(?:^|\s)assets\/|<script\b|data:application|\b(?:[a-z0-9_]+\/)+(?:[a-z0-9_-]+\.)[a-z0-9]+|\b(?:gh[pousr]_|github_pat_|sk-[\w-]{12}|AKIA[A-Z0-9]{16}))/i.test(
           value,
@@ -53,7 +61,14 @@ function inspect(value, publish, depth = 0, budget = { left: 100000 }) {
     check(Object.getPrototypeOf(value) === Object.prototype);
     for (const key of Object.keys(value)) {
       check(key.length <= 80 && !["__proto__", "prototype", "constructor"].includes(key));
-      inspect(value[key], publish, depth + 1, budget);
+      inspect(
+        value[key],
+        publish,
+        depth + 1,
+        budget,
+        key,
+        isTerrain ? field === "terrain" : key === "terrain" && value.component === "Terrain",
+      );
     }
   }
 }
@@ -84,10 +99,19 @@ function position(v) {
 
 function components(items, threeD) {
   const seen = new Set();
-  for (const c of list(items, 4)) {
+  for (const c of list(items, threeD ? 8 : 4)) {
     check(c && !seen.has(c.component));
     seen.add(c.component);
     switch (c.component) {
+      case "Material":
+      case "Light":
+      case "Camera":
+        check(threeD);
+        validateSurface(c);
+        break;
+      case "Terrain":
+        check(threeD && validTerrain(c, items));
+        break;
       case "Place":
         object(c, "component placement");
         object(c.placement, "position rotation scale", "stretch");
@@ -99,6 +123,7 @@ function components(items, threeD) {
       case "Look": {
         object(c, "component visual");
         const v = c.visual;
+        if (threeD && v?.shape === "Model") break;
         check(v && (threeD ? solids : ["Rect", "Circle"]).includes(v.shape));
         color(v.color);
         if (["Rect", "Cuboid", "Plane"].includes(v.shape)) {
@@ -667,7 +692,7 @@ export function validateProject(project, { publish = false, description = "" } =
     new TextEncoder().encode(JSON.stringify(project)).length <= MAX_PROJECT_BYTES,
     "Project over 2 MiB: reduce the project size and try again",
   );
-  object(project, Object.keys(starter).join(" "), "multiplayer");
+  object(project, Object.keys(starter).join(" "), "multiplayer plugin_resources");
   if (Object.hasOwn(project, "multiplayer")) {
     // Eight guests is the legacy default. New games store one to seven guests.
     const guests = project.multiplayer?.max_guests;
@@ -684,20 +709,42 @@ export function validateProject(project, { publish = false, description = "" } =
   check(
     project.icon === "" && same(project.android, starter.android) && same(project.settings, starter.settings),
   );
-  check(list(project.scenes, 1).length === 1);
-  const [scene] = project.scenes;
-  object(scene, "id name path actors world");
-  id(scene.id);
-  name(scene.name);
+  const scenes = list(project.scenes, 16);
+  const names = new Set();
+  const ids = new Set();
+  const actorIds = new Set();
+  const paths = new Set();
+  for (const scene of scenes) {
+    object(scene, "id name path actors world");
+    id(scene.id);
+    name(scene.name);
+    check(
+      scene.name.length <= 100 &&
+        scene.name.trim() === scene.name &&
+        !scene.name.startsWith(".") &&
+        !scene.name.endsWith(".") &&
+        !/[\\/:*?"<>|]/.test(scene.name),
+    );
+    check(scene.path === "assets/scenes/" + scene.name + ".blockscene");
+    const lower = scene.name.toLowerCase();
+    check(!ids.has(scene.id) && !names.has(lower) && !paths.has(scene.path));
+    ids.add(scene.id);
+    names.add(lower);
+    paths.add(scene.path);
+    check(scene.world?.mode === project.world?.mode);
+    sceneDocument(scene, actorIds);
+  }
+  check(ids.has(project.default_scene) && ids.has(project.active_scene));
+  const active = scenes.find((s) => s.id === project.active_scene);
   check(
-    scene.path === starter.scenes[0].path &&
-      scene.id === project.active_scene &&
-      scene.id === project.default_scene,
-  );
-  check(
-    same(scene.actors, project.actors) && same(scene.world, project.world),
+    same(active.actors, project.actors) && same(active.world, project.world),
     "Inconsistent scene data: export a fresh copy from the editor",
   );
+  data(project.globals, project.global_lists, project.global_dicts);
+  validateModels(project);
+}
+
+function sceneDocument(project, ids) {
   check(project.world && typeof project.world === "object");
   const { background, gravity } = project.world;
   color(background);
@@ -733,13 +780,14 @@ export function validateProject(project, { publish = false, description = "" } =
       ambient_brightness,
     };
   }
+  if (threeD) validateEnvironment(project.world, expected);
   check(same(project.world, expected));
-  data(project.globals, project.global_lists, project.global_dicts);
-  const ids = new Set();
+  const count = { Terrain: 0, Light: 0, Camera: 0 };
   for (const a of list(project.actors, 128)) {
     actor(a, threeD);
+    for (const c of a.components) if (Object.hasOwn(count, c.component)) count[c.component]++;
     check(!ids.has(a.id));
     ids.add(a.id);
   }
-  check(ids.size > 0);
+  check(project.actors.length > 0 && count.Terrain <= 4 && count.Light <= 8 && count.Camera <= 1);
 }

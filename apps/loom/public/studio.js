@@ -1,3 +1,5 @@
+import { sceneLabel, openScenes } from "./scenes.js";
+import { playbackScenes } from "./playback.js";
 import { maxPlayers, playerLimit } from "./multiplayer.js";
 import { $, localKey, notice, api, exportFile } from "./ui.js";
 import { icon } from "./icons.js";
@@ -17,7 +19,9 @@ const dirty = () => id && raw !== saved;
 
 function status() {
   $("#saved").textContent = !id ? "Saved in this browser" : dirty() ? "Unsaved changes" : "Saved to account";
-  multiplayer.dataset.enabled = String(draft().project.multiplayer?.enabled === true);
+  const { project } = draft();
+  sceneLabel(project);
+  multiplayer.dataset.enabled = String(project.multiplayer?.enabled === true);
 }
 
 // Account projects never enter the anonymous draft slot. A local draft is
@@ -78,23 +82,34 @@ const guestKeys = {
   KeyF: "Space",
 };
 let testGuest = 2;
-async function startPreview(project) {
+function getWasm() {
   modulePromise ??= loadPreview().catch((e) => {
     modulePromise = null;
     throw e;
   });
-  const { Preview } = await modulePromise;
+  return modulePromise;
+}
+async function startPreview(project) {
+  const { Preview } = await getWasm();
   const vm = new Preview(JSON.stringify(project));
+  const playback = playbackScenes(project);
   const count = playerLimit(project);
   const guestPlayer = Math.min(testGuest, count);
   const simulate = project.multiplayer?.enabled && guestPlayer && active !== "devices";
   return {
+    get scene() {
+      return playback.scenes[vm.sceneIndex()];
+    },
     step(seconds, keys) {
-      if (!simulate) return JSON.parse(vm.step(seconds, JSON.stringify(keys)));
+      if (!simulate) {
+        const frame = vm.step(seconds, JSON.stringify(keys));
+        return playback.actors(vm.sceneIndex(), frame, vm.environment?.());
+      }
       const guest = keys.map((key) => guestKeys[key]).filter(Boolean);
       const host = keys.filter((key) => !guestKeys[key]);
       const guests = Array.from({ length: count - 1 }, (_, i) => (i + 2 === guestPlayer ? guest : []));
-      return JSON.parse(vm.stepRoom(seconds, JSON.stringify(host), JSON.stringify(guests)));
+      const frame = vm.stepRoom(seconds, JSON.stringify(host), JSON.stringify(guests));
+      return playback.actors(vm.sceneIndex(), frame, vm.environment?.());
     },
     click(id) {
       if (id) vm.click(id);
@@ -270,6 +285,7 @@ window.loomWorkspace = {
   },
   connect(fn) {
     command = fn;
+    $("#scene").disabled = false;
     multiplayer.disabled = false;
     resize();
   },
@@ -414,6 +430,7 @@ async function switchView(view) {
   if ((view === "game" || view === "split") && !game) {
     mounting ??= mountGame(stage, {
       getDraft: draft,
+      getWasm,
       startPreview,
       onPlay: setRun,
       historyEdit,
@@ -466,7 +483,14 @@ async function open() {
   $("#title").textContent = info.title;
   $("#back").append(icon("folder-open"));
   if (!account) $("#back").href = "/code";
-  $("#scene").append(icon("layout-panel-left"), draft().project.scenes[0].name);
+  $("#scene").onclick = () => {
+    if (playing) game.stop();
+    if (active === "devices") devices?.stop();
+    openScenes(
+      () => draft().project,
+      (edit) => command("manage_scene", JSON.stringify(edit)),
+    );
+  };
   if (account?.user) tool(id ? "Save" : "Save to account", "save", save, "#actions");
   tool("Download", "download", () => exportFile(draft().project), "#actions");
   status();

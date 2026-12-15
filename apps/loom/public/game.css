@@ -177,3 +177,28 @@
   .game-main:has(.game-stage[data-playing]) { grid-row: 1 / -1; }
   .game-view:has(.game-stage[data-playing]) .game-properties { display: none; }
 }
+
+.scene-tools {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  max-height: calc(100% - 20px);
+  padding: 3px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+.scene-tools button { padding: 0; width: 28px; height: 28px; border: none; background: transparent; color: var(--text); }
+.scene-tools button svg { pointer-events: none; }
+.game-stage[data-playing] .scene-tools { display: none; }
+.game-stage canvas[data-pan] { cursor: grab; }
+.game-stage canvas[data-orbit] { cursor: all-scroll; }
+.game-stage canvas[data-pan]:active { cursor: grabbing; }
+.game-stage canvas[data-camera] { cursor: default; }
+.actor-surface fieldset { padding-bottom: 4px; }
+.actor-surface .game-background { font-weight: 600; }

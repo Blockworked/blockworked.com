@@ -31,7 +31,8 @@ test("Games publish immediately and apps wait for review across separate session
   if (process.env.LOOM_GALLERY) await creator.screenshot({ path: process.env.LOOM_GALLERY + ".mobile.png" });
   await creator.getByRole("link", { name: "Apps", exact: true }).click();
   await creator.getByText("Pixel editor", { exact: true }).waitFor();
-  assert.equal(await creator.locator(".gallery article").count(), 1);
+  assert.equal(await creator.locator(".gallery article").count(), 2);
+  await creator.getByText("Desk fan", { exact: true }).waitFor();
   assert.equal(await creator.locator("html").getAttribute("data-theme"), "light");
   await creator.setViewportSize({ width: 1120, height: 812 });
   await click(creator, "Create");
@@ -99,6 +100,8 @@ test("Games publish immediately and apps wait for review across separate session
   await visitor.goto(origin);
   await visitor.getByText("Blue sky").click();
   assert.equal(visitor.url(), origin + share);
+  await visitor.getByRole("button", { name: "Download source" }).waitFor();
+  assert.equal(await visitor.getByText(/Review downloaded source/).count(), 0);
   assert.equal(await visitor.getByRole("button", { name: "Remove game" }).count(), 0);
   await click(visitor, "Play");
   await visitor.getByRole("button", { name: "Stop", exact: true }).waitFor();

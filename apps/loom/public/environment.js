@@ -1,0 +1,109 @@
+// Keys here are native World fields. Keep all editor and import limits identical.
+export const environmentFields = [
+  ["sky.kind", "Sky", ["Flat", "Gradient"]],
+  ["sky.gradient.top", "Zenith", "color"],
+  ["sky.gradient.middle", "Horizon", "color"],
+  ["sky.gradient.bottom", "Ground", "color"],
+  ["sky.gradient.warm_color", "Sunset", "color"],
+  ["sky.gradient.horizon_offset", "Horizon height", -1, 1],
+  ["sky.gradient.softness", "Softness", 0.001, 1],
+  ["sky.gradient.warmth", "Warmth", 0, 1],
+  ["sky.gradient.brightness", "Brightness (nits)", 0, 1e6],
+  ["sky.exposure", "Sky exposure (EV)", -16, 16],
+  ["sky.ambient_dimmer", "Ambient dimmer", 0, 10],
+  ["sky.gradient.dither", "Dither sky", "checkbox"],
+  ["sky.background", "Show sky", "checkbox"],
+  ["sky.lighting", "Light scene", "checkbox"],
+  ["sky.reflections", "Sky reflections", "checkbox"],
+  ["wind.speed", "Wind speed", 0, 100],
+  ["wind.direction", "Wind angle (°)", 0, 360],
+  ["post.exposure_ev", "Exposure (EV)", -10, 30],
+  [
+    "post.tonemapping",
+    "Tone mapping",
+    ["TonyMcMapface", "None", "Reinhard", "ReinhardLuminance", "AcesFitted", "Filmic", "AgX", "Neutral"],
+  ],
+  ["post.grading.saturation", "Saturation", 0, 4],
+  ["post.grading.contrast", "Contrast", 0, 4],
+  ["post.vignette_strength", "Vignette", 0, 1],
+  ["post.bloom_enabled", "Bloom", "checkbox"],
+  ["post.bloom_intensity", "Intensity", 0, 10],
+  ["post.bloom_threshold", "Threshold", 0, 100],
+  ["post.bloom_knee", "Softness", 0, 1],
+  ["post.bloom_scatter", "Spread", 0, 1],
+  ["fog.height.enabled", "Height fog", "checkbox"],
+  ["fog.height.day_color", "Fog color", "color"],
+  ["fog.height.base_height", "Base height", -1e6, 1e6],
+  ["fog.height.falloff", "Falloff", 0, 10],
+  ["fog.height.distance", "Visibility", 0.1, 1e7],
+  ["fog.height.start", "Start distance", 0, 1e7],
+];
+
+export const readSetting = (world, path) => path.split(".").reduce((part, key) => part?.[key], world);
+export function writeSetting(world, path, value) {
+  const parts = path.split(".");
+  const field = parts.pop();
+  parts.reduce((part, key) => part[key], world)[field] = value;
+}
+export function validSetting(value, field) {
+  const [, , type, max] = field;
+  if (Array.isArray(type)) return type.includes(value);
+  if (type === "checkbox") return typeof value === "boolean";
+  if (type === "color") return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
+  return Number.isFinite(value) && value >= type && value <= max;
+}
+
+export function installEnvironment(fields, change) {
+  const controls = document.createElement("fieldset");
+  fields.after(controls);
+  const title = document.createElement("strong");
+  title.className = "game-wide game-background";
+  title.textContent = "Environment";
+  controls.append(title);
+  const rows = environmentFields.map(([path, text, type, max]) => {
+    const label = document.createElement("label");
+    const input = document.createElement(Array.isArray(type) ? "select" : "input");
+    if (Array.isArray(type)) {
+      for (const value of type) input.add(new Option(value === "TonyMcMapface" ? "Default" : value, value));
+      label.className = "game-wide";
+    } else if (typeof type === "number") {
+      input.type = "number";
+      input.min = type;
+      input.max = max;
+      input.step = "any";
+      input.required = true;
+    } else input.type = type;
+    input.name = path;
+    if (type === "checkbox") {
+      label.className = "game-wide game-visible";
+      label.append(input, text);
+    } else label.append(text, input);
+    controls.append(label);
+    input.onchange = () => {
+      if (!input.reportValidity()) return;
+      const value =
+        input.type === "checkbox"
+          ? input.checked
+          : input.type === "number"
+            ? input.valueAsNumber
+            : input.value;
+      change((next) => writeSetting(next.project.world, path, value));
+    };
+    input.onkeydown = (e) => {
+      if (e.key === "Enter") input.blur();
+    };
+    return { label, input, path };
+  });
+  return (world, running) => {
+    controls.disabled = running;
+    for (const { label, input, path } of rows) {
+      label.hidden =
+        (path.startsWith("sky.") && path !== "sky.kind" && world.sky.kind === "Flat") ||
+        (path.startsWith("post.bloom_") && path !== "post.bloom_enabled" && !world.post.bloom_enabled) ||
+        (path.startsWith("fog.") && path !== "fog.height.enabled" && !world.fog.height.enabled);
+      const value = readSetting(world, path);
+      if (input.type === "checkbox") input.checked = value;
+      else input.value = value;
+    }
+  };
+}
