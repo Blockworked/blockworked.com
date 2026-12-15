@@ -1,0 +1,130 @@
+// First deployment only. No updates, custom targets, production bindings, or noninteractive deploys.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { resolve4 } from "node:dns/promises";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+process.chdir(fileURLToPath(new URL("../", import.meta.url)));
+const require = createRequire(new URL("../../community/package.json", import.meta.url));
+const { experimental_readRawConfig } = require("wrangler");
+const [mode = "check", ...extra] = process.argv.slice(2);
+assert(!extra.length && ["check", "create-identity", "create-site"].includes(mode),
+  "Expected check, create-identity or create-site");
+const hostname = "loom.canary.blockworked.com";
+const community = "community.canary.blockworked.com";
+const projects = "blockloom-projects-canary";
+const accounts = "blockwork-library-canary";
+const site = "blockloom-community-canary";
+const bridge = "blockloom-identity-canary";
+const siteConfig = "wrangler.canary.toml";
+const identityConfig = "wrangler.identity-canary.toml";
+
+function config(path, name, main, routes) {
+  const { rawConfig, redirected } = experimental_readRawConfig({ config: path });
+  assert(!redirected && !rawConfig.account_id && !rawConfig.route && !rawConfig.env);
+  assert.equal(rawConfig.name, name);
+  assert.equal(rawConfig.main, main);
+  assert.equal(rawConfig.workers_dev, false);
+  assert.equal(rawConfig.preview_urls, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(rawConfig.routes)), routes);
+  assert.equal(rawConfig.d1_databases.length, 1);
+  return rawConfig;
+}
+const web = config(siteConfig, site, "src/index.js", [{ pattern: hostname, custom_domain: true }]);
+const rpc = config(identityConfig, bridge, "scripts/cloudflare-identity.ts", []);
+assert.equal(web.vars.SITE_URL, "https://" + hostname);
+assert.equal(web.vars.COMMUNITY_URL, "https://" + community);
+assert.equal(web.assets.directory, "./public");
+assert.equal(web.services.length, 1);
+assert.equal(web.services[0].service, bridge);
+assert.equal(web.services[0].entrypoint, "LoomIdentity");
+assert.equal(web.r2_buckets.length, 1);
+assert.equal(web.r2_buckets[0].bucket_name, projects);
+assert.equal(rpc.vars.LOOM_URL, web.vars.SITE_URL);
+assert.equal(rpc.vars.SITE_URL, web.vars.COMMUNITY_URL);
+assert(!rpc.services && !rpc.r2_buckets && !rpc.assets && !rpc.triggers);
+const existing = experimental_readRawConfig({ config: "../community/wrangler.toml" }).rawConfig.env.canary;
+assert.equal(rpc.vars.ADMINS, existing.vars.ADMINS);
+assert.equal(rpc.d1_databases[0].database_id, existing.d1_databases[0].database_id);
+
+process.env.WRANGLER_SEND_METRICS = "false";
+function credentials(...args) {
+  try {
+    return JSON.parse(execFileSync("wrangler", [...args, "--json"], {
+      encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+    }));
+  } catch {
+    throw Error("Check the active Wrangler login.");
+  }
+}
+const { accounts: logins } = credentials("whoami");
+assert.equal(logins.length, 1, "Use a Wrangler login scoped to the Blockworked account.");
+const { token } = credentials("auth", "token");
+assert(token, "Missing Wrangler token.");
+const account = logins[0].id;
+const base = "/accounts/" + account;
+async function get(path) {
+  const response = await fetch("https://api.cloudflare.com/client/v4" + path, {
+    headers: { authorization: "Bearer " + token },
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
+  });
+  const { result, success, result_info: info } = await response.json();
+  assert(response.ok && success, "Cloudflare preflight failed (" + response.status + ").");
+  assert(!info?.cursor && !(info?.total_pages > 1) && !(info?.count < info?.total_count),
+    "Incomplete Cloudflare inventory. Check all pages before deploying.");
+  return result;
+}
+
+const zones = await get("/zones?name=blockworked.com");
+assert(zones.length === 1 && zones[0].account.id === account && zones[0].status === "active",
+  "Could not verify the active Blockworked zone and account.");
+const bucket = base + "/r2/buckets/" + projects;
+const [db, managed, custom, domains, routes, scripts, pages] = await Promise.all([
+  get(base + "/d1/database"), get(bucket + "/domains/managed"), get(bucket + "/domains/custom"),
+  get(base + "/workers/domains"), get("/zones/" + zones[0].id + "/workers/routes"),
+  get(base + "/workers/scripts"), get(base + "/pages/projects"),
+]);
+for (const [cfg, name] of [[web, projects], [rpc, accounts]]) {
+  const binding = cfg.d1_databases[0];
+  assert(binding.database_name === name && db.some(d => d.name === name && d.uuid === binding.database_id),
+    "D1 mismatch for " + name);
+}
+assert(managed.enabled === false && !custom.domains.length, "Loom R2 must be private.");
+assert(domains.some(d => d.hostname === community && d.service === accounts), "Community canary mismatch.");
+assert(!domains.some(d => d.service === bridge), "The identity bridge must have no domain.");
+assert(!domains.some(d => d.hostname === hostname && d.service !== site), "Domain already taken.");
+assert(!pages.some(p => p.domains?.includes(hostname)), "Pages hostname conflict.");
+// Require manual review if the zone starts using path or wildcard routes.
+assert(!routes.length, "Review Workers routes before deployment.");
+const exists = name => scripts.some(s => s.id === name);
+assert(exists(accounts));
+if (exists(bridge)) {
+  const script = base + "/workers/scripts/" + bridge;
+  const [subdomain, settings] = await Promise.all([get(script + "/subdomain"), get(script + "/settings")]);
+  assert(subdomain.enabled === false && subdomain.previews_enabled === false, "Identity must be private.");
+  const databases = settings.bindings.filter(b => b.type === "d1");
+  assert(databases.length === 1 && databases[0].id === rpc.d1_databases[0].database_id,
+    "Remote identity database mismatch.");
+  assert(settings.bindings.every(b => b.type === "plain_text" || b.type === "d1"),
+    "Unexpected remote identity bindings.");
+}
+console.log("Verified zone, Community canary, D1 bindings, private R2 and route inventory.");
+console.log("Identity present:", exists(bridge), "Site present:", exists(site),
+  "Domain attached:", domains.some(d => d.hostname === hostname));
+
+if (mode !== "check") {
+  const identity = mode === "create-identity";
+  assert(process.stdout.isTTY && process.stdin.isTTY && !process.env.CI,
+    "Use an interactive terminal. Decline all DNS and origin overrides.");
+  assert(!exists(identity ? bridge : site), "Worker exists. First deployment only.");
+  if (!identity) {
+    assert(exists(bridge), "Deploy the private identity bridge first.");
+    assert(!domains.some(d => d.hostname === hostname || d.service === site));
+    await assert.rejects(resolve4(hostname), { code: "ENOTFOUND" }, "Expected an unused hostname.");
+  }
+  process.env.CLOUDFLARE_ACCOUNT_ID = account;
+  console.log("Decline any prompt to replace an existing record or Worker.");
+  execFileSync("wrangler", ["deploy", "-c", identity ? identityConfig : siteConfig], { stdio: "inherit" });
+}
