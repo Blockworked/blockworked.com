@@ -30,7 +30,7 @@ test("Games publish immediately and apps wait for review across separate session
   assert.ok(await creator.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   if (process.env.LOOM_GALLERY) await creator.screenshot({ path: process.env.LOOM_GALLERY + ".mobile.png" });
   await creator.getByRole("link", { name: "Apps", exact: true }).click();
-  await creator.getByText("Bloom Keys", { exact: true }).waitFor();
+  await creator.getByText("Pixel editor", { exact: true }).waitFor();
   assert.equal(await creator.locator(".gallery article").count(), 1);
   assert.equal(await creator.locator("html").getAttribute("data-theme"), "light");
   await creator.setViewportSize({ width: 1120, height: 812 });
@@ -152,7 +152,7 @@ test("Games publish immediately and apps wait for review across separate session
   await reviewer.getByText("All caught up").waitFor();
   await visitor.goto(origin);
   await visitor.getByText("Imported copy").waitFor();
-  await visitor.getByText("Sunset Hop").click();
+  await visitor.getByText("Platformer").click();
   await visitor.getByText("Game by Blockworked · Starter project").waitFor();
   assert.equal(await visitor.locator("#workspace-tabs, #code-frame").count(), 0);
   await visitor.setViewportSize({ width: 360, height: 800 });

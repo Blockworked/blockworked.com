@@ -350,7 +350,7 @@ async function projectPage(source, id) {
   const published = source === "share";
   let item;
   if (starter) {
-    const listing = (await api("examples")).find((example) => example.id === id);
+    const listing = (await api("examples?id=" + encodeURIComponent(id)))[0];
     if (!listing) throw new Error("Starter project unavailable.");
     item = { ...listing, project: await api("examples/" + listing.id) };
   } else {

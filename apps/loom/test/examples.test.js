@@ -15,7 +15,7 @@ test("examples make independent, editable projects with complete public covers",
     assert.ok(["game", "app"].includes(kind) && description.length > 0);
     assert.equal(project.name, title);
     assert.ok(project.actors[0].strands.length > 0);
-    assert.ok(project.actors.length <= 32);
+    assert.ok(project.actors.length <= 128);
     assert.ok(
       project.actors.every((actor) => actor.components.some((c) => c.component === "Render" && c.visible)),
     );
@@ -55,6 +55,55 @@ test(
       };
     }
     const place = (actor) => actor.components.find((c) => c.component === "Place").placement;
+    const run = play("platformer");
+    const roof = place(run(2)[0]).position;
+    run(30, "ArrowRight");
+    assert.deepEqual(place(run(2, "KeyR")[0]).position, roof);
+    run(2);
+    for (let i = 0; i < 4; i++) {
+      run(1, "Space", "ArrowRight");
+      run(49, "ArrowRight");
+      const frame = run(19);
+      if (i < 3) {
+        const coin = frame.find((a) => a.name === "Coin " + (i + 1));
+        assert.equal(coin.components.find((c) => c.component === "Render").visible, false);
+      } else assert.equal(frame[0].say, "3 of 3 coins");
+    }
+    const reset = run(120);
+    assert.deepEqual(place(reset[0]).position, roof);
+    assert.ok(
+      reset
+        .filter((a) => a.name.startsWith("Coin "))
+        .every((a) => a.components.find((c) => c.component === "Render").visible),
+    );
+
+    const color = (actor) => actor.components.find((c) => c.component === "Look").visual.color;
+    const shoot = play("penalty-kicks");
+    shoot(2);
+    let frame;
+    for (let kick = 0; kick < 5; kick++) {
+      shoot(1, "Space");
+      frame = shoot(81);
+    }
+    const score = (actors) => actors.filter((a) => a.name.startsWith("Shot ")).map(color);
+    assert.deepEqual(score(frame), ["#73F8A0", "#FF6659", "#73F8A0", "#FF6659", "#73F8A0"]);
+    assert.equal(frame[0].say, "3 out of 5");
+    const aim = (actors) => place(actors.find((a) => a.name === "Aim")).position[0];
+    assert.ok(aim(shoot(12, "ArrowRight")) > aim(frame));
+    assert.deepEqual(score(shoot(3, "Space")), Array(5).fill("#52657A"));
+
+    const paint = play("pixel-art");
+    const pixels = (actors) => actors.filter((a) => a.name.startsWith("Pixel ")).map(color);
+    const startPixels = pixels(paint(1));
+    assert.equal(startPixels.length, 64);
+    paint(1, "Digit5");
+    paint(2, "Space");
+    const edited = pixels(paint(2, "ArrowRight", "Space"));
+    assert.deepEqual(edited.slice(0, 2), ["#4088CF", "#4088CF"]);
+    assert.deepEqual(edited.slice(2), startPixels.slice(2));
+    assert.deepEqual(pixels(paint(2, "KeyC")), Array(64).fill("#FFFBEE"));
+
+    // Old share links still run their original games.
     const hop = play("sunset-hop");
     const start = place(hop(2)[0]).position;
     hop(30, "ArrowRight");
