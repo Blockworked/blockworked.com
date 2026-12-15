@@ -1,0 +1,4 @@
+/public/blockloom_web*
+/public/snippets/
+/.wrangler/
+/node_modules/
