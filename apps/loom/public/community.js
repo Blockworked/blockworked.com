@@ -557,8 +557,6 @@ async function projectPage(source, id) {
       : []),
     actions,
   );
-  if (published)
-    info.append(el("p", "dim", "Review downloaded source before opening it in the desktop editor."));
   main.replaceChildren(
     draft
       ? link("My projects", "arrow-left", "/?tab=mine", "quiet")
@@ -602,7 +600,7 @@ async function discover() {
   const starters = examples.filter(
     (x) =>
       (!kind || x.kind === kind) &&
-      [x.title, x.description].join(" ").toLowerCase().includes(q.trim().toLowerCase()),
+      [x.title, x.description, x.dimension ?? "2D"].join(" ").toLowerCase().includes(q.trim().toLowerCase()),
   );
   if (!items.length && !starters.length)
     main.append(
@@ -621,8 +619,10 @@ async function discover() {
           const node = card(item, href, label(item));
           node.classList.add("starter");
           const title = node.querySelector("h3");
+          if (item.dimension)
+            title.replaceChildren(el("span", "", item.title), el("small", "dimension", item.dimension));
           title.append(icon(item.kind === "game" ? "gamepad-2" : "panels-top-left"));
-          node.querySelector("small").remove();
+          node.querySelector("small:not(.dimension)").remove();
           node.append(
             el(
               "div",

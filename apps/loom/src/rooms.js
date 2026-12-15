@@ -1,3 +1,4 @@
+import { validTransformTail, validEnvironmentRow } from "../public/scene-frame.js";
 import { createMatch, matchView, stepMatch, TICK_MS } from "./match.js";
 
 const IDLE = 180_000;
@@ -20,12 +21,7 @@ function peer(socket, name) {
 // Actor order comes from the published scene. Only transforms, visibility,
 // color and a short speech bubble can cross from the host to the guest.
 function visual(row, threeD) {
-  if (
-    !Array.isArray(row) ||
-    row.length !== (threeD ? 13 : 10) ||
-    !row.slice(10).every((n) => Number.isFinite(n) && Math.abs(n) <= 1e6)
-  )
-    return false;
+  if (!Array.isArray(row) || !validTransformTail(row, threeD)) return false;
   for (let i = 0; i < 7; i++) {
     if (!Number.isFinite(row[i]) || Math.abs(row[i]) > 1e6) return false;
   }
@@ -39,16 +35,31 @@ function visual(row, threeD) {
 }
 
 function relayInput(message, game, seat) {
-  if (!message || Object.keys(message).length !== 2) return null;
+  const multiScene = seat === 0 && game.scenes;
+  if (!message) return null;
+  const environment = seat === 0 && game.threeD && Object.hasOwn(message, "environment");
+  if (Object.keys(message).length !== 2 + Number(Boolean(multiScene)) + Number(Boolean(environment)))
+    return null;
+  if (environment && !validEnvironmentRow(message.environment)) return null;
   if (seat === 0) {
+    if (
+      multiScene &&
+      (!Number.isInteger(message.scene) || message.scene < 0 || message.scene >= game.scenes.length)
+    )
+      return null;
     const { actors } = message;
     if (
       message.type === "frame" &&
       Array.isArray(actors) &&
-      actors.length === game.actors &&
+      actors.length === (multiScene ? game.scenes[message.scene] : game.actors) &&
       actors.every((row) => visual(row, game.threeD))
     )
-      return { type: "frame", actors };
+      return {
+        type: "frame",
+        actors,
+        ...(multiScene ? { scene: message.scene } : {}),
+        ...(environment ? { environment: message.environment } : {}),
+      };
   } else {
     const { keys } = message;
     if (

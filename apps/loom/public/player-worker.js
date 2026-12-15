@@ -21,7 +21,7 @@ self.onmessage = async ({ data, ports: [port] }) => {
           ? vm.stepRoom(data.seconds, keys, JSON.stringify(data.guestKeys))
           : vm.step(data.seconds, keys);
         if (frame.length > 1024 * 1024) return fail();
-        port.postMessage(frame);
+        port.postMessage({ frame, scene: vm.sceneIndex(), environment: vm.environment?.() });
       } catch {
         fail();
       }

@@ -23,7 +23,7 @@ test("examples make independent, editable projects with complete public covers",
     assert.ok(!ids.has(id));
     ids.add(id);
   }
-  assert.equal(ids.size, 3);
+  assert.equal(ids.size, 6);
   assert.equal(buildExample("missing", starter), null);
   assert.deepEqual(starter, before);
 });
@@ -55,6 +55,23 @@ test(
       };
     }
     const place = (actor) => actor.components.find((c) => c.component === "Place").placement;
+    const cross = play("crossing");
+    const startTile = place(cross(1)[0]).position;
+    for (let tile = 3; tile >= -4; tile--) {
+      cross(1, "ArrowUp");
+      const player = cross(1)[0];
+      assert.equal(place(player).position[2], tile);
+      if (tile === -4) assert.equal(player.say, "Made it!");
+    }
+    assert.deepEqual(place(cross(75)[0]).position, startTile);
+    const crash = play("crossing");
+    crash(22);
+    crash(1, "ArrowUp");
+    assert.equal(place(crash(1)[0]).position[2], 3);
+    crash(1, "ArrowUp");
+    assert.deepEqual(place(crash(1)[0]).position, startTile);
+    crash(1, "ArrowLeft");
+    assert.deepEqual(place(crash(1, "KeyR")[0]).position, startTile);
     const run = play("platformer");
     const roof = place(run(2)[0]).position;
     run(30, "ArrowRight");
@@ -133,3 +150,26 @@ test(
     assert.ok(flowers(bloom(15)).every((p, i) => p.scale === 1 && p.rotation[2] !== before[i].rotation[2]));
   },
 );
+
+test("the table does not cover any of the three gates in a shared Marble run preview", async () => {
+  const { decode } = await import("fast-png");
+  const { cover3D } = await import("../src/cover3d.js");
+  const { coverPng } = await import("../src/preview.js");
+  const png = decode(coverPng(cover3D(buildExample("marble-run", starter))));
+  let gates = 0,
+    lastRedRow = -10;
+  for (let y = 0; y < png.height; y++) {
+    let red = 0;
+    for (let x = 0; x < png.width; x++) {
+      const offset = (y * png.width + x) * png.channels;
+      const [r, g, b] = png.palette ? png.palette[png.data[offset]] : png.data.subarray(offset, offset + 3);
+      if (r > 160 && g < 130 && b < 100) red++;
+    }
+    // Each red bar has a thin ivory highlight.
+    if (red > 80) {
+      if (y - lastRedRow > 6) gates++;
+      lastRedRow = y;
+    }
+  }
+  assert.equal(gates, 3);
+});

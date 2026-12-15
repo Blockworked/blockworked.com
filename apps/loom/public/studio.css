@@ -293,3 +293,22 @@
     gap: 0;
   }
 }
+
+#workspace-tabs #scene {
+  margin-left: auto;
+  flex: 0 0 auto;
+  padding-inline: 8px;
+  max-width: min(28vw, 250px);
+}
+#scene span { overflow: hidden; text-overflow: ellipsis; }
+#scene svg { flex: none; }
+#scenes form { min-width: min(340px, 75vw); }
+#scenes .scene-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+#scenes .scene-actions:last-child { justify-content: end; margin-top: 12px; }
+#scenes .scene-actions:not(:last-child) button { min-height: 30px; font-size: 13px; padding: 4px 9px; }
+#scenes [hidden] { display: none; }
+#scenes input, #scenes select { width: 100%; }
+@media (max-width:780px) {
+  #workspace-tabs #scene svg:first-child { display: inline; }
+  #scene span { display: none; }
+}

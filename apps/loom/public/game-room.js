@@ -1,3 +1,4 @@
+import { cameraViews, validTransformTail, validEnvironmentRow } from "./scene-frame.js";
 import { icon } from "./icons.js";
 import { playShared, playerView } from "./player.js";
 import { addFullscreen, button, element as el, notice } from "./ui.js";
@@ -11,7 +12,11 @@ const color = (c) => typeof c === "string" && /^#[\da-f]{6}$/i.test(c);
 function snapshot(actor, threeD) {
   const { position, rotation, scale, stretch = [1, 1, 1] } = component(actor, "Place").placement;
   const values = [...position, rotation[2], scale, stretch[0], stretch[1]];
-  const tint = component(actor, "Look").visual.color;
+  const look = component(actor, "Look").visual;
+  const tint = look.shape === "Model" ? look.tint : look.color;
+  const camera = component(actor, "Camera")?.camera;
+  const light = component(actor, "Light")?.light;
+  const material = component(actor, "Material")?.material;
   const say = actor.say
     .slice(0, 80)
     .toWellFormed()
@@ -23,6 +28,15 @@ function snapshot(actor, threeD) {
     color(tint) ? tint : "#000000",
     JSON.stringify(say).length > 120 ? say.slice(0, 40).toWellFormed() : say,
     ...(threeD ? [rotation[0], rotation[1], stretch[2]].map(pack) : []),
+    ...(threeD && (camera || light || material)
+      ? [
+          camera ? cameraViews.indexOf(camera.view) : 0,
+          camera?.pitch ?? 0,
+          camera?.fov ?? 45,
+          light?.intensity ?? 0,
+          material?.emissive_energy ?? 0,
+        ].map(pack)
+      : []),
   ];
 }
 
@@ -30,12 +44,7 @@ function snapshot(actor, threeD) {
 function applyFrame(actors, rows, threeD) {
   if (!Array.isArray(rows) || rows.length !== actors.length) return false;
   for (const [i, row] of rows.entries()) {
-    if (
-      !Array.isArray(row) ||
-      row.length !== (threeD ? 13 : 10) ||
-      !row.slice(10).every(bounded) ||
-      !row.slice(0, 7).every(bounded)
-    )
+    if (!Array.isArray(row) || !validTransformTail(row, threeD) || !row.slice(0, 7).every(bounded))
       return false;
     const [x, y, z, angle, scale, sx, sy, visible, tint, say] = row;
     if (typeof visible !== "boolean" || !color(tint) || typeof say !== "string" || say.length > 80)
@@ -47,7 +56,17 @@ function applyFrame(actors, rows, threeD) {
     if (threeD) place.rotation = [row[10], row[11], angle];
     place.scale = scale;
     place.stretch = [sx, sy, row[12] ?? 1];
-    component(actor, "Look").visual.color = tint;
+    const look = component(actor, "Look").visual;
+    if (look.shape === "Model") look.tint = tint;
+    else look.color = tint;
+    if (row.length === 18) {
+      const camera = component(actor, "Camera")?.camera;
+      if (camera) Object.assign(camera, { view: cameraViews[row[13]], pitch: row[14], fov: row[15] });
+      const light = component(actor, "Light")?.light;
+      if (light) light.intensity = row[16];
+      const material = component(actor, "Material")?.material;
+      if (material) material.emissive_energy = row[17];
+    }
     const render = component(actor, "Render");
     if (render) render.visible = visible;
     else if (!visible) actor.components.push({ component: "Render", layer: 0, visible });
@@ -240,10 +259,26 @@ export function openGameRoom({ main, item, room, csrf, share }) {
       lastFrame;
     let keys, drawGuest, pending;
     const threeD = item.project.world.mode === "ThreeD";
-    const actors = item.project.actors.map(({ id, components }) => ({
-      id,
-      components: structuredClone(components),
-    }));
+    const sources = item.project.scenes;
+    let sceneIndex = sources.findIndex((s) => s.id === item.project.default_scene);
+    const copy = (index) =>
+      sources[index].actors.map(({ id, components }) => ({ id, components: structuredClone(components) }));
+    let actors = copy(sceneIndex);
+    let world = structuredClone(sources[sceneIndex].world);
+    function receive(message) {
+      const index = message.scene ?? 0;
+      if (!Number.isInteger(index) || !sources[index]) return false;
+      if (index !== sceneIndex) {
+        actors = copy(index);
+        world = structuredClone(sources[index].world);
+        sceneIndex = index;
+      }
+      if (threeD && message.environment !== undefined) {
+        if (!validEnvironmentRow(message.environment)) return false;
+        [world.post.exposure_ev, world.fog.height.enabled, world.fog.height.distance] = message.environment;
+      }
+      return applyFrame(actors, message.actors, threeD);
+    }
     function update() {
       if (!ready) return;
       const hosting = role === "host";
@@ -280,7 +315,7 @@ export function openGameRoom({ main, item, room, csrf, share }) {
         await playShared(scene, item.project, signal, {
           keys: () => keys?.() ?? [],
           guestKeys,
-          frame(frame) {
+          frame(frame, index, world) {
             const now = performance.now();
             if (
               !active ||
@@ -290,7 +325,20 @@ export function openGameRoom({ main, item, room, csrf, share }) {
             )
               return;
             nextFrame = now + 1000 / 15;
-            const data = JSON.stringify({ type: "frame", actors: frame.map((a) => snapshot(a, threeD)) });
+            const data = JSON.stringify({
+              type: "frame",
+              ...(sources.length > 1 ? { scene: index } : {}),
+              ...(threeD
+                ? {
+                    environment: [
+                      world.post.exposure_ev,
+                      world.fog.height.enabled,
+                      world.fog.height.distance,
+                    ],
+                  }
+                : {}),
+              actors: frame.map((a) => snapshot(a, threeD)),
+            });
             if (data === lastFrame || data.length > 32768) return;
             socket.send(data);
             lastFrame = data;
@@ -305,8 +353,8 @@ export function openGameRoom({ main, item, room, csrf, share }) {
         );
         await view.init();
         if (signal.aborted) return;
-        drawGuest = () => view.draw(actors);
-        if (pending) applyFrame(actors, pending, threeD);
+        drawGuest = () => view.draw(actors, sceneIndex, world);
+        if (pending) receive(pending);
         pending = null;
         drawGuest();
         const resize = new ResizeObserver(drawGuest);
@@ -353,8 +401,8 @@ export function openGameRoom({ main, item, room, csrf, share }) {
             time: performance.now(),
           });
       } else if (message.type === "frame" && role === "guest" && active) {
-        if (!drawGuest) pending = message.actors;
-        else if (applyFrame(actors, message.actors, threeD)) drawGuest();
+        if (!drawGuest) pending = message;
+        else if (receive(message)) drawGuest();
       }
     };
     socket.onclose = ended;

@@ -88,6 +88,8 @@ function listing({ title, kind, description = "" }) {
 // Projects are limited to 128 actors. Keep every visible shape so a saved
 // pixel grid or platformer has the same cover as its starter.
 function cover(project) {
+  const opening = project.scenes.find((s) => s.id === project.default_scene);
+  if (opening) project = { ...project, actors: opening.actors, world: opening.world };
   if (project.world.mode === "ThreeD") return cover3D(project);
   const shapes = [];
   for (const actor of project.actors) {
@@ -224,6 +226,7 @@ async function roomRequest(req, env, url, user, csrf, id, action) {
       game = {
         share,
         actors: project.actors.length,
+        ...(project.scenes.length > 1 ? { scenes: project.scenes.map((s) => s.actors.length) } : {}),
         capacity: playerLimit(project),
         threeD: project.world.mode === "ThreeD",
       };

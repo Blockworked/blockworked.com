@@ -147,7 +147,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     scene.style.width = Math.round(width * factor) + "px";
     scene.style.height = Math.round(height * factor) + "px";
     size.textContent = width + " × " + height + " (" + Math.round(factor * 100) + "%)";
-    const { camera2d, camera } = project.world;
+    const { camera2d, camera } = (runtime?.scene ?? project).world;
     const scale = camera2d.zoom_height > 0 ? height / camera2d.zoom_height : (camera2d.zoom ?? camera.zoom);
     zoom = factor * (fit ? Math.min(width / 960, height / 540) : scale);
     schedule();
@@ -181,6 +181,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     error.hidden = false;
     stop();
   }
+  let renderedScene;
   function draw(time) {
     frame = 0;
     if (!canvas.clientWidth || !canvas.clientHeight) return;
@@ -196,7 +197,12 @@ export async function mountDevices(container, { getDraft, startPreview }) {
         }
         const actors = runtime.step(dt, input);
         previous = time;
-        current = { ...project, actors };
+        current = { ...runtime.scene, actors };
+        if (renderedScene !== runtime.scene.id) {
+          renderedScene = runtime.scene.id;
+          showInterface(overlay, current.world.interface);
+          resize();
+        }
       }
       renderer.draw(current, { zoom });
       if (runtime) speech(current.actors);
@@ -221,6 +227,11 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     running = false;
     runtime?.destroy();
     runtime = null;
+    if (renderedScene !== project.active_scene) {
+      renderedScene = project.active_scene;
+      showInterface(overlay, project.world.interface);
+      resize();
+    }
     bubbles.replaceChildren();
     controls();
     schedule();
@@ -260,6 +271,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
   function refresh() {
     stop();
     project = getDraft().project;
+    renderedScene = project.active_scene;
     showInterface(overlay, project.world.interface);
     error.hidden = true;
     resize();

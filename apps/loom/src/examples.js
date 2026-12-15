@@ -1,3 +1,9 @@
+import { marble } from "./starter-marble.js";
+import { workshop } from "./starter-workshop.js";
+import { bodyComponent } from "../public/scene.js";
+import { defaults } from "../public/surface-defaults.js";
+import { crossing } from "./starter-crossing.js";
+
 // Each cover is the opening scene. The same actors and editable blocks run in Game View.
 export const examples = [
   {
@@ -18,6 +24,30 @@ export const examples = [
     title: "Pixel editor",
     kind: "app",
     description: "Choose a color with keys 1 to 6. Use the arrows to move, Space to paint and C to clear.",
+  },
+  {
+    id: "crossing",
+    title: "Crossing",
+    kind: "game",
+    dimension: "3D",
+    description:
+      "Cross both streets to reach the red flags. Tap the arrow keys to move one tile at a time. Press R to restart.",
+  },
+  {
+    id: "marble-run",
+    title: "Marble run",
+    kind: "game",
+    dimension: "3D",
+    description:
+      "Press Space to launch. Steer left, right and left again through the three gates. Space resets the marble.",
+  },
+  {
+    id: "workshop",
+    title: "Desk fan",
+    kind: "app",
+    dimension: "3D",
+    description:
+      "Try speeds 1, 2 and 3. Space stops the blades. L switches the lamp. You can also tap the buttons and lampshade.",
   },
 ];
 
@@ -94,6 +124,30 @@ export function buildExample(id, blankProject) {
   const rect = (name, x, y, w, h, color, layer, angle = 0, body) =>
     shape(name, x, y, layer, { shape: "Rect", size: [w, h], color }, angle, body);
 
+  if (example.dimension === "3D") {
+    project.world.mode = "ThreeD";
+    project.world.gravity = [0, -9.81, 0];
+    function make(name, pos, visual, body, rotation = [0, 0, 0]) {
+      const actor = shape(name, 0, 0, 0, visual);
+      Object.assign(actor.components[0].placement, { position: pos, rotation });
+      if (body) actor.components.push(bodyComponent(body));
+      return actor;
+    }
+    const box = (name, pos, size, color, body, rotation) =>
+      make(name, pos, { shape: "Cuboid", size, color }, body, rotation);
+    const sphere = (name, pos, radius, color, body) =>
+      make(name, pos, { shape: "Sphere", radius, color }, body);
+    function surface(actor, overrides) {
+      const part = structuredClone(defaults.Material);
+      Object.assign(part.material, overrides);
+      actor.components.push(part);
+      return part.material;
+    }
+    const vec = (x, y, z) => ({ x: num(x), y: num(y), z: num(z) });
+    const build = { crossing, "marble-run": marble, workshop }[id];
+    build(project, { box, sphere, script, key, say, num, text, op, block, when, everyFrame, vec, surface });
+    return project;
+  }
   const scene = { project, rect, circle, player, ground };
   if (id === "platformer") platformer(scene);
   if (id === "penalty-kicks") penalties(scene);
