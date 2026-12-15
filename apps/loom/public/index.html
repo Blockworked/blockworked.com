@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blockloom editor</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { height: 100%; overflow: hidden; }
+  body { margin: 0; background: #1d1e20; color: #dedee0; font: 15px system-ui, sans-serif; }
+  #status { position: fixed; inset: 0; display: grid; place-content: center; }
+  #status.error { z-index: 1; background: #1d1e20; padding: 24px; }
+</style>
+<body>
+<div id="status" role="status">Opening Blockloom…</div>
+<script type="module" src="/start.js"></script>
+</body>
+</html>
