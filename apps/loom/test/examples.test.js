@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import test from "node:test";
+import { gunzipSync } from "node:zlib";
+import { buildExample, examples } from "../src/examples.js";
+import starter from "../src/starter.json" with { type: "json" };
+import { validateProject } from "../src/validate.js";
+
+test("examples make independent, editable projects with complete public covers", () => {
+  const before = structuredClone(starter);
+  const ids = new Set();
+  for (const { id, title, description, kind } of examples) {
+    const project = buildExample(id, starter);
+    assert.match(id, /^[a-z0-9-]+$/);
+    assert.ok(["game", "app"].includes(kind) && description.length > 0);
+    assert.equal(project.name, title);
+    assert.ok(project.actors[0].strands.length > 0);
+    assert.ok(project.actors.length <= 32);
+    assert.ok(
+      project.actors.every((actor) => actor.components.some((c) => c.component === "Render" && c.visible)),
+    );
+    validateProject(JSON.parse(JSON.stringify(project)), { publish: true });
+    assert.ok(!ids.has(id));
+    ids.add(id);
+  }
+  assert.equal(ids.size, 3);
+  assert.equal(buildExample("missing", starter), null);
+  assert.deepEqual(starter, before);
+});
+
+// The generated Wasm bundle is local to a built checkout. Exercise the actual
+// block interpreter there rather than maintaining a second interpreter in JS.
+const bundle = new URL("../public/blockloom_web.bin", import.meta.url);
+test(
+  "play the examples with browser keyboard codes",
+  {
+    skip: !existsSync(bundle) && "Build the browser editor to run the Wasm controls test",
+  },
+  async (t) => {
+    const { default: init, Preview } = await import("../public/blockloom_web.js");
+    // The editor bootstrap checks for a status element to distinguish preview mode.
+    globalThis.document = { getElementById: () => null };
+    try {
+      await init({ module_or_path: gunzipSync(readFileSync(bundle)) });
+    } finally {
+      delete globalThis.document;
+    }
+    function play(id) {
+      const vm = new Preview(JSON.stringify(buildExample(id, starter)));
+      t.after(() => vm.free());
+      return (ticks, ...codes) => {
+        let frame;
+        for (let i = 0; i < ticks; i++) frame = vm.step(1 / 60, JSON.stringify(codes));
+        return JSON.parse(frame);
+      };
+    }
+    const place = (actor) => actor.components.find((c) => c.component === "Place").placement;
+    const hop = play("sunset-hop");
+    const start = place(hop(2)[0]).position;
+    hop(30, "ArrowRight");
+    assert.deepEqual(place(hop(1, "KeyR")[0]).position, start);
+    hop(2);
+    let ball;
+    for (let i = 0; i < 3; i++) {
+      hop(1, "ArrowRight", "Space");
+      hop(50, "ArrowRight");
+      ball = hop(4)[0];
+      assert.ok(place(ball).position[1] > start[1] + i * 63);
+    }
+    assert.equal(ball.say, "You made it!");
+
+    const dial = play("orbit-dial");
+    dial(27);
+    assert.equal(dial(1, "Space")[0].say, "Locked!");
+    dial(40);
+    assert.equal(dial(1, "Space")[0].say, "Try again!");
+
+    const bloom = play("bloom-keys");
+    const flowers = (actors) => actors.filter((a) => a.name.endsWith("petal 0")).map(place);
+    const before = flowers(bloom(1));
+    const chord = flowers(bloom(1, "KeyA", "KeyS", "KeyD", "KeyF"));
+    assert.equal(chord.length, 4);
+    assert.ok(chord.every((p) => p.scale > 1));
+    assert.ok(flowers(bloom(15)).every((p, i) => p.scale === 1 && p.rotation[2] !== before[i].rotation[2]));
+  },
+);
