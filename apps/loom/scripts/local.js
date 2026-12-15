@@ -1,0 +1,121 @@
+// Exercise both Wrangler bundles together, with isolated D1, R2 and no external requests.
+import { createRequire } from "node:module";
+import { randomBytes, createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const community = resolve(root, "../community");
+const require = createRequire(join(community, "package.json"));
+const { Miniflare, convertV4MiniflareOptions } = require("miniflare");
+const { unstable_splitSqlQuery } = require("wrangler");
+
+export async function local(port = 0) {
+  const dir = mkdtempSync(join(tmpdir(), "loom-workers-"));
+  function bundle(cwd, config, name) {
+    const out = join(dir, name);
+    execFileSync(
+      process.execPath,
+      [
+        join(community, "node_modules/wrangler/bin/wrangler.js"),
+        "deploy",
+        "--dry-run",
+        "--env",
+        "",
+        "-c",
+        config,
+        "--outdir",
+        out,
+      ],
+      { cwd, env: { ...process.env, WRANGLER_SEND_METRICS: "false" } },
+    );
+    return {
+      name,
+      modulesRoot: out,
+      modules: [{ type: "ESModule", path: join(out, "index.js") }],
+      compatibilityDate: "2026-10-01",
+      outboundService: () => new Response("No external requests in development", { status: 502 }),
+    };
+  }
+  const loom = bundle(root, "wrangler.community.toml", "loom");
+  const account = bundle(community, "wrangler.toml", "account");
+  const config = (port) => {
+    const origin = "http://127.0.0.1:" + port;
+    const communityUrl = "http://127.0.0.1:8794";
+    return convertV4MiniflareOptions({
+      host: "127.0.0.1",
+      port,
+      workers: [
+        {
+          ...loom,
+          d1Databases: { DB: "loom-db" },
+          r2Buckets: ["PROJECTS"],
+          bindings: { SITE_URL: origin, COMMUNITY_URL: communityUrl },
+          serviceBindings: { ACCOUNT: { name: "account", entrypoint: "LoomIdentity" } },
+          assets: {
+            directory: join(root, "public"),
+            binding: "ASSETS",
+            run_worker_first: true,
+            routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true },
+          },
+        },
+        {
+          ...account,
+          compatibilityFlags: ["nodejs_als"],
+          d1Databases: { DB: "account-db" },
+          bindings: {
+            SITE_URL: communityUrl,
+            LOOM_URL: origin,
+            LIBRARY_NAME: "Local accounts",
+            ADMINS: "local:reviewer",
+            LOCAL_AUTH_ENABLED: "true",
+          },
+        },
+      ],
+    });
+  };
+  const mf = new Miniflare(config(port));
+  async function close() {
+    await mf.dispose();
+    rmSync(dir, { recursive: true, force: true });
+  }
+  try {
+    const url = await mf.ready;
+    if (!port) await mf.setOptions(config(Number(url.port)));
+    const db = await mf.getD1Database("DB", "loom");
+    const users = await mf.getD1Database("DB", "account");
+    for (const [base, target] of [
+      [root, db],
+      [community, users],
+    ]) {
+      const path = join(base, "migrations");
+      for (const file of readdirSync(path)
+        .filter((f) => f.endsWith(".sql"))
+        .sort()) {
+        const statements = unstable_splitSqlQuery(readFileSync(join(path, file), "utf8"));
+        for (const sql of statements) await target.prepare(sql).run();
+      }
+    }
+    const sessions = {};
+    for (const name of ["creator", "reviewer", "other"]) {
+      const token = randomBytes(32).toString("base64url");
+      const id = "local:" + name;
+      await users
+        .prepare("INSERT INTO users(id,name,public_id,created_at) VALUES(?,?,?,?)")
+        .bind(id, name, name, Date.now())
+        .run();
+      await users
+        .prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)")
+        .bind(createHash("sha256").update(token).digest("hex"), id, Date.now() + 3600000)
+        .run();
+      sessions[name] = token;
+    }
+    return { origin: url.origin, mf, users, db, sessions, close };
+  } catch (e) {
+    await close();
+    throw e;
+  }
+}

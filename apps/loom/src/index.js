@@ -1,0 +1,371 @@
+import { examples, buildExample } from "./examples.js";
+import starter from "./starter.json" with { type: "json" };
+import { validateProject, MAX_PROJECT_BYTES } from "./validate.js";
+import { withdraw } from "./projects.js";
+
+const utf8 = new TextEncoder();
+const headers = {
+  "Cache-Control": "private, no-store",
+  "X-Content-Type-Options": "nosniff",
+  "Cross-Origin-Resource-Policy": "same-origin",
+};
+const json = (data, status = 200) => Response.json(data, { status, headers });
+function fail(status, message) {
+  throw json({ error: message }, status);
+}
+function missing() {
+  fail(404, "Project unavailable. Check the link or sign in to the right account.");
+}
+function conflict() {
+  fail(409, "This revision has changed. Download your work before reloading.");
+}
+const uuid = () => crypto.randomUUID();
+async function digest(text) {
+  const hash = await crypto.subtle.digest("SHA-256", utf8.encode(text));
+  return new Uint8Array(hash).toHex();
+}
+
+async function identity(req, env) {
+  const cookies = (req.headers.get("cookie") || "")
+    .split(";")
+    .map((s) => s.trim())
+    .filter((s) => s.startsWith("session="))
+    .join("; ");
+  const user = cookies ? await env.ACCOUNT.identify(cookies) : null;
+  // Bind the same-origin request token to this exact signed-in session.
+  const csrf = user ? await digest(JSON.stringify(["loom-csrf-v1", user.id, cookies])) : null;
+  return { user, csrf };
+}
+
+async function body(req) {
+  if (req.headers.get("content-type")?.split(";")[0] !== "application/json" || !req.body) {
+    fail(415, "Choose a JSON .blockloom project.");
+  }
+  const limit = MAX_PROJECT_BYTES + 16384;
+  if (Number(req.headers.get("content-length")) > limit) fail(413, "Choose a project under 2 MiB.");
+  let size = 0,
+    text = "";
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  try {
+    for await (const chunk of req.body) {
+      size += chunk.byteLength;
+      if (size > limit) fail(413, "Choose a project under 2 MiB.");
+      text += decoder.decode(chunk, { stream: true });
+    }
+    const data = JSON.parse(text + decoder.decode());
+    if (!data || Array.isArray(data) || typeof data !== "object") throw new Error();
+    return data;
+  } catch (error) {
+    if (error instanceof Response) throw error;
+    fail(400, "Invalid JSON. Choose a .blockloom export.");
+  }
+}
+
+function validate(project, publish = false) {
+  try {
+    validateProject(project, { publish });
+  } catch (e) {
+    fail(422, e.message);
+  }
+}
+
+function listing({ title, kind, description = "" }) {
+  if (typeof title !== "string" || !title.trim() || title.length > 100 || /[\x00-\x1f]/.test(title))
+    fail(422, "Enter a title up to 100 characters.");
+  if (!["game", "app"].includes(kind)) fail(422, "Choose Game or App.");
+  if (typeof description !== "string" || description.length > 800)
+    fail(422, "Keep the description under 800 characters.");
+  return [title.trim(), kind, description.trim()];
+}
+
+// Only bounded shape data goes into discovery cards. No user markup or asset URLs.
+function cover(project) {
+  const shapes = [];
+  for (const actor of project.actors) {
+    const get = (key) => actor.components.find((c) => c.component === key);
+    if (get("Render")?.visible === false) continue;
+    const { position, scale, rotation } = get("Place").placement;
+    const { size, color, shape, radius } = get("Look").visual;
+    const [w, h] = size ?? [radius * 2, radius * 2];
+    shapes.push([
+      position[0],
+      position[1],
+      w * scale,
+      h * scale,
+      rotation[2],
+      shape,
+      color,
+      get("Render")?.layer ?? 0,
+    ]);
+  }
+  return JSON.stringify({
+    background: project.world.background,
+    shapes: shapes.sort((a, b) => a[7] - b[7]).slice(-32),
+  });
+}
+
+const draftFields = "id,title,kind,description,revision,updated_at,cover";
+const publicFields = "s.id,s.title,s.kind,s.description,s.author,s.reviewed_at,s.cover,s.revision";
+const owned = (db, id, user) =>
+  db
+    .prepare("SELECT " + draftFields + ",object_key FROM drafts WHERE id=? AND owner_id=?")
+    .bind(id, user.id)
+    .first();
+
+async function read(env, key) {
+  const meta = await env.DB.prepare("SELECT sha256 FROM objects WHERE object_key=?").bind(key).first();
+  const object = await env.PROJECTS.get(key);
+  if (!meta || !object) fail(503, "Project could not be loaded. Try again later.");
+  const text = await object.text();
+  if ((await digest(text)) !== meta.sha256) fail(503, "Project integrity check failed. Contact support.");
+  return JSON.parse(text);
+}
+
+async function store(env, user, data, id) {
+  const db = env.DB;
+  if (id) {
+    const current = await owned(db, id, user);
+    if (!current) missing();
+    if (current.revision !== data.revision) conflict();
+  }
+  const [title, kind, description] = listing(data);
+  const project = data.project;
+  validate(project);
+  project.name = title;
+  const text = JSON.stringify(project);
+  if (utf8.encode(text).length > MAX_PROJECT_BYTES) fail(413, "Reduce the project below 2 MiB.");
+  const key = "projects/" + uuid();
+  const now = Date.now();
+  const meta = [title, kind, description, cover(project), key, now];
+  const projectId = id || uuid();
+  await db
+    .prepare("INSERT INTO objects VALUES (?,?,?)")
+    .bind(key, await digest(text), now)
+    .run();
+  const result = await env.PROJECTS.put(key, text, { onlyIf: { etagDoesNotMatch: "*" } });
+  if (!result) fail(503, "Upload failed. Try again.");
+  // A conditional write also protects against concurrent uploads from another tab.
+  const saved = id
+    ? await db
+        .prepare(
+          `UPDATE drafts SET title=?,kind=?,description=?,cover=?,object_key=?,updated_at=?,revision=revision+1
+        WHERE id=? AND owner_id=? AND revision=?`,
+        )
+        .bind(...meta, id, user.id, data.revision)
+        .run()
+    : await db
+        .prepare(
+          `INSERT INTO drafts(title,kind,description,cover,object_key,updated_at,id,owner_id)
+        SELECT ?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM drafts WHERE owner_id=?) < 50`,
+        )
+        .bind(...meta, projectId, user.id, user.id)
+        .run();
+  if (!saved.meta.changes) {
+    await env.PROJECTS.delete(key);
+    await db.prepare("DELETE FROM objects WHERE object_key=?").bind(key).run();
+    if (id) conflict();
+    fail(409, "Your account has 50 projects. Delete a draft to make room.");
+  }
+  return json({ id: projectId, revision: id ? data.revision + 1 : 1 }, id ? 200 : 201);
+}
+
+async function api(req, env, url) {
+  const db = env.DB;
+  const path = url.pathname.slice(5);
+  const get = req.method === "GET";
+  if (get && (path === "starter" || path === "examples" || path.startsWith("examples/"))) {
+    const project = structuredClone(starter);
+    const id = () => uuid().replaceAll("-", "");
+    project.id = id();
+    project.active_scene = project.default_scene = project.scenes[0].id = id();
+    for (const actor of project.actors) actor.id = id();
+    project.scenes[0].actors = project.actors;
+    if (path === "starter") return json(project);
+    if (path === "examples")
+      return json(examples.map((item) => ({ ...item, cover: cover(buildExample(item.id, project)) })));
+    const example = buildExample(path.slice(9), project);
+    if (!example) missing();
+    return json(example);
+  }
+  if (get && path === "discover") {
+    const kind = url.searchParams.get("kind") || "";
+    const search = (url.searchParams.get("q") || "").trim().slice(0, 100);
+    const rows = await db
+      .prepare(
+        `SELECT ${publicFields} FROM submissions s WHERE state='approved'
+      AND revision=(SELECT MAX(revision) FROM submissions WHERE draft_id=s.draft_id AND state='approved')
+      AND (?='' OR kind=?) AND instr(lower(title || ' ' || author || ' ' || description),lower(?))>0
+      ORDER BY reviewed_at DESC,id LIMIT 48`,
+      )
+      .bind(kind, kind, search)
+      .all();
+    return json(rows.results);
+  }
+  const [resource, id, action, extra] = path.split("/");
+  if (extra !== undefined || (id !== undefined && !/^[a-f0-9-]{36}$/.test(id))) missing();
+  if (get && resource === "shared" && id && !action) {
+    const row = await db
+      .prepare(`SELECT ${publicFields},object_key FROM submissions s WHERE id=? AND state='approved'`)
+      .bind(id)
+      .first();
+    if (!row) missing();
+    const { object_key, ...release } = row;
+    return json({ ...release, project: await read(env, object_key) });
+  }
+  const { user, csrf } = await identity(req, env);
+  if (get && path === "session")
+    return json({ user: user && { name: user.name, admin: user.admin }, csrf, community: env.COMMUNITY_URL });
+  if (!user) fail(401, "Sign in to your Blockworked account.");
+  if (
+    !get &&
+    (req.headers.get("origin") !== env.SITE_URL ||
+      url.origin !== env.SITE_URL ||
+      req.headers.get("x-loom-csrf") !== csrf)
+  ) {
+    fail(403, "Session changed. Reload before saving.");
+  }
+  if (resource === "projects") {
+    if (!id && get) {
+      const rows = await db
+        .prepare(`SELECT ${draftFields} FROM drafts WHERE owner_id=? ORDER BY updated_at DESC`)
+        .bind(user.id)
+        .all();
+      const releases = await db
+        .prepare(
+          `SELECT s.id,s.draft_id,s.revision,s.state,s.submitted_at
+        FROM submissions s JOIN drafts d ON d.id=s.draft_id WHERE d.owner_id=? ORDER BY s.revision DESC`,
+        )
+        .bind(user.id)
+        .all();
+      return json(
+        rows.results.map((row) => ({
+          ...row,
+          releases: releases.results.filter((s) => s.draft_id === row.id),
+        })),
+      );
+    }
+    if (!id && req.method === "POST") return store(env, user, await body(req));
+    if (id && !action && req.method === "PUT") return store(env, user, await body(req), id);
+    if (!id) missing();
+    const draft = await owned(db, id, user);
+    if (!draft) missing();
+    const { object_key, ...metadata } = draft;
+    if (!action && get) return json({ ...metadata, project: await read(env, object_key) });
+    if (req.method === "POST" && action === "submit") {
+      const data = await body(req);
+      if (data.revision !== draft.revision) conflict();
+      if (data.shareSource !== true) fail(422, "Confirm sharing the entire project source.");
+      validate(await read(env, object_key), true);
+      const release = uuid();
+      const inserted = await db
+        .prepare(
+          `INSERT INTO submissions(id,author,submitted_at,draft_id,revision,object_key,title,kind,description,cover)
+        SELECT ?,?,?,id,revision,object_key,title,kind,description,cover FROM drafts
+        WHERE id=? AND owner_id=? AND revision=? AND
+          (SELECT count(*) FROM submissions WHERE draft_id=? AND state='pending')=0
+        ON CONFLICT(draft_id,revision) DO NOTHING`,
+        )
+        .bind(release, user.name, Date.now(), id, user.id, draft.revision, id)
+        .run();
+      if (!inserted.meta.changes)
+        fail(409, "Check pending releases or save a new revision before submitting.");
+      return json({ id: release, state: "pending" }, 201);
+    }
+    if (req.method === "DELETE" && !action) {
+      const data = await body(req);
+      if (data.revision !== draft.revision) conflict();
+      const result = await db
+        .prepare(
+          `DELETE FROM drafts WHERE id=? AND owner_id=? AND revision=?
+        AND NOT EXISTS(SELECT 1 FROM submissions WHERE draft_id=? AND state IN ('approved','pending'))`,
+        )
+        .bind(id, user.id, draft.revision, id)
+        .run();
+      if (!result.meta.changes) fail(409, "Withdraw active releases before deleting this project.");
+      return json({ deleted: true });
+    }
+  }
+  if (resource === "submissions" && id && action === "withdraw" && req.method === "POST") {
+    if (!(await db.prepare(withdraw).bind(id, user.id).run()).meta.changes) missing();
+    return json({ state: "withdrawn" });
+  }
+  if (resource === "review" && user.admin) {
+    if (get && !id)
+      return json(
+        (
+          await db
+            .prepare(
+              `SELECT ${publicFields},submitted_at FROM submissions s
+      WHERE state='pending' AND draft_id NOT IN (SELECT id FROM drafts WHERE owner_id=?) ORDER BY submitted_at LIMIT 48`,
+            )
+            .bind(user.id)
+            .all()
+        ).results,
+      );
+    if (!id || action) missing();
+    const row = await db
+      .prepare(
+        `SELECT ${publicFields},object_key FROM submissions s
+      WHERE id=? AND state='pending' AND draft_id NOT IN (SELECT id FROM drafts WHERE owner_id=?)`,
+      )
+      .bind(id, user.id)
+      .first();
+    if (!row) missing();
+    if (get) return json({ project: await read(env, row.object_key) });
+    if (req.method === "POST") {
+      const { state } = await body(req);
+      if (!["rejected", "approved"].includes(state)) fail(422, "Choose Approve or Reject.");
+      if (state === "approved") validate(await read(env, row.object_key), true);
+      if (
+        !(
+          await db
+            .prepare(
+              "UPDATE submissions SET state=?,reviewer_id=?,reviewed_at=? WHERE id=? AND state='pending'",
+            )
+            .bind(state, user.id, Date.now(), id)
+            .run()
+        ).meta.changes
+      )
+        conflict();
+      return json({ state });
+    }
+  }
+  missing();
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    try {
+      if (url.pathname.startsWith("/api/")) return await api(req, env, url);
+      if (url.pathname === "/") url.pathname = "/community";
+      const asset = await env.ASSETS.fetch(new Request(url, req));
+      if (url.pathname === "/player-frame" || url.pathname === "/player-frame.html") {
+        const frame = new Response(asset.body, asset);
+        frame.headers.set(
+          "Content-Security-Policy",
+          "default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts",
+        );
+        return frame;
+      }
+      return asset;
+    } catch (error) {
+      if (error instanceof Response) return error;
+      return json({ error: "Service unavailable. Retry in a moment." }, 503);
+    }
+  },
+  async scheduled(event, env) {
+    const stale = await env.DB.prepare(
+      `SELECT object_key FROM objects o WHERE created_at < ?
+      AND NOT EXISTS(SELECT 1 FROM drafts WHERE object_key=o.object_key)
+      AND NOT EXISTS(SELECT 1 FROM submissions WHERE object_key=o.object_key AND state IN ('approved','pending'))
+      ORDER BY created_at LIMIT 100`,
+    )
+      .bind(Date.now() - 86400000)
+      .all();
+    for (const { object_key } of stale.results) {
+      await env.PROJECTS.delete(object_key);
+      await env.DB.prepare("DELETE FROM objects WHERE object_key=?").bind(object_key).run();
+    }
+  },
+};
