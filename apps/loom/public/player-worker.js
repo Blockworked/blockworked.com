@@ -1,0 +1,28 @@
+// Only the private port carries project data. Imports and Wasm come from the trusted host.
+self.onmessage = async ({ data, ports: [port] }) => {
+  self.onmessage = null;
+  function fail() {
+    port.postMessage(null);
+    self.close();
+  }
+  try {
+    const { default: init, Preview } = await import(data.module);
+    const stream = new Blob([data.bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+    await init({
+      module_or_path: new Response(stream, { headers: { "Content-Type": "application/wasm" } }),
+    });
+    let vm;
+    port.onmessage = ({ data }) => {
+      try {
+        if (!vm) vm = new Preview(data.project);
+        const frame = vm.step(data.seconds, JSON.stringify(data.keys));
+        if (frame.length > 1024 * 1024) return fail();
+        port.postMessage(frame);
+      } catch {
+        fail();
+      }
+    };
+  } catch {
+    fail();
+  }
+};
