@@ -1,3 +1,5 @@
+import { cover3D } from "./cover3d.js";
+import { start3D } from "../public/scene.js";
 import { playerLimit } from "../public/multiplayer.js";
 import { examples, buildExample, findExample } from "./examples.js";
 import starter from "./starter.json" with { type: "json" };
@@ -86,6 +88,7 @@ function listing({ title, kind, description = "" }) {
 // Projects are limited to 128 actors. Keep every visible shape so a saved
 // pixel grid or platformer has the same cover as its starter.
 function cover(project) {
+  if (project.world.mode === "ThreeD") return cover3D(project);
   const shapes = [];
   for (const actor of project.actors) {
     const get = (key) => actor.components.find((c) => c.component === key);
@@ -218,7 +221,12 @@ async function roomRequest(req, env, url, user, csrf, id, action) {
       const project = await read(env, release.object_key);
       if (project.multiplayer?.enabled !== true)
         fail(422, "Multiplayer is off. Choose a game that supports online play.");
-      game = { share, actors: project.actors.length, capacity: playerLimit(project) };
+      game = {
+        share,
+        actors: project.actors.length,
+        capacity: playerLimit(project),
+        threeD: project.world.mode === "ThreeD",
+      };
     }
   }
   const room = create ? uuid() : id;
@@ -259,7 +267,7 @@ async function api(req, env, url) {
     project.active_scene = project.default_scene = project.scenes[0].id = id();
     for (const actor of project.actors) actor.id = id();
     project.scenes[0].actors = project.actors;
-    if (path === "starter") return json(project);
+    if (path === "starter") return json(url.searchParams.get("mode") === "3d" ? start3D(project) : project);
     const example = buildExample(path.slice(9), project);
     if (!example) missing();
     return json(example);

@@ -2,3 +2,4 @@
 /public/snippets/
 /.wrangler/
 /node_modules/
+/public/renderer3d.js

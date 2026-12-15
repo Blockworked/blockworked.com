@@ -72,6 +72,22 @@ function modal(title, fields, action, glyph, fn, style = "primary") {
   };
   dialog.showModal();
 }
+function dimension() {
+  const select = el("select");
+  select.add(new Option("2D", "2d"));
+  select.add(new Option("3D", "3d"));
+  return el("label", "", "Scene", select);
+}
+function browserDraft() {
+  const mode = dimension();
+  modal(
+    "Open browser draft",
+    [mode, el("p", "", "Your 2D and 3D drafts are saved separately on this device.")],
+    "Open",
+    "folder-open",
+    () => location.assign(mode.lastChild.value === "3d" ? "/studio?mode=3d" : "/studio"),
+  );
+}
 function projectForm(source) {
   const title = Object.assign(el("input"), {
     required: true,
@@ -94,6 +110,9 @@ function projectForm(source) {
     el("label", "", "Description", description),
   ];
   const upload = source === "upload";
+  const editing = Boolean(source?.id);
+  const mode = dimension();
+  if (!editing && !upload) fields.splice(2, 0, mode);
   const file = Object.assign(el("input"), { type: "file", accept: ".blockloom,.json", required: true });
   async function imported() {
     if (!file.files.length || file.files[0].size > 2 * 1024 * 1024)
@@ -117,7 +136,6 @@ function projectForm(source) {
     };
     fields.unshift(el("label", "", "Web project (.blockloom)", file));
   }
-  const editing = Boolean(source?.id);
   const action = editing ? "Save details" : upload ? "Upload" : "Create project";
   if (editing && source.releases.length) {
     fields.push(
@@ -136,7 +154,7 @@ function projectForm(source) {
         ? (await api("projects/" + source.id)).project
         : upload
           ? await imported()
-          : await api("starter");
+          : await api("starter?mode=" + mode.lastChild.value);
       const result = await api(editing ? "projects/" + source.id : "projects", editing ? "PUT" : "POST", {
         title: title.value,
         kind: kind.value,
@@ -151,7 +169,7 @@ function projectForm(source) {
 }
 
 function cover(item) {
-  const { background, shapes } = JSON.parse(item.cover);
+  const { background, shapes, polygons = [] } = JSON.parse(item.cover);
   function svg(tag, attrs) {
     const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
     for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
@@ -159,6 +177,7 @@ function cover(item) {
   }
   const scene = svg("svg", { class: "cover", viewBox: "-480 -270 960 540", "aria-hidden": "true" });
   scene.append(svg("rect", { x: -480, y: -270, width: 960, height: 540, fill: background }));
+  for (const [points, fill] of polygons) scene.append(svg("polygon", { points: points.join(" "), fill }));
   for (const [x, y, w, h, angle, shape, fill] of shapes) {
     const attrs = { fill, transform: `translate(${x} ${-y}) rotate(${-angle})` };
     scene.append(
@@ -303,7 +322,7 @@ function privateCard(item) {
   return node;
 }
 async function mine() {
-  const local = link("Open browser draft", "folder-open", "/studio", "button");
+  const local = button("Open browser draft", "folder-open", browserDraft);
   if (!session.user) {
     main.replaceChildren(
       heading("My projects", "Your browser draft stays on this device."),
@@ -631,7 +650,7 @@ async function open() {
   $("#actions").append(
     user
       ? button("Create", "plus", () => projectForm(), "primary")
-      : link("Create", "plus", "/studio", "button primary"),
+      : button("Create", "plus", browserDraft, "primary"),
     user
       ? el(
           "details",

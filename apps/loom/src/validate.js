@@ -1,8 +1,9 @@
+import { solids, bodyComponent } from "../public/scene.js";
 import { maxPlayers } from "../public/multiplayer.js";
 import starter from "./starter.json" with { type: "json" };
 
 export const MAX_PROJECT_BYTES = 2 * 1024 * 1024;
-const invalid = "Unsupported project: export a 2D project from the web editor";
+const invalid = "Unsupported project: export a project from the web editor";
 const unsafe = "Private or external data: remove credentials, paths and links before sharing";
 
 function check(ok, message = invalid) {
@@ -81,7 +82,7 @@ function position(v) {
   }
 }
 
-function components(items) {
+function components(items, threeD) {
   const seen = new Set();
   for (const c of list(items, 4)) {
     check(c && !seen.has(c.component));
@@ -98,14 +99,18 @@ function components(items) {
       case "Look": {
         object(c, "component visual");
         const v = c.visual;
-        check(v && ["Rect", "Circle"].includes(v.shape));
+        check(v && (threeD ? solids : ["Rect", "Circle"]).includes(v.shape));
         color(v.color);
-        if (v.shape === "Rect") {
+        if (["Rect", "Cuboid", "Plane"].includes(v.shape)) {
           object(v, "shape size color");
-          point(v.size, 2, 100000);
+          point(v.size, v.shape === "Cuboid" ? 3 : 2, 100000);
           check(v.size.every((x) => x > 0));
         } else {
-          object(v, "shape radius color");
+          object(v, v.shape === "Capsule" ? "shape radius height color" : "shape radius color");
+          if (v.shape === "Capsule") {
+            number(v.height, 100000);
+            check(v.height > 0);
+          }
           number(v.radius, 100000);
           check(v.radius > 0);
         }
@@ -116,7 +121,40 @@ function components(items) {
         check(typeof c.visible === "boolean" && Number.isInteger(c.layer) && Math.abs(c.layer) <= 32767);
         break;
       case "Body":
-        check(starter.actors.some((a) => a.components.some((x) => same(x, c))));
+        if (threeD) {
+          const {
+            body,
+            lock_rotation,
+            friction,
+            restitution,
+            gravity_scale,
+            density,
+            trigger,
+            collision_layer,
+            collision_mask,
+          } = c.physics ?? {};
+          check(["Static", "Dynamic", "Kinematic"].includes(body) && typeof lock_rotation === "boolean");
+          number(density, 10000);
+          check(density >= 0.001 && typeof trigger === "boolean");
+          check(Number.isInteger(collision_layer) && collision_layer >= 1 && collision_layer <= 8);
+          check(Number.isInteger(collision_mask) && collision_mask >= 0 && collision_mask <= 255);
+          number(friction, 10);
+          number(restitution, 1);
+          number(gravity_scale, 100);
+          check(friction >= 0 && restitution >= 0);
+          const expected = bodyComponent(body);
+          Object.assign(expected.physics, {
+            lock_rotation,
+            friction,
+            restitution,
+            gravity_scale,
+            density,
+            trigger,
+            collision_layer,
+            collision_mask,
+          });
+          check(same(c, expected));
+        } else check(starter.actors.some((a) => a.components.some((x) => same(x, c))));
         break;
       default:
         throw new Error(invalid);
@@ -596,11 +634,11 @@ function definition(d) {
   check(branches <= 16 && d.pieces.some((p) => p.kind === "Label"));
 }
 
-function actor(a) {
+function actor(a, threeD) {
   object(a, "id name components strands floating_values comments variables lists dicts block_defs");
   id(a.id);
   name(a.name);
-  components(a.components);
+  components(a.components, threeD);
   data(a.variables, a.lists, a.dicts);
   for (const d of list(a.block_defs, 256)) definition(d);
   for (const s of list(a.strands, 1024)) {
@@ -665,11 +703,41 @@ export function validateProject(project, { publish = false, description = "" } =
   color(background);
   point(gravity, 3, 100000);
   interfaceDocument(project.world.interface);
-  check(same(project.world, { ...starter.world, background, gravity, interface: project.world.interface }));
+  const { mode, camera, lighting } = project.world;
+  const threeD = mode === "ThreeD";
+  const expected = { ...starter.world, background, gravity, interface: project.world.interface };
+  if (threeD) {
+    object(camera, "position look_at zoom");
+    point(camera.position, 3);
+    point(camera.look_at, 3);
+    check(Math.hypot(...camera.position.map((v, i) => v - camera.look_at[i])) >= 0.01);
+    number(camera.zoom, 100);
+    check(camera.zoom >= 0.01);
+    check(lighting && typeof lighting === "object");
+    const { light_direction, light_color, ambient_color, illuminance, ambient_brightness } = lighting;
+    point(light_direction, 3);
+    check(Math.hypot(...light_direction) > 0);
+    color(light_color);
+    color(ambient_color);
+    number(illuminance, 100000);
+    number(ambient_brightness, 1000);
+    check(illuminance >= 0 && ambient_brightness >= 0);
+    expected.mode = mode;
+    expected.camera = camera;
+    expected.lighting = {
+      ...starter.world.lighting,
+      light_direction,
+      light_color,
+      ambient_color,
+      illuminance,
+      ambient_brightness,
+    };
+  }
+  check(same(project.world, expected));
   data(project.globals, project.global_lists, project.global_dicts);
   const ids = new Set();
   for (const a of list(project.actors, 128)) {
-    actor(a);
+    actor(a, threeD);
     check(!ids.has(a.id));
     ids.add(a.id);
   }
