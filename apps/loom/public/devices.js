@@ -68,7 +68,11 @@ export async function mountDevices(container, { getDraft, startPreview }) {
   const list = find(".device-list");
   const events = new AbortController();
   const on = (el, type, fn) => el.addEventListener(type, fn, { signal: events.signal });
-  const renderer = await createRenderer(canvas);
+  const renderer = await createRenderer(canvas, getDraft().project.world);
+  if (renderer.speech) {
+    find(".device-framing").hidden = true;
+    find('select[aria-label="Framing"]').hidden = true;
+  }
   const keys = new Set();
   // Hold short taps through VM startup and at least one 60 Hz simulation tick.
   const taps = new Map();
@@ -159,6 +163,10 @@ export async function mountDevices(container, { getDraft, startPreview }) {
       if (!actor.say || actor.components.some((c) => c.component === "Render" && !c.visible)) continue;
       const bubble = bubbles.children[count++] ?? bubbles.appendChild(document.createElement("span"));
       if (bubble.textContent !== actor.say) bubble.textContent = actor.say;
+      if (renderer.speech) {
+        renderer.speech(bubble, actor.id);
+        continue;
+      }
       const [x, y] = actor.components.find((c) => c.component === "Place").placement.position;
       const mid = canvas.clientWidth / 2;
       const edge = bubble.offsetWidth / 2;
@@ -189,9 +197,9 @@ export async function mountDevices(container, { getDraft, startPreview }) {
         const actors = runtime.step(dt, input);
         previous = time;
         current = { ...project, actors };
-        speech(actors);
       }
       renderer.draw(current, { zoom });
+      if (runtime) speech(current.actors);
       if (runtime) schedule();
     } catch (e) {
       report(e);
@@ -234,6 +242,9 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     } catch (e) {
       if (generation === current) report(e);
     }
+  });
+  on(canvas, "click", (event) => {
+    if (runtime && renderer.pick) runtime.click(renderer.pick(event));
   });
   on(canvas, "renderererror", (e) => report(e.detail));
   on(canvas, "keydown", (e) => {

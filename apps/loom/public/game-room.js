@@ -7,28 +7,36 @@ const component = (actor, type) => actor.components.find((part) => part.componen
 const bounded = (n) => Number.isFinite(n) && Math.abs(n) <= 1e6;
 const color = (c) => typeof c === "string" && /^#[\da-f]{6}$/i.test(c);
 
-// Relay only the fields changed by the 2D preview, in published actor order.
-function snapshot(actor) {
-  const { position, rotation, scale, stretch = [1, 1] } = component(actor, "Place").placement;
+// Relay only the fields changed by the preview, in published actor order.
+function snapshot(actor, threeD) {
+  const { position, rotation, scale, stretch = [1, 1, 1] } = component(actor, "Place").placement;
   const values = [...position, rotation[2], scale, stretch[0], stretch[1]];
   const tint = component(actor, "Look").visual.color;
   const say = actor.say
     .slice(0, 80)
     .toWellFormed()
     .replace(/[\u0000-\u001f]/g, " ");
+  const pack = (n) => (bounded(n) ? Math.round(n * 1000) / 1000 : Math.sign(n || 0) * 1e6);
   return [
-    ...values.map((n) => (bounded(n) ? Math.round(n * 1000) / 1000 : Math.sign(n || 0) * 1e6)),
+    ...values.map(pack),
     component(actor, "Render")?.visible !== false,
     color(tint) ? tint : "#000000",
     JSON.stringify(say).length > 120 ? say.slice(0, 40).toWellFormed() : say,
+    ...(threeD ? [rotation[0], rotation[1], stretch[2]].map(pack) : []),
   ];
 }
 
 // A remote host can animate the published actors, never replace a component or run a script.
-function applyFrame(actors, rows) {
+function applyFrame(actors, rows, threeD) {
   if (!Array.isArray(rows) || rows.length !== actors.length) return false;
   for (const [i, row] of rows.entries()) {
-    if (!Array.isArray(row) || row.length !== 10 || !row.slice(0, 7).every(bounded)) return false;
+    if (
+      !Array.isArray(row) ||
+      row.length !== (threeD ? 13 : 10) ||
+      !row.slice(10).every(bounded) ||
+      !row.slice(0, 7).every(bounded)
+    )
+      return false;
     const [x, y, z, angle, scale, sx, sy, visible, tint, say] = row;
     if (typeof visible !== "boolean" || !color(tint) || typeof say !== "string" || say.length > 80)
       return false;
@@ -36,8 +44,9 @@ function applyFrame(actors, rows) {
     const place = component(actor, "Place").placement;
     place.position = [x, y, z];
     place.rotation[2] = angle;
+    if (threeD) place.rotation = [row[10], row[11], angle];
     place.scale = scale;
-    place.stretch = [sx, sy, 1];
+    place.stretch = [sx, sy, row[12] ?? 1];
     component(actor, "Look").visual.color = tint;
     const render = component(actor, "Render");
     if (render) render.visible = visible;
@@ -230,6 +239,7 @@ export function openGameRoom({ main, item, room, csrf, share }) {
     let nextFrame = 0,
       lastFrame;
     let keys, drawGuest, pending;
+    const threeD = item.project.world.mode === "ThreeD";
     const actors = item.project.actors.map(({ id, components }) => ({
       id,
       components: structuredClone(components),
@@ -280,7 +290,7 @@ export function openGameRoom({ main, item, room, csrf, share }) {
             )
               return;
             nextFrame = now + 1000 / 15;
-            const data = JSON.stringify({ type: "frame", actors: frame.map(snapshot) });
+            const data = JSON.stringify({ type: "frame", actors: frame.map((a) => snapshot(a, threeD)) });
             if (data === lastFrame || data.length > 32768) return;
             socket.send(data);
             lastFrame = data;
@@ -296,7 +306,7 @@ export function openGameRoom({ main, item, room, csrf, share }) {
         await view.init();
         if (signal.aborted) return;
         drawGuest = () => view.draw(actors);
-        if (pending) applyFrame(actors, pending);
+        if (pending) applyFrame(actors, pending, threeD);
         pending = null;
         drawGuest();
         const resize = new ResizeObserver(drawGuest);
@@ -344,7 +354,7 @@ export function openGameRoom({ main, item, room, csrf, share }) {
           });
       } else if (message.type === "frame" && role === "guest" && active) {
         if (!drawGuest) pending = message.actors;
-        else if (applyFrame(actors, message.actors)) drawGuest();
+        else if (applyFrame(actors, message.actors, threeD)) drawGuest();
       }
     };
     socket.onclose = ended;

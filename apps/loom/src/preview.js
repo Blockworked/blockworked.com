@@ -11,8 +11,8 @@ const rgb = (hex) =>
 // Rasterize the same bounded, flat-color shapes as the gallery. Each convex
 // shape covers one span per row, even for actors far outside the viewport.
 export function coverPng(cover) {
-  const { background, shapes } = JSON.parse(cover);
-  const data = new Uint8Array(width * height);
+  const { background, shapes, polygons = [] } = JSON.parse(cover);
+  const data = new Uint16Array(width * height);
   const palette = [rgb(background)];
   const left = new Int32Array(height),
     right = new Int32Array(height);
@@ -27,6 +27,14 @@ export function coverPng(cover) {
             point((w / 2) * Math.cos((i * Math.PI) / 48), (h / 2) * Math.sin((i * Math.PI) / 48)),
           )
         : [point(-w / 2, -h / 2), point(w / 2, -h / 2), point(w / 2, h / 2), point(-w / 2, h / 2)];
+    paint(corners, color);
+  }
+  for (const [points, fill] of polygons)
+    paint(
+      points.map(([x, y]) => [width / 2 + x, height / 2 + y]),
+      fill,
+    );
+  function paint(corners, color) {
     left.fill(width);
     right.fill(0);
     let from = corners.at(-1);
@@ -45,7 +53,11 @@ export function coverPng(cover) {
       if (left[row] < right[row]) data.fill(index, row * width + left[row], row * width + right[row]);
     }
   }
-  return encode({ width, height, channels: 1, depth: 8, palette, data });
+  if (palette.length <= 256)
+    return encode({ width, height, channels: 1, depth: 8, palette, data: new Uint8Array(data) });
+  const pixels = new Uint8Array(data.length * 3);
+  for (let i = 0; i < data.length; i++) pixels.set(palette[data[i]], i * 3);
+  return encode({ width, height, channels: 3, depth: 8, data: pixels });
 }
 
 function escape(value) {
@@ -60,8 +72,7 @@ function escape(value) {
 export function previewHtml(response, origin, source, item) {
   const title = item?.title || "Blockloom Community";
   const description = item
-    ? [item.author && "By " + item.author, item.description].filter(Boolean).join(". ") ||
-      "Play on Blockloom"
+    ? [item.author && "By " + item.author, item.description].filter(Boolean).join(". ") || "Play on Blockloom"
     : "Discover games and apps made with Blockloom.";
   const url = item ? origin + "/?" + source + "=" + item.id : origin + "/";
   const image = item ? origin + "/preview/" + source + "/" + item.id + ".png" : origin + "/logo.png";

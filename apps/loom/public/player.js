@@ -36,9 +36,9 @@ function bounds(actors) {
   };
 }
 
-export function playerView(container, project, signal, fail) {
+export function playerView(container, project, signal, fail, onClick) {
   signal?.throwIfAborted();
-  const { center, width, height } = bounds(project.actors);
+  const { center, width, height } = bounds(project.world.mode === "ThreeD" ? [] : project.actors);
   const root = document.createElement("div");
   root.style.cssText = "position:relative;width:100%;height:100%;overflow:hidden";
   const canvas = document.createElement("canvas");
@@ -53,8 +53,10 @@ export function playerView(container, project, signal, fail) {
   });
   canvas.addEventListener("renderererror", fail, { signal });
   async function init() {
-    renderer = await createRenderer(canvas);
+    renderer = await createRenderer(canvas, project.world);
     if (signal.aborted) renderer.destroy();
+    if (renderer.pick && onClick)
+      canvas.addEventListener("click", (event) => onClick(renderer.pick(event)), { signal });
     signal.throwIfAborted();
   }
   function draw(actors) {
@@ -78,6 +80,7 @@ export function playerView(container, project, signal, fail) {
       bubble.style.left = w / 2 + (x - center[0]) * zoom + "px";
       bubble.style.top = h / 2 - (y + rise - center[1]) * zoom + "px";
       if (bubble.textContent !== actor.say) bubble.textContent = actor.say;
+      renderer.speech?.(bubble, actor.id);
     }
     while (speech.childElementCount > count) speech.lastChild.remove();
   }
@@ -133,11 +136,16 @@ export async function playShared(container, project, signal, online) {
     timer = setTimeout(fail, ms);
   }
   const options = { signal: lifecycle.signal };
-  const { root, canvas, init, draw } = playerView(container, project, lifecycle.signal, fail);
+  let clicked;
+  const { root, canvas, init, draw } = playerView(container, project, lifecycle.signal, fail, (id) => {
+    clicked = id;
+  });
   function input(seconds) {
+    const actor = clicked;
+    clicked = undefined;
     return online
-      ? { seconds, keys: online.keys(), guestKeys: online.guestKeys() }
-      : { seconds, keys: [...keys] };
+      ? { actor, seconds, keys: online.keys(), guestKeys: online.guestKeys() }
+      : { actor, seconds, keys: [...keys] };
   }
   // A stalled VM cannot queue work. Only one frame is allowed in flight.
   function tick(now) {

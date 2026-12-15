@@ -15,6 +15,7 @@ self.onmessage = async ({ data, ports: [port] }) => {
     port.onmessage = ({ data }) => {
       try {
         if (!vm) vm = new Preview(data.project);
+        if (data.actor) vm.click(data.actor);
         const keys = JSON.stringify(data.keys);
         const frame = Object.hasOwn(data, "guestKeys")
           ? vm.stepRoom(data.seconds, keys, JSON.stringify(data.guestKeys))

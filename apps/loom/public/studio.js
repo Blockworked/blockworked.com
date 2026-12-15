@@ -7,7 +7,8 @@ import { mountGame } from "./game.js";
 const params = new URLSearchParams(location.search);
 const id = params.get("id");
 const example = id ? null : params.get("example");
-const key = example ? "blockloom.example.v1." + example : localKey;
+const threeD = !id && !example && params.get("mode") === "3d";
+const key = threeD ? localKey + ".3d" : example ? "blockloom.example.v1." + example : localKey;
 const code = $("#code-frame"),
   stage = $("#stage");
 let saved, raw, info, game, account, active, modulePromise;
@@ -94,6 +95,9 @@ async function startPreview(project) {
       const host = keys.filter((key) => !guestKeys[key]);
       const guests = Array.from({ length: count - 1 }, (_, i) => (i + 2 === guestPlayer ? guest : []));
       return JSON.parse(vm.stepRoom(seconds, JSON.stringify(host), JSON.stringify(guests)));
+    },
+    click(id) {
+      if (id) vm.click(id);
     },
     destroy: () => vm.free(),
   };
@@ -446,8 +450,8 @@ async function open() {
       let project;
       if (!account && !example && ["127.0.0.1", "localhost"].includes(location.hostname)) {
         modulePromise ??= loadPreview();
-        project = JSON.parse((await modulePromise).browser_starter());
-      } else project = await api(example ? "examples/" + example : "starter");
+        project = JSON.parse((await modulePromise).browser_starter(threeD));
+      } else project = await api(example ? "examples/" + example : threeD ? "starter?mode=3d" : "starter");
       write(JSON.stringify({ project, selected_actor: project.actors[0].id }));
     }
     info = {

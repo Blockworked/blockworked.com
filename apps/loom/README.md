@@ -1,8 +1,8 @@
 # Blockloom on the web
 
 [Blockloom Community canary](https://loom.canary.blockworked.com/) combines
-the catalog, account projects, the GPUI Code editor and an editable 2D Game
-view. See [Cloudflare setup](docs/cloudflare.md) for deployment details.
+the catalog, account projects, the GPUI Code editor and an editable 2D or 3D
+Game View. See [Cloudflare setup](docs/cloudflare.md) for deployment details.
 Production `loom.blockworked.com` is reserved for later.
 
 ## Using the canary
@@ -11,7 +11,7 @@ Production `loom.blockworked.com` is reserved for later.
   Fullscreen keeps the same game session running. Edit opens Studio on
   your draft or your browser copy of a starter. Playing a starter from
   Discover always loads the original.
-  Create opens a separate browser draft for guests. Download a copy before
+  Create lets guests open separate 2D and 3D browser drafts. Download a copy before
   clearing site data.
 - Sign in on Community canary, then return to Loom. If the tab still shows
   Sign in, reload. Use My projects to upload a web export, or open a local
@@ -22,9 +22,9 @@ Production `loom.blockworked.com` is reserved for later.
   Click a tab to expand it and Split to bring both back. Pick an actor in
   the tree or on the game canvas and edit its blocks and properties.
   Play starts a disposable in-memory VM. Stop restores
-  the scene. The browser supports a single 2D scene, rectangles, circles
-  and a subset of the runtime including keys, speech and platform physics.
-  The web import format excludes native plugins, external assets and 3D.
+  the scene. Each web project has one scene. The 2D runtime supports
+  rectangles, circles, keys, speech and platform physics. The web import
+  format excludes native plugins, external assets, models and tilemaps.
 - Interface uses Blockloom's native widget designer. Game and Devices
   show a passive preview of the layout. Widget actions and bindings do
   not execute. Devices simulates logical screen sizes and rotation.
@@ -34,6 +34,32 @@ Production `loom.blockworked.com` is reserved for later.
   Apps use Submit for review and appear after a different reviewer approves.
   Share links point to fixed revisions. Future saves stay private. Withdraw
   disables one link and Discover shows the latest remaining public revision.
+
+## 3D scenes
+
+Choose **Create**, then **Scene** and **3D**, or open the
+[local 3D draft](https://loom.canary.blockworked.com/studio?mode=3d).
+The template uses metres, positive Y up and forward along negative Z.
+The actor tree adds boxes, spheres, capsules and finite ground planes.
+
+- Drag an object along the ground, or hold Shift to change its height.
+  Drag on empty space or a plane to orbit. Alt-drag orbits over any actor,
+  Ctrl-drag moves a plane and middle-drag pans. Scroll to zoom.
+- **Set camera** saves the current angle, target and zoom for Play, Devices,
+  the shared player and cover art. The percentage button returns to that
+  view. Gallery and chat covers approximate the opening frame with polygons.
+- Open **Game** or **Appearance** to edit geometry, color, physics, gravity
+  and lighting. Use the actor inspector to change individual stretch axes.
+  The grid and selection bounds disappear during play.
+- 3D playback uses the same block VM as 2D and a Rapier simulation in Wasm.
+  Movement, rotations, glides, keyboard input, picking, collisions, triggers,
+  forces, torque and multiplayer controls run in the web preview. Desktop
+  features such as character controllers, joints, rigging, plugin scripts
+  and advanced rendering effects are outside the web runtime.
+- The self-hosted Three.js bundle loads only for 3D. The browser uses WebGPU
+  when available and falls back to WebGL2. The public player keeps project
+  code in the existing isolated worker. Only the host simulates online rooms.
+  Guests receive bounded actor state including all three rotation axes.
 
 ## Online Penalty kicks
 
@@ -83,7 +109,7 @@ and publish an update. Either player can end a two-player room.
 My projects shows one Share link to the latest public release. Find earlier
 links and withdrawal controls under **Details → Publishing history**.
 
-The host's isolated browser player runs the 2D VM. Keep that tab active.
+The host's isolated browser player runs the VM. Keep that tab active.
 Reconnecting a guest keeps the host's game going. Reconnecting a host restarts
 the game. The host can modify the state, so avoid using this for ranked scores.
 Invites work only for the published revision. Edits and local previews never
@@ -137,7 +163,10 @@ claiming support for a browser or driver. The bootstrap starts an adapter
 request alongside the download because a cold probe can return null.
 GPUI retains control of backend selection.
 
-The build stages only generated glue and a gzipped module. The loader
+The build stages a self-hosted 3D renderer, generated glue and a gzipped module.
+Use `npm run build:3d` after editing the renderer alone. Run
+`LOOM_3D_WEBGPU=1 node --test test-browser/scene3d.test.js` for Chromium's
+software Vulkan WebGPU path in addition to the WebGL2 browser suite. The loader
 decompresses a binary stream and feeds Wasm directly to wasm-bindgen.
 Keep the compressed file below the [Workers asset limit](https://developers.cloudflare.com/workers/platform/limits/).
 Keep exports, test files and build caches outside `public/`. Check for

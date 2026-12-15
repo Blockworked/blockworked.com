@@ -350,7 +350,8 @@ function webGL(canvas, fail) {
   };
 }
 
-export async function createRenderer(canvas) {
+export async function createRenderer(canvas, world) {
+  if (world?.mode === "ThreeD") return (await import("./renderer3d.js")).createScene(canvas);
   const batch = new Batch();
   let destroyed = false;
   let failure;

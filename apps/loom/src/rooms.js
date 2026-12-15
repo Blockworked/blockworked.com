@@ -19,8 +19,13 @@ function peer(socket, name) {
 
 // Actor order comes from the published scene. Only transforms, visibility,
 // color and a short speech bubble can cross from the host to the guest.
-function visual(row) {
-  if (!Array.isArray(row) || row.length !== 10) return false;
+function visual(row, threeD) {
+  if (
+    !Array.isArray(row) ||
+    row.length !== (threeD ? 13 : 10) ||
+    !row.slice(10).every((n) => Number.isFinite(n) && Math.abs(n) <= 1e6)
+  )
+    return false;
   for (let i = 0; i < 7; i++) {
     if (!Number.isFinite(row[i]) || Math.abs(row[i]) > 1e6) return false;
   }
@@ -41,7 +46,7 @@ function relayInput(message, game, seat) {
       message.type === "frame" &&
       Array.isArray(actors) &&
       actors.length === game.actors &&
-      actors.every(visual)
+      actors.every((row) => visual(row, game.threeD))
     )
       return { type: "frame", actors };
   } else {
