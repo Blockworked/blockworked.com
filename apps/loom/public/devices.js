@@ -1,0 +1,269 @@
+import { icon } from "./icons.js";
+import { createRenderer } from "./gpu.js";
+
+// Logical screen sizes, in landscape CSS pixels. No device discovery or permissions.
+const profiles = [
+  ["Phone", "smartphone", 844, 390],
+  ["Small phone", "smartphone", 640, 360],
+  ["Tablet", "tablet", 1024, 768],
+  ["Desktop", "monitor", 1280, 720],
+];
+
+export async function mountDevices(container, { getDraft, startPreview }) {
+  const root = document.createElement("div");
+  root.className = "device-panel";
+  root.innerHTML = `
+    <aside>
+      <h2>Screen profiles</h2>
+      <div class="device-list" role="group" aria-label="Screen profiles"></div>
+      <div class="device-framing">
+        <h3>Framing</h3>
+        <div>
+          <button data-mode="fit" aria-pressed="true">Fit stage</button>
+          <button data-mode="project" aria-pressed="false">Project zoom</button>
+        </div>
+        <p>Fit stage shows the full 960 × 540 area. Project zoom uses the camera scale at the selected screen size.</p>
+      </div>
+      <div class="device-desktop">
+        <h3>Android devices</h3>
+        <p>Use Blockloom desktop to install the Android SDK, deploy to a phone or emulator, and mirror its screen.</p>
+      </div>
+    </aside>
+    <div class="device-main">
+      <div class="device-bar">
+        <h2>Device screen</h2>
+        <select aria-label="Screen profile"></select>
+        <span class="device-size"></span>
+        <select aria-label="Framing">
+          <option value="fit">Fit stage</option><option value="project">Project zoom</option>
+        </select>
+        <button data-device="rotate">Rotate</button>
+        <button data-device="play" class="primary"></button>
+      </div>
+      <div class="device-stage">
+        <div class="device-screen">
+          <canvas tabindex="0" aria-label="Device preview"></canvas>
+          <div class="game-bubbles"></div>
+        </div>
+        <div class="game-error" role="alert" hidden></div>
+      </div>
+      <div class="device-status"><span></span><span></span></div>
+    </div>`;
+  const find = (query) => root.querySelector(query);
+  const canvas = find("canvas");
+  const scene = find(".device-screen");
+  const stage = find(".device-stage");
+  const bubbles = find(".game-bubbles");
+  const error = find(".game-error");
+  const rotate = find('[data-device="rotate"]');
+  const play = find('[data-device="play"]');
+  const select = find('[aria-label="Screen profile"]');
+  const framing = find('[aria-label="Framing"]');
+  const size = find(".device-size");
+  const status = find(".device-status");
+  const modes = root.querySelectorAll("[data-mode]");
+  const list = find(".device-list");
+  const events = new AbortController();
+  const on = (el, type, fn) => el.addEventListener(type, fn, { signal: events.signal });
+  const renderer = await createRenderer(canvas);
+  const keys = new Set();
+  // Hold short taps through VM startup and at least one 60 Hz simulation tick.
+  const taps = new Map();
+  function releaseKeys() {
+    keys.clear();
+    taps.clear();
+  }
+  let project,
+    runtime,
+    previous = 0,
+    frame = 0,
+    generation = 0;
+  let profile = 0,
+    portrait = false,
+    fit = true,
+    zoom,
+    running = false,
+    disposed = false;
+
+  rotate.prepend(icon("rotate-cw"));
+  find(".device-bar h2").prepend(icon("monitor"));
+  status.lastElementChild.textContent = renderer.backend;
+  profiles.forEach(([name, glyph], index) => {
+    const button = document.createElement("button");
+    const label = document.createElement("span");
+    label.append(name, document.createElement("small"));
+    button.append(icon(glyph), label, icon("check"));
+    list.append(button);
+    select.add(new Option(name, String(index)));
+    on(button, "click", () => choose(index));
+  });
+
+  function choose(index) {
+    profile = index;
+    resize();
+    if (running) canvas.focus();
+  }
+  on(select, "change", () => choose(select.selectedIndex));
+  on(rotate, "click", () => {
+    portrait = !portrait;
+    choose(profile);
+  });
+  function setMode(mode) {
+    fit = mode === "fit";
+    framing.value = mode;
+    for (const button of modes) button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
+    choose(profile);
+  }
+  on(framing, "change", () => setMode(framing.value));
+  for (const button of modes) on(button, "click", () => setMode(button.dataset.mode));
+
+  function resize() {
+    if (!stage.clientWidth || !stage.clientHeight) return;
+    let width, height;
+    select.selectedIndex = profile;
+    profiles.forEach(([, , w, h], index) => {
+      const x = portrait ? h : w,
+        y = portrait ? w : h;
+      const button = list.children[index];
+      button.setAttribute("aria-pressed", String(profile === index));
+      button.querySelector("small").textContent = x + " × " + y;
+      if (profile === index) {
+        width = x;
+        height = y;
+      }
+    });
+    const factor = Math.max(
+      0.01,
+      Math.min((stage.clientWidth - 48) / width, (stage.clientHeight - 48) / height),
+    );
+    scene.style.width = Math.round(width * factor) + "px";
+    scene.style.height = Math.round(height * factor) + "px";
+    size.textContent = width + " × " + height + " · " + Math.round(factor * 100) + "%";
+    const { camera2d, camera } = project.world;
+    const scale = camera2d.zoom_height > 0 ? height / camera2d.zoom_height : (camera2d.zoom ?? camera.zoom);
+    zoom = factor * (fit ? Math.min(width / 960, height / 540) : scale);
+    schedule();
+  }
+
+  function schedule() {
+    if (!disposed && !frame) frame = requestAnimationFrame(draw);
+  }
+
+  function speech(actors) {
+    let count = 0;
+    for (const actor of actors) {
+      if (!actor.say || actor.components.some((c) => c.component === "Render" && !c.visible)) continue;
+      const bubble = bubbles.children[count++] ?? bubbles.appendChild(document.createElement("span"));
+      if (bubble.textContent !== actor.say) bubble.textContent = actor.say;
+      const [x, y] = actor.components.find((c) => c.component === "Place").placement.position;
+      const mid = canvas.clientWidth / 2;
+      const edge = bubble.offsetWidth / 2;
+      bubble.style.left = Math.max(edge, Math.min(canvas.clientWidth - edge, mid + x * zoom)) + "px";
+      bubble.style.top = Math.max(bubble.offsetHeight + 12, canvas.clientHeight / 2 - y * zoom - 12) + "px";
+    }
+    while (bubbles.childElementCount > count) bubbles.lastChild.remove();
+  }
+
+  function report(reason) {
+    error.textContent = reason.message || String(reason);
+    error.hidden = false;
+    stop();
+  }
+  function draw(time) {
+    frame = 0;
+    if (!canvas.clientWidth || !canvas.clientHeight) return;
+    try {
+      let current = project;
+      if (runtime) {
+        const dt = previous ? Math.min(0.1, (time - previous) / 1000) : 0;
+        const input = [...keys];
+        for (const [code, left] of taps) {
+          if (!keys.has(code)) input.push(code);
+          if (dt >= left) taps.delete(code);
+          else taps.set(code, left - dt);
+        }
+        const actors = runtime.step(dt, input);
+        previous = time;
+        current = { ...project, actors };
+        speech(actors);
+      }
+      renderer.draw(current, { zoom });
+      if (runtime) schedule();
+    } catch (e) {
+      report(e);
+    }
+  }
+
+  function controls() {
+    play.replaceChildren(icon(running ? "square" : "play"), running ? "Stop" : "Play");
+    status.firstElementChild.textContent = running
+      ? runtime
+        ? "Keyboard input · Esc to stop"
+        : "Starting preview…"
+      : "Browser preview";
+  }
+  function stop() {
+    generation++;
+    releaseKeys();
+    if (!running) return;
+    running = false;
+    runtime?.destroy();
+    runtime = null;
+    bubbles.replaceChildren();
+    controls();
+    schedule();
+  }
+  on(play, "click", async () => {
+    if (running) return stop();
+    const current = ++generation;
+    running = true;
+    controls();
+    error.hidden = true;
+    canvas.focus();
+    try {
+      const preview = await startPreview(structuredClone(project));
+      if (generation !== current) return preview.destroy();
+      runtime = preview;
+      controls();
+      previous = 0;
+      schedule();
+    } catch (e) {
+      if (generation === current) report(e);
+    }
+  });
+  on(canvas, "renderererror", (e) => report(e.detail));
+  on(canvas, "keydown", (e) => {
+    if (!running || e.altKey || e.metaKey || e.ctrlKey || e.key === "Tab") return;
+    e.preventDefault();
+    if (e.key === "Escape") return stop();
+    if (!e.repeat) taps.set(e.code, 1 / 60);
+    keys.add(e.code);
+  });
+  on(window, "keyup", (e) => keys.delete(e.code));
+  on(canvas, "blur", releaseKeys);
+  on(window, "blur", releaseKeys);
+  function refresh() {
+    stop();
+    project = getDraft().project;
+    error.hidden = true;
+    resize();
+  }
+  const observer = new ResizeObserver(resize);
+  container.append(root);
+  controls();
+  refresh();
+  observer.observe(stage);
+  return {
+    refresh,
+    stop,
+    destroy() {
+      disposed = true;
+      stop();
+      observer.disconnect();
+      events.abort();
+      cancelAnimationFrame(frame);
+      renderer.destroy();
+      root.remove();
+    },
+  };
+}
