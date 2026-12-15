@@ -1,0 +1,515 @@
+import starter from "./starter.json" with { type: "json" };
+
+export const MAX_PROJECT_BYTES = 2 * 1024 * 1024;
+const invalid = "Unsupported project: export a 2D project from the web editor";
+const unsafe = "Private or external data: remove credentials, paths and links before sharing";
+
+function check(ok, message = invalid) {
+  if (!ok) throw new Error(message);
+}
+
+function object(value, fields, optional = "") {
+  check(value && Object.getPrototypeOf(value) === Object.prototype);
+  const required = fields ? fields.split(" ") : [];
+  const allowed = new Set([...required, ...optional.split(" ").filter(Boolean)]);
+  check(required.every((k) => Object.hasOwn(value, k)) && Object.keys(value).every((k) => allowed.has(k)));
+}
+
+function list(value, max = 2048) {
+  check(Array.isArray(value) && value.length <= max);
+  return value;
+}
+
+function same(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b))
+    return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => Object.hasOwn(b, k) && same(a[k], b[k]));
+}
+
+function inspect(value, publish, depth = 0, budget = { left: 100000 }) {
+  check(depth <= 48 && --budget.left >= 0, "Project too complex: reduce nesting or split up scripts");
+  if (value === null || typeof value === "boolean") return;
+  if (typeof value === "number") return check(Number.isFinite(value) && Math.abs(value) <= 1e15);
+  if (typeof value === "string") {
+    check(value.length <= 8192 && !value.includes("\0"));
+    if (publish && value !== starter.scenes[0].path) {
+      check(
+        !/(?:-----BEGIN [^\n]*PRIVATE KEY|\b(?:bearer\s+|password\s*[:=]|api[_ -]?key\s*[:=]|token\s*[:=]|secret\s*[:=])|(?:https?|file|data|javascript):|[\\]|(?:^|\s)\/\S|\.\.\/|(?:^|\s)assets\/|<script\b|data:application|\b(?:[a-z0-9_]+\/)+(?:[a-z0-9_-]+\.)[a-z0-9]+|\b(?:gh[pousr]_|github_pat_|sk-[\w-]{12}|AKIA[A-Z0-9]{16}))/i.test(
+          value,
+        ),
+        unsafe,
+      );
+    }
+    return;
+  }
+  check(typeof value === "object");
+  if (Array.isArray(value)) {
+    for (const v of list(value)) inspect(v, publish, depth + 1, budget);
+  } else {
+    check(Object.getPrototypeOf(value) === Object.prototype);
+    for (const key of Object.keys(value)) {
+      check(key.length <= 80 && !["__proto__", "prototype", "constructor"].includes(key));
+      inspect(value[key], publish, depth + 1, budget);
+    }
+  }
+}
+
+function id(v) {
+  check(typeof v === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(v));
+}
+function name(v) {
+  check(typeof v === "string" && v.trim().length > 0 && v.length <= 150 && !/[\x00-\x1f]/.test(v));
+}
+function color(v) {
+  check(typeof v === "string" && /^#[\da-f]{6}$/i.test(v));
+}
+function number(v, limit = 1000000) {
+  check(Number.isFinite(v) && Math.abs(v) <= limit);
+}
+function point(v, n, limit) {
+  check(list(v, n).length === n);
+  for (const x of v) number(x, limit);
+}
+function position(v) {
+  id(v.id);
+  for (const x of [v.x, v.y]) {
+    number(x);
+    check(Number.isInteger(x));
+  }
+}
+
+function components(items) {
+  const seen = new Set();
+  for (const c of list(items, 4)) {
+    check(c && !seen.has(c.component));
+    seen.add(c.component);
+    switch (c.component) {
+      case "Place":
+        object(c, "component placement");
+        object(c.placement, "position rotation scale");
+        point(c.placement.position, 3);
+        point(c.placement.rotation, 3);
+        number(c.placement.scale, 1000);
+        break;
+      case "Look": {
+        object(c, "component visual");
+        const v = c.visual;
+        check(v && ["Rect", "Circle"].includes(v.shape));
+        color(v.color);
+        if (v.shape === "Rect") {
+          object(v, "shape size color");
+          point(v.size, 2, 100000);
+          check(v.size.every((x) => x > 0));
+        } else {
+          object(v, "shape radius color");
+          number(v.radius, 100000);
+          check(v.radius > 0);
+        }
+        break;
+      }
+      case "Render":
+        object(c, "component visible layer");
+        check(typeof c.visible === "boolean" && Number.isInteger(c.layer) && Math.abs(c.layer) <= 32767);
+        break;
+      case "Body":
+        check(starter.actors.some((a) => a.components.some((x) => same(x, c))));
+        break;
+      default:
+        throw new Error(invalid);
+    }
+  }
+  check(seen.has("Place") && seen.has("Look"));
+}
+
+// Field signatures from Blockloom's palette. Text, booleans, values and nested stacks.
+const commands = new Map();
+function allow(types, fields = "") {
+  for (const type of types.split(" ")) commands.set(type, fields ? fields.split(" ") : []);
+}
+allow(
+  "WhenStarted WhenQualityDrops WhenTouched WhenClicked WhenCloned WhenSceneStarts WhenSceneEnds WhenCutsceneEnds StopTweens StopAnimation CaptureProbes HideAllUi ClearFocus PauseGame ResumeGame SkipCutscene EscapeLoop ContinueLoop StopAll",
+);
+allow("WhenKeyPressed", "$key");
+allow("WhenActionPressed", "$action");
+allow(
+  "WhenMessage Broadcast WhenTestRuns SaveVariable ClearSavedVariable DeleteAllOfList ReverseList DeleteAllOfDict",
+  "$name",
+);
+allow("WhenCollision", "$with $phase $scope");
+allow("WhenEnterRoom", "$room");
+allow("WhenWeather", "$weather");
+allow("WhenParticles WhenMotor", "$event");
+allow("WhenAnimationEnds", "$clip");
+allow("WhenAnimationMarker", "$marker");
+allow("WhenCutsceneSignal", "$signal");
+allow("WhenPlayerJoins WhenPlayerLeaves", "$player");
+allow("WhenUiEvent", "$element $event");
+allow("WhenUiClicked WhenUiChanged", "$element");
+allow("Wait", "duration");
+allow("WaitUntil", "condition");
+allow("If While", "condition *body");
+allow("IfElse", "condition *then_body *else_body");
+allow("Repeat", "count *body");
+allow("Forever", "*body");
+allow("Return", "value");
+allow("SwitchScene", "scene transition");
+allow("PlayCutscene", "cutscene");
+allow("SetTimeScale", "scale");
+allow("Hitstop", "frames");
+allow("Move", "steps");
+allow("GoTo SetGravity ApplyImpulse SetVelocity SetCloudDrift StrikeLightning", "x y z");
+allow("NavigateTo", "x y z speed");
+allow("ChangePosition", "$axis by");
+allow("Glide", "seconds x y z $easing");
+allow("Turn SetRotation", "$axis degrees");
+allow("PointTowards", "$target");
+allow("SetScale", "factor");
+allow("TweenScale", "factor seconds $easing");
+allow("TweenRotation", "$axis degrees seconds $easing");
+allow("TweenColor", "color seconds $easing");
+allow("SetBody", "$body");
+allow("SetTrigger", "?trigger");
+allow("SetCollisionLayer", "layer");
+allow("SetCollisionMask", "mask");
+allow("SetDensity SetFogDensity", "density");
+allow("SetMass", "mass");
+allow("AddForce AddTorque ControllerMove", "$mode x y z");
+allow("SetController SetMotor SetClouds SetWind SetPrecipitation SetWater", "$property value");
+allow("MotorAct", "$action x y z");
+allow("JointAct", "$action $joint value");
+allow("CastRay", "$hits $triggers from_x from_y from_z to_x to_y to_z");
+allow("CastBall", "$triggers radius from_x from_y from_z to_x to_y to_z");
+allow("OverlapBall", "$triggers radius x y z");
+allow("FindClosest", "$triggers range x y z");
+allow("Say", "text");
+allow("SetVisible", "?visible");
+allow("SetColor FadeScreen", "color");
+allow("SetEmissiveStrength", "strength");
+allow("SetSpriteDial SetLook2d SetEmitterDial", "$dial value");
+allow("PlayAnimation", "clip speed");
+allow("SetAnimationSpeed", "speed");
+allow("FireAnimationTrigger", "name");
+allow("SetRigSlot", "slot attachment");
+allow("SetSlotTint", "slot color");
+allow("SetIkTarget", "constraint x y");
+allow("BurstParticles", "count");
+allow("SetTrailEnabled SetLightShadows SetHdrOutput SetRayTracing", "?enabled");
+allow("SetEmitterPlaying", "?playing");
+allow("Fracture DeleteActor", "target");
+allow("Splash PuffSmoke", "x y z radius strength");
+allow("SpawnDecal", "$preset x y z nx ny nz size lifetime fade");
+allow("FadeDecals", "x y z radius seconds");
+allow("SetCameraView", "$view");
+allow("SetCameraPitch", "degrees");
+allow("SetCameraFov", "fov");
+allow("CameraShake", "amount");
+allow("SetLetterbox", "on");
+allow("SetExposure", "ev");
+allow("SetLightIntensity", "intensity");
+allow("SetShadowDistance", "distance");
+allow("EnableVolume", "?enabled volume");
+allow("SetVolumeWeight", "volume weight");
+allow("SetTimeOfDay", "time");
+allow("AdvanceTime", "hours");
+allow("SetCloudLayer", "layer $property value");
+allow("BlendWeather", "weather seconds");
+allow("SetAurora", "kp");
+allow("SetLightningRate", "rate");
+allow("PaintTile", "map tile x y z");
+allow("SetParallax", "layer $axis value");
+allow("SetRenderSetting", "$setting value");
+allow("SetPeakBrightness", "nits");
+allow("SetGiBounces", "bounces");
+allow("SetGiSamples", "samples");
+allow("PlaySound", "sound volume pitch ?loop $bus");
+allow("PlaySoundAt", "sound volume pitch ?loop $bus target");
+allow("StopSound", "sound");
+allow("SetSoundVolume", "sound volume");
+allow("SetSoundPitch", "sound pitch");
+allow("SetBusVolume", "$bus volume");
+allow("SetReverb", "$preset");
+allow("MuffleUnderwater", "$bus ?enabled");
+allow("CreateClone", "$of");
+allow("CreateActor", "name x y z");
+allow("AttachComponent DetachComponent", "$component");
+allow("SetComponentField", "$component $field value");
+allow("SetParent", "parent");
+allow("OpenScreen CloseScreen", "screen");
+allow("SetUiProp", "$prop element value");
+allow("SetUiTheme", "$theme");
+allow("SetElementTheme BindUi SetUiItems ScrollUi", "element value");
+allow("HideElement DeleteElement FocusElement", "element");
+allow("SetMouseLocked", "?locked");
+allow("BindAction", "action binding");
+allow("ClearActionBindings", "action");
+allow("RumbleGamepad", "strength duration");
+allow("SetVariable ChangeVariable AddToList", "$name value");
+allow("SwitchSaveSlot DeleteSaveSlot", "slot");
+allow("SetLanguage", "language");
+allow("DeleteOfList", "$name index");
+allow("ShiftList", "$name amount");
+allow("InsertIntoList", "$name value index");
+allow("ReplaceItemOfList", "$name index value");
+allow("LoadJsonIntoList LoadJsonIntoDict", "$name json");
+allow("SetDictValue", "$name key value");
+allow("DeleteDictKey", "$name key");
+allow("RunBranch", "$name");
+allow("BlockHeader", "$block_id");
+
+const operators = new Set(
+  `ActionDown ActionPressed ActionReleased ActionValue ActiveVolumes ActorCount
+ActorLocalPosition ActorPosition Add And AngularVelocity AnimationPlaying Atmosphere
+BusVolume CameraAtBounds CameraDirection CameraPosition CameraZoom Case CastsShadows
+CircleHit CollisionLayer ComponentField ControllerNumber ControllerText CurrentClip
+CurrentFrame CurrentQuality CurrentScene CurrentTime CurrentWeather CutsceneTime
+DictAsJson DictHasKey DictKeys DictLength DictValue DistanceTo Div DlssAvailable
+DrawCalls Eq False FrameTime GamePaused GamepadAxis GamepadButtonDown GamepadConnected Gt
+Gte IndexOf IsClone IsCutscenePlaying IsGrounded IsHdrDisplay IsNight IsRayTracing
+IsScreenShaking IsTrigger IsTweening Join JointNumber KeyDown Language LastIndexOf Length
+LetterOf LightLevel ListAmount ListAsJson ListContains ListIsEmpty ListItem
+ListItemExists ListItemNumber ListLength LocalizedText Lt Lte Mass Math Mod MotorNumber
+MotorText MouseButtonDown MouseDeltaX MouseDeltaY MouseDown MouseLocked MouseX MouseY Mul
+MyLocalPosition MyParent MyPosition MyRotation Neq NewActor NewLine Not Or ParticleCount
+ParticleEventCount ParticleEventPosition PeakBrightness PlayerConnected PlayerCount
+QueryNumber QueryText Random RayDistance RayHit RayTracingAvailable RoomContaining Round
+SaveSlot SaveSlots SceneLuminance SceneNames ScreenCover SoundPlaying Sub SunElevation
+Tab TileAt TimeOfDay Timer TouchCount TouchX TouchY Touching True UiExists UiFocus
+UiSelectedIndex UiShown UiText UiValue Underwater Velocity WaterHeight`.split(/\s+/),
+);
+
+function literal(v) {
+  object(v, "kind value");
+  check(
+    (v.kind === "Number" && Number.isFinite(v.value)) ||
+      (v.kind === "Text" && typeof v.value === "string") ||
+      (v.kind === "Bool" && typeof v.value === "boolean"),
+  );
+}
+function value(v) {
+  check(v && typeof v.kind === "string");
+  switch (v.kind) {
+    case "Var":
+    case "Param":
+      object(v, "kind name");
+      name(v.name);
+      break;
+    case "Bool":
+      object(v, "kind");
+      break;
+    case "Op":
+      object(v, "kind op args saved");
+      check(operators.has(v.op), "Unsupported reporter: use a built-in web reporter");
+      for (const arg of list(v.args, 128)) value(arg);
+      value(v.saved);
+      break;
+    case "Call":
+      object(v, "kind block_id args branches saved");
+      id(v.block_id);
+      for (const arg of list(v.args, 128)) value(arg);
+      for (const branch of list(v.branches, 16)) stack(branch);
+      value(v.saved);
+      break;
+    default:
+      literal(v);
+  }
+}
+function stack(items) {
+  for (const instruction of list(items)) {
+    object(instruction, "id kind");
+    id(instruction.id);
+    const k = instruction.kind;
+    check(k && typeof k.type === "string");
+    if (k.type === "Verb") {
+      object(k, "type verb args");
+      check(
+        [
+          "set_property",
+          "set_surface",
+          "play_layer",
+          "stop_layer",
+          "set_layer_weight",
+          "look_at",
+          "look_at_point",
+          "stop_looking",
+          "pass_test",
+          "fail_test",
+          "expect",
+          "go_limp",
+          "get_up",
+        ].includes(k.verb),
+      );
+      for (const arg of list(k.args, 128)) value(arg);
+      continue;
+    }
+    if (k.type === "CallBlock" || k.type === "BranchCallBlock") {
+      object(k, k.type === "CallBlock" ? "type block_id args" : "type block_id args branches");
+      id(k.block_id);
+      for (const arg of list(k.args, 128)) value(arg);
+      if (k.type === "BranchCallBlock") for (const branch of list(k.branches, 16)) stack(branch);
+      continue;
+    }
+    const fields = commands.get(k.type);
+    check(fields, "Unsupported block: remove plugin and non-browser blocks before uploading");
+    const key = (f) => f.replace(/^[$?*]/, "");
+    object(k, ["type", ...fields.map(key)].join(" "));
+    for (const f of fields) {
+      const v = k[key(f)];
+      if (f.startsWith("$")) check(typeof v === "string");
+      else if (f.startsWith("?")) check(typeof v === "boolean");
+      else if (f.startsWith("*")) stack(v);
+      else value(v);
+    }
+  }
+}
+
+function data(variables, lists, dicts) {
+  for (const v of list(variables, 256)) {
+    object(v, "name value");
+    name(v.name);
+    literal(v.value);
+  }
+  for (const [items, field] of [
+    [lists, "items"],
+    [dicts, "entries"],
+  ]) {
+    for (const item of list(items, 256)) {
+      object(item, "name editor_visible editor_x editor_y " + field);
+      name(item.name);
+      check(
+        typeof item.editor_visible === "boolean" &&
+          Number.isInteger(item.editor_x) &&
+          Number.isInteger(item.editor_y),
+      );
+      for (const entry of list(item[field])) {
+        if (field === "items") literal(entry);
+        else {
+          object(entry, "key value");
+          check(typeof entry.key === "string");
+          literal(entry.value);
+        }
+      }
+    }
+  }
+}
+
+function definition(d) {
+  object(d, "id identifier description pieces shape color icon");
+  id(d.id);
+  color(d.color);
+  check(["Normal", "Ending", "ReturnsValue", "ReturnsBool"].includes(d.shape));
+  check(
+    typeof d.identifier === "string" &&
+      typeof d.description === "string" &&
+      typeof d.icon === "string" &&
+      /^[a-z0-9-]{0,64}$/.test(d.icon),
+  );
+  let branches = 0;
+  for (const p of list(d.pieces, 128)) {
+    id(p?.id);
+    switch (p.kind) {
+      case "Label":
+        object(p, "kind id text");
+        name(p.text);
+        break;
+      case "Branch":
+        object(p, "kind id name");
+        name(p.name);
+        branches++;
+        break;
+      case "Button":
+        object(p, "kind id text title inputs");
+        name(p.text);
+        name(p.title);
+        for (const key of list(p.inputs, 128)) id(key);
+        break;
+      case "Input":
+        object(p, "kind id name value_type", "component default_value multiline ui");
+        name(p.name);
+        check(["Any", "Bool"].includes(p.value_type));
+        for (const key of ["component", "multiline"]) if (key in p) check(typeof p[key] === "boolean");
+        if (p.default_value != null) literal(p.default_value);
+        if (p.ui != null) {
+          object(p.ui, "", "choices screen_only");
+          if ("screen_only" in p.ui) check(typeof p.ui.screen_only === "boolean");
+          for (const c of list(p.ui.choices ?? [], 128)) {
+            object(c, "label value");
+            name(c.label);
+            check(typeof c.value === "string");
+          }
+        }
+        break;
+      default:
+        throw new Error(invalid);
+    }
+  }
+  check(branches <= 16 && d.pieces.some((p) => p.kind === "Label"));
+}
+
+function actor(a) {
+  object(a, "id name components strands floating_values comments variables lists dicts block_defs");
+  id(a.id);
+  name(a.name);
+  components(a.components);
+  data(a.variables, a.lists, a.dicts);
+  for (const d of list(a.block_defs, 256)) definition(d);
+  for (const s of list(a.strands, 1024)) {
+    object(s, "id x y instructions");
+    position(s);
+    stack(s.instructions);
+  }
+  for (const item of list(a.floating_values, 512)) {
+    object(item, "id x y value origin_block_id");
+    position(item);
+    value(item.value);
+    if (item.origin_block_id !== null) id(item.origin_block_id);
+  }
+  for (const c of list(a.comments, 512)) {
+    object(c, "id x y text collapsed attached_to");
+    position(c);
+    check(typeof c.text === "string" && typeof c.collapsed === "boolean");
+    if (c.attached_to !== null) id(c.attached_to);
+  }
+}
+
+export function validateProject(project, { publish = false } = {}) {
+  inspect(project, publish);
+  check(
+    new TextEncoder().encode(JSON.stringify(project)).length <= MAX_PROJECT_BYTES,
+    "Project over 2 MiB: reduce the project size and try again",
+  );
+  object(project, Object.keys(starter).join(" "));
+  id(project.id);
+  name(project.name);
+  check(
+    project.icon === "" && same(project.android, starter.android) && same(project.settings, starter.settings),
+  );
+  check(list(project.scenes, 1).length === 1);
+  const [scene] = project.scenes;
+  object(scene, "id name path actors world");
+  id(scene.id);
+  name(scene.name);
+  check(
+    scene.path === starter.scenes[0].path &&
+      scene.id === project.active_scene &&
+      scene.id === project.default_scene,
+  );
+  check(
+    same(scene.actors, project.actors) && same(scene.world, project.world),
+    "Inconsistent scene data: export a fresh copy from the editor",
+  );
+  check(project.world && typeof project.world === "object");
+  const { background, gravity } = project.world;
+  color(background);
+  point(gravity, 3, 100000);
+  check(same(project.world, { ...starter.world, background, gravity }));
+  data(project.globals, project.global_lists, project.global_dicts);
+  const ids = new Set();
+  for (const a of list(project.actors, 128)) {
+    actor(a);
+    check(!ids.has(a.id));
+    ids.add(a.id);
+  }
+  check(ids.size > 0);
+}
