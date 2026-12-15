@@ -1,5 +1,6 @@
-import { $, localKey, notice, button, api, exportFile } from "./ui.js";
+import { $, localKey, notice, api, exportFile } from "./ui.js";
 import { icon } from "./icons.js";
+import { mountDevices } from "./devices.js";
 import { mountGame } from "./game.js";
 
 const params = new URLSearchParams(location.search);
@@ -8,14 +9,7 @@ const example = id ? null : params.get("example");
 const key = example ? "blockloom.example.v1." + example : localKey;
 const code = $("#code-frame"),
   stage = $("#stage");
-let saved,
-  raw,
-  info,
-  game,
-  account,
-  gameChanged = false,
-  active,
-  modulePromise;
+let saved, raw, info, game, account, active, modulePromise;
 const draft = () => JSON.parse(raw);
 const dirty = () => id && raw !== saved;
 
@@ -34,7 +28,7 @@ function write(next) {
   raw = next;
   status();
 }
-window.loomWorkspace = { read: () => raw, write };
+
 window.addEventListener("beforeunload", (event) => {
   if (dirty()) {
     event.preventDefault();
@@ -70,7 +64,7 @@ async function loadPreview() {
   await wasm.default({
     module_or_path: new Response(body, { headers: { "Content-Type": "application/wasm" } }),
   });
-  return wasm.Preview;
+  return wasm;
 }
 
 async function startPreview(project) {
@@ -78,7 +72,7 @@ async function startPreview(project) {
     modulePromise = null;
     throw e;
   });
-  const Preview = await modulePromise;
+  const { Preview } = await modulePromise;
   const vm = new Preview(JSON.stringify(project));
   return {
     step: (seconds, keys) => JSON.parse(vm.step(seconds, JSON.stringify(keys))),
@@ -86,37 +80,263 @@ async function startPreview(project) {
   };
 }
 
+const main = $("main"),
+  devicesPanel = $("#devices");
+const tabs = { code: "blocks", game: "gamepad-2", interface: "layout-grid", devices: "smartphone" };
+// Match the desktop panel widths. Reserve a usable block canvas and GPU viewport.
+const sizes = { actor: 224 };
+const prefs = {};
+let command,
+  devices,
+  deviceMount,
+  mounting,
+  layout,
+  fromGame = false,
+  playing = false;
+
+function tool(name, glyph, action, parent) {
+  const el = document.createElement("button");
+  el.type = "button";
+  el.className = "tool";
+  el.append(icon(glyph));
+  el.onclick = async () => {
+    if (el.dataset.busy) return;
+    el.dataset.busy = "1";
+    try {
+      await action();
+    } catch (error) {
+      notice(error.message || String(error));
+    } finally {
+      delete el.dataset.busy;
+    }
+  };
+  el.title = name;
+  el.setAttribute("aria-label", name);
+  $(parent).append(el);
+  return el;
+}
+function historyEdit(action) {
+  if (playing) game?.stop();
+  command?.(action, "");
+}
+const undo = tool("Undo", "undo-2", () => historyEdit("undo"), "#actions");
+const redo = tool("Redo", "redo-2", () => historyEdit("redo"), "#actions");
+undo.disabled = redo.disabled = true;
+const split = tool(
+  "Split Code and Game",
+  "columns-2",
+  () => switchView(active === "split" ? "code" : "split"),
+  "#pane-tools",
+);
+function toggle(name, glyph, key, parent = "#panel-tools") {
+  return tool(
+    name,
+    glyph,
+    () => {
+      prefs[key] = !layout[key];
+      if (key === "actors" && prefs.actors && !layout.actors) prefs.inspector = false;
+      resize();
+    },
+    parent,
+  );
+}
+split.append("Split");
+const blocks = toggle("Blocks", "panels-top-left", "palette", "#pane-tools");
+const actors = toggle("Actors", "panel-left", "actors");
+const inspector = toggle("Inspector", "sliders-horizontal", "inspector");
+const appearance = tool(
+  "Appearance",
+  "palette",
+  () => {
+    prefs.look = !stage.classList.contains("properties");
+    prefs.inspector = true;
+    resize();
+  },
+  "#panel-tools",
+);
+function setRun(on) {
+  playing = on;
+  $("#run").dataset.running = String(on);
+  $("#run").replaceChildren(icon(on ? "square" : "play"), on ? "Stop" : "Play");
+}
+window.loomWorkspace = {
+  read: () => raw,
+  fail(message) {
+    $("#loading").textContent = message;
+    $("#loading").hidden = false;
+  },
+  write(next) {
+    write(next);
+    if (!fromGame) game?.refresh();
+    if (active === "devices") devices?.refresh();
+  },
+  state(canUndo, canRedo, modal) {
+    undo.disabled = !canUndo;
+    redo.disabled = !canRedo;
+    main.classList.toggle("covered", modal);
+  },
+  connect(fn) {
+    command = fn;
+    resize();
+  },
+};
+
+const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
+function resize() {
+  if (!active) return;
+  const w = main.clientWidth;
+  const both = active === "split",
+    showGame = both || active === "game",
+    showCode = both || active === "code";
+  const editing = showGame || showCode;
+  const stacked = both && w < 720;
+  const min = both && !stacked ? 620 : 370;
+  const right = editing && (prefs.inspector ?? w >= (both ? 1220 : 920)) && w >= min + 240;
+  const look = right && showGame && (prefs.look ?? active === "game");
+  const room = w - (right ? 240 : 0);
+  const left =
+    editing && (prefs.actors ?? true) && room >= min + 208
+      ? clamp(sizes.actor, 208, Math.min(480, room - min))
+      : 0;
+  const center = room - left;
+  const cw = showCode
+    ? both && !stacked
+      ? clamp(Math.round(center * (sizes.split ?? 0.56)), 370, center - 256)
+      : center
+    : 0;
+  const palette =
+    cw >= 370 && (prefs.palette ?? true)
+      ? clamp(sizes.palette ?? Math.round(Math.min(304, cw * 0.42)), 190, Math.min(600, cw - 180))
+      : 0;
+  const top = stacked ? Math.round(main.clientHeight * (sizes.vertical ?? 0.55)) : 0;
+  layout = {
+    actors: left,
+    inspector: right,
+    code: cw,
+    palette,
+    interface: active === "interface",
+    center,
+    stacked,
+  };
+  stage.classList.toggle("properties", look);
+  stage.hidden = !showGame;
+  stage.style.left = left + (both && !stacked ? cw + 6 : 0) + "px";
+  stage.style.right = (right && !look ? 240 : 0) + "px";
+  stage.style.top = (stacked ? top + 6 : 0) + "px";
+  code.style.height = stacked ? top + "px" : "100%";
+  const divider = (name, x, visible) => {
+    const handle = $("#" + name + "-divider");
+    handle.hidden = !visible;
+    handle.style.left = x + "px";
+    handle.style.height = stacked ? top + "px" : "100%";
+  };
+  divider("actor", left - 3, !!left);
+  divider("palette", left + palette - 3, !!palette);
+  divider("split", stacked ? 0 : left + cw, both);
+  const handle = $("#split-divider");
+  handle.style.top = stacked ? top + "px" : "0";
+  handle.style.width = stacked ? "100%" : "6px";
+  handle.style.height = stacked ? "6px" : "100%";
+  handle.style.cursor = stacked ? "row-resize" : "col-resize";
+  handle.setAttribute("aria-orientation", stacked ? "horizontal" : "vertical");
+  for (const [control, show, on] of [
+    [split, editing, both],
+    [blocks, cw >= 370, !!palette],
+    [actors, editing && w >= min + 208, !!left],
+    [inspector, editing && w >= min + 240, right],
+    [appearance, showGame && w >= min + 240, look],
+  ]) {
+    control.hidden = !show;
+    control.setAttribute("aria-pressed", String(on));
+  }
+  $("#pane-tools").hidden = !editing;
+  $("#run").hidden = active === "devices" || active === "interface";
+  $("#run").disabled = !command || (showGame && !game);
+  $("#loading").hidden = !!command || active === "devices";
+  command?.("layout", JSON.stringify({ ...layout, inspector: right && !look }));
+}
+for (const name of ["actor", "palette", "split"]) {
+  const handle = $("#" + name + "-divider");
+  handle.setAttribute("role", "separator");
+  handle.setAttribute("aria-label", name === "split" ? "Resize Code and Game" : "Resize " + name + " panel");
+  handle.tabIndex = 0;
+  let last;
+  function adjust(delta) {
+    if (name === "split") {
+      if (layout.stacked)
+        sizes.vertical = clamp((sizes.vertical ?? 0.55) + delta / main.clientHeight, 0.25, 0.75);
+      else sizes.split = clamp((layout.code + delta) / layout.center, 0.15, 0.85);
+    } else sizes[name] = (name === "actor" ? layout.actors : layout.palette) + delta;
+    resize();
+  }
+  handle.onpointerdown = (e) => {
+    last = e;
+    handle.setPointerCapture(e.pointerId);
+    handle.classList.add("dragging");
+  };
+  handle.onpointermove = (e) => {
+    if (!handle.hasPointerCapture(e.pointerId)) return;
+    adjust(name === "split" && layout.stacked ? e.clientY - last.clientY : e.clientX - last.clientX);
+    last = e;
+  };
+  handle.onlostpointercapture = () => handle.classList.remove("dragging");
+  handle.ondblclick = () => {
+    delete sizes[name];
+    if (name === "actor") sizes.actor = 224;
+    if (name === "split") delete sizes.vertical;
+    resize();
+  };
+  handle.onkeydown = (e) => {
+    if (e.key.startsWith("Arrow")) {
+      e.preventDefault();
+      adjust(["ArrowUp", "ArrowLeft"].includes(e.key) ? -16 : 16);
+    }
+  };
+}
+new ResizeObserver(resize).observe(main);
+
 async function switchView(view) {
   if (view === active) return;
-  const isGame = view === "game";
-  $("#loading").hidden = true;
-  code.hidden = isGame;
-  stage.hidden = !isGame;
-  for (const name of ["game", "code"])
-    $("#" + name + "-tab").setAttribute("aria-pressed", String(view === name));
+  if (active === "devices") devices?.stop();
+  if (view !== "split" && view !== "game") game?.stop();
+  active = view;
   params.set("view", view);
   history.replaceState(null, "", "?" + params);
-  active = view;
-  if (isGame) {
-    if (game) game.refresh();
-    else
-      game = await mountGame(stage, {
-        getDraft: draft,
-        startPreview,
-        commit(next) {
-          write(JSON.stringify(next));
-          gameChanged = true;
-        },
-      });
-  } else {
-    game?.stop();
-    if (!code.hasAttribute("src") || gameChanged) {
-      code.src = "/code";
-      gameChanged = false;
-    }
+  for (const name in tabs)
+    $("#" + name + "-tab").setAttribute(
+      "aria-pressed",
+      String(view === name || (view === "split" && ["code", "game"].includes(name))),
+    );
+  devicesPanel.hidden = view !== "devices";
+  code.hidden = view === "devices";
+  if (view !== "devices" && !code.hasAttribute("src")) code.src = "/code";
+  resize();
+  if (view === "devices") {
+    if (!devices)
+      devices = await (deviceMount ??= mountDevices(devicesPanel, { getDraft: draft, startPreview }));
+    else devices.refresh();
+    return;
+  }
+  if ((view === "game" || view === "split") && !game) {
+    mounting ??= mountGame(stage, {
+      getDraft: draft,
+      startPreview,
+      onPlay: setRun,
+      historyEdit,
+      commit(next) {
+        if (!command) throw new Error("Editor is opening. Try again in a moment.");
+        fromGame = true;
+        try {
+          command("scene", JSON.stringify(next));
+        } finally {
+          fromGame = false;
+        }
+      },
+    });
+    game = await mounting;
+    resize();
   }
 }
-
 async function open() {
   if (id && !/^[a-f0-9-]{36}$/.test(id)) throw new Error("Invalid project link. Return to My projects.");
   try {
@@ -133,7 +353,11 @@ async function open() {
     if (example && !entry) throw new Error("Starter project unavailable.");
     raw = localStorage.getItem(key);
     if (!raw) {
-      const project = await api(example ? "examples/" + example : "starter");
+      let project;
+      if (!account && !example && ["127.0.0.1", "localhost"].includes(location.hostname)) {
+        modulePromise ??= loadPreview();
+        project = JSON.parse((await modulePromise).browser_starter());
+      } else project = await api(example ? "examples/" + example : "starter");
       write(JSON.stringify({ project, selected_actor: project.actors[0].id }));
     }
     info = {
@@ -145,18 +369,31 @@ async function open() {
   saved = raw;
   document.title = info.title + " · Blockloom";
   $("#title").textContent = info.title;
-  $("#actions").append(button("Download", "download", () => exportFile(draft().project)));
-  if (account?.user) $("#actions").append(button(id ? "Save" : "Save to account", "save", save, "primary"));
+  $("#back").append(icon("folder-open"));
+  if (!account) $("#back").href = "/code";
+  $("#scene").append(icon("layout-panel-left"), draft().project.scenes[0].name);
+  if (account?.user) tool(id ? "Save" : "Save to account", "save", save, "#actions");
+  tool("Download", "download", () => exportFile(draft().project), "#actions");
   status();
-  for (const name of ["code", "game"]) {
+  setRun(false);
+  for (const [name, glyph] of Object.entries(tabs)) {
     const tab = $("#" + name + "-tab");
-    tab.prepend(icon(name === "game" ? "gamepad-2" : "blocks"));
-    tab.onclick = () => switchView(name).catch((e) => notice(e.message));
+    tab.prepend(icon(glyph));
+    tab.onclick = () => switchView(name).catch((e) => notice(e.message || String(e)));
   }
+  $("#run").onclick = async () => {
+    try {
+      if (active === "code") await switchView("split");
+      game?.play();
+    } catch (e) {
+      notice(e.message || String(e));
+    }
+  };
   const play = example && params.get("play") === "1";
   params.delete("play");
-  await switchView(params.get("view") === "game" ? "game" : "code");
-  if (play && active === "game") stage.querySelector('[data-tool="play"]').click();
+  const view = params.get("view");
+  await switchView(Object.hasOwn(tabs, view) ? view : "split");
+  if (play && active === "game") game.play();
 }
 window.addEventListener("pageshow", (e) => {
   if (id && e.persisted) location.reload();

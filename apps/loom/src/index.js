@@ -84,14 +84,14 @@ function cover(project) {
   for (const actor of project.actors) {
     const get = (key) => actor.components.find((c) => c.component === key);
     if (get("Render")?.visible === false) continue;
-    const { position, scale, rotation } = get("Place").placement;
+    const { position, scale, rotation, stretch = [1, 1] } = get("Place").placement;
     const { size, color, shape, radius } = get("Look").visual;
     const [w, h] = size ?? [radius * 2, radius * 2];
     shapes.push([
       position[0],
       position[1],
-      w * scale,
-      h * scale,
+      w * Math.abs(scale * stretch[0]),
+      h * Math.abs(scale * stretch[1]),
       rotation[2],
       shape,
       color,

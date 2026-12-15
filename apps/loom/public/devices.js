@@ -1,3 +1,4 @@
+import { showInterface } from "./interface-preview.js";
 import { icon } from "./icons.js";
 import { createRenderer } from "./gpu.js";
 
@@ -43,6 +44,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
       <div class="device-stage">
         <div class="device-screen">
           <canvas tabindex="0" aria-label="Device preview"></canvas>
+          <div class="interface-layer"></div>
           <div class="game-bubbles"></div>
         </div>
         <div class="game-error" role="alert" hidden></div>
@@ -52,6 +54,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
   const find = (query) => root.querySelector(query);
   const canvas = find("canvas");
   const scene = find(".device-screen");
+  const overlay = find(".interface-layer");
   const stage = find(".device-stage");
   const bubbles = find(".game-bubbles");
   const error = find(".game-error");
@@ -136,6 +139,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
       0.01,
       Math.min((stage.clientWidth - 48) / width, (stage.clientHeight - 48) / height),
     );
+    overlay.style.setProperty("--device-scale", String(factor));
     scene.style.width = Math.round(width * factor) + "px";
     scene.style.height = Math.round(height * factor) + "px";
     size.textContent = width + " × " + height + " · " + Math.round(factor * 100) + "%";
@@ -245,6 +249,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
   function refresh() {
     stop();
     project = getDraft().project;
+    showInterface(overlay, project.world.interface);
     error.hidden = true;
     resize();
   }

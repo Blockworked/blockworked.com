@@ -7,12 +7,9 @@ const hardware = process.env.LOOM_WEBGPU === "1";
 const headed = process.env.LOOM_HEADED === "1";
 const key = "blockloom.draft.v1";
 const actor = (draft) => draft.project.actors[0];
-const position = (draft) =>
-  actor(draft).components.find((c) => c.component === "Place").placement.position;
+const position = (draft) => actor(draft).components.find((c) => c.component === "Place").placement.position;
 const paint = (page) =>
-  page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
+  page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
 // Measure the rendered starter Player. Gravity changes Y during playback, so find its center
 // from the actual composited image instead of sampling a fixed pixel or inspecting VM state.
@@ -68,7 +65,14 @@ test("Game edits, GPUI script, VM playback and reload share a single draft", asy
   const draft = () => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), key);
   const game = page.locator(".game-view");
   const canvas = game.locator("canvas");
-  const tool = (name) => game.locator(`[data-tool="${name}"]`);
+  const tool = (name) =>
+    name === "undo-2"
+      ? page.getByRole("button", { name: "Undo", exact: true })
+      : name === "redo-2"
+        ? page.getByRole("button", { name: "Redo", exact: true })
+        : name === "play"
+          ? page.locator("#run")
+          : game.locator(`[data-tool="${name}"]`);
   const field = game.locator("input[name=x]");
   async function drag(x, y, toX, toY) {
     await page.mouse.move(x, y);
@@ -81,6 +85,7 @@ test("Game edits, GPUI script, VM playback and reload share a single draft", asy
   const backend = hardware ? "WebGPU" : "WebGL2";
   const ready = game.locator(".game-status").getByText(backend);
   await ready.waitFor();
+  await page.frameLocator("#code-frame").locator('[data-editor="ready"] canvas').waitFor();
   await tool("reset").click();
   await field.fill("24");
   await field.press("Enter");
@@ -118,6 +123,9 @@ test("Game edits, GPUI script, VM playback and reload share a single draft", asy
     }
   }
   const box = await code.boundingBox();
+  box.x += 224;
+  box.y -= 48;
+
   async function addBlock(from, to, index) {
     await paint(page);
     await drag(box.x + 112, box.y + from, box.x + 531, box.y + to);
@@ -126,7 +134,7 @@ test("Game edits, GPUI script, VM playback and reload share a single draft", asy
       [key, index],
     );
   }
-  await page.mouse.click(box.x + 730, box.y + 340);
+  await page.mouse.click(box.x + 424, box.y + 340);
   await addBlock(183, 179, 0);
   await page.mouse.click(box.x + 35, box.y + 225);
   await addBlock(155, 230, 1);
@@ -137,8 +145,8 @@ test("Game edits, GPUI script, VM playback and reload share a single draft", asy
   await page.keyboard.press("Enter");
   await page.waitForFunction(
     (k) =>
-      JSON.parse(localStorage.getItem(k)).project.actors[0].strands[0].instructions[1].kind.steps
-        .value === 42,
+      JSON.parse(localStorage.getItem(k)).project.actors[0].strands[0].instructions[1].kind.steps.value ===
+      42,
     key,
   );
   const edited = await draft();
@@ -152,6 +160,7 @@ test("Game edits, GPUI script, VM playback and reload share a single draft", asy
   await page.locator("#game-tab").click();
   await page.reload();
   await ready.waitFor();
+  await page.frameLocator("#code-frame").locator('[data-editor="ready"] canvas').waitFor();
   await tool("reset").click();
   assert.equal(await field.inputValue(), "74");
   assert.deepEqual(await draft(), edited);
@@ -169,6 +178,7 @@ test("Game edits, GPUI script, VM playback and reload share a single draft", asy
     } while (Date.now() < deadline);
     assert.fail(`Expected Player at ${x},${y ?? "*"}, got ${JSON.stringify(center)}`);
   }
+  if (process.env.STUDIO_CHECK) await page.screenshot({ path: process.env.STUDIO_CHECK });
   const before = await expectPlayer(74, 120);
   await tool("play").click();
   assert.ok(await field.isDisabled());

@@ -52,13 +52,21 @@ test("Community supports editing, review, sharing and withdrawal in separate ses
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   );
   const box = await code.boundingBox();
-  await creator.mouse.click(box.x + 730, box.y + 340);
+  box.x += 224;
+  box.y -= 48;
+  await creator.mouse.click(box.x + 424, box.y + 340);
   await creator.mouse.move(box.x + 112, box.y + 183);
   await creator.mouse.down();
   await creator.mouse.move(box.x + 531, box.y + 179, { steps: 12 });
   await creator.mouse.up();
   await creator.waitForFunction(
     () => JSON.parse(window.loomWorkspace.read()).project.actors[0].strands.length === 1,
+  );
+  await click(creator, "Interface");
+  await creator.waitForTimeout(350);
+  await creator.mouse.click(50, 310);
+  await creator.waitForFunction(
+    () => JSON.parse(window.loomWorkspace.read()).project.world.interface.widgets.length === 1,
   );
   await click(creator, "Save");
   await creator.getByText("Saved to account").waitFor();
@@ -88,6 +96,7 @@ test("Community supports editing, review, sharing and withdrawal in separate ses
   const project = JSON.parse(await readFile(file, "utf8"));
   assert.equal(project.actors[0].components[0].placement.position[0], 72);
   assert.equal(project.name, "Blue sky");
+  assert.equal(project.world.interface.widgets[0].element.kind, "Button");
   assert.equal(project.actors[0].strands[0].instructions[0].kind.type, "WhenStarted");
   await creator.reload();
   await click(creator, "Withdraw");
