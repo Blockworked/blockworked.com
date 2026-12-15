@@ -1,3 +1,4 @@
+import { showInterface } from "./interface-preview.js";
 import { createRenderer } from "./gpu.js";
 
 const component = (actor, name) => actor.components.find((c) => c.component === name);
@@ -11,14 +12,17 @@ function bounds(actors) {
     const {
       position: [x, y],
       scale,
+      stretch = [1, 1],
       rotation,
     } = component(actor, "Place").placement;
     const { size, radius } = component(actor, "Look").visual;
     const angle = (rotation[2] * Math.PI) / 180,
       c = Math.abs(Math.cos(angle)),
       s = Math.abs(Math.sin(angle));
-    const w = (size ? (size[0] * c + size[1] * s) / 2 : radius) * Math.abs(scale);
-    const h = (size ? (size[1] * c + size[0] * s) / 2 : radius) * Math.abs(scale);
+    const sx = Math.abs(stretch[0] * scale) * (size ? size[0] / 2 : radius);
+    const sy = Math.abs(stretch[1] * scale) * (size ? size[1] / 2 : radius);
+    const w = sx * c + sy * s,
+      h = sx * s + sy * c;
     left = Math.min(left, x - w);
     right = Math.max(right, x + w);
     bottom = Math.min(bottom, y - h);
@@ -139,13 +143,7 @@ export async function playShared(container, project, signal) {
   canvas.addEventListener(
     "keydown",
     (event) => {
-      if (
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey ||
-        event.code === "Tab" ||
-        event.code === "Escape"
-      )
+      if (event.ctrlKey || event.metaKey || event.altKey || event.code === "Tab" || event.code === "Escape")
         return;
       if (event.code.startsWith("Arrow") || event.code === "Space") event.preventDefault();
       if (keys.size < 64) keys.add(event.code);
@@ -186,7 +184,10 @@ export async function playShared(container, project, signal) {
     sandbox.src = "/player-frame";
     root.append(sandbox);
   }
-  root.append(canvas, speech);
+  const overlay = document.createElement("div");
+  overlay.style.cssText = "position:absolute;inset:0";
+  showInterface(overlay, project.world.interface);
+  root.append(canvas, overlay, speech);
   container.replaceChildren(root);
   start().catch(fail);
   return first.promise;

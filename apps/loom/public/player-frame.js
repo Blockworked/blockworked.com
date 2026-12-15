@@ -13,7 +13,7 @@ function boot(event) {
       export const previewOnly = () => true;
       export function unavailable() { throw new Error("No editor in the player"); }
       export { unavailable as readDraft, unavailable as writeDraft, unavailable as download,
-               unavailable as ready, unavailable as isStudio, unavailable as openGame };
+               unavailable as ready, unavailable as isStudio, unavailable as openGame, unavailable as studioState, unavailable as studioDark };
     `);
     const module = script(glue.replace(/(from ["'])\.\/browser\.js(?=["'])/g, "$1" + host));
     const worker = new Worker(script(workerCode));

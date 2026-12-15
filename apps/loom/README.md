@@ -15,11 +15,17 @@ Production `loom.blockworked.com` is reserved for later.
   draft and explicitly choose Save to account. Account drafts use Save.
   A newer server revision prevents stale writes. Download before reloading
   if a conflict occurs.
-- Pick an actor in Game, drag it, edit its properties, then switch to Code
-  to change its blocks. Play starts a disposable in-memory VM. Stop restores
+- Code and Game open side by side. Drag the divider to resize either view.
+  Click a tab to expand it and Split to bring both back. Pick an actor in
+  the tree or on the game canvas and edit its blocks and properties.
+  Play starts a disposable in-memory VM. Stop restores
   the scene. The browser supports a single 2D scene, rectangles, circles
   and a subset of the runtime including keys, speech and platform physics.
   The web import format excludes native plugins, external assets and 3D.
+- Interface uses Blockloom's native widget designer. Game and Devices
+  show a passive preview of the layout. Widget actions and bindings do
+  not execute. Devices simulates logical screen sizes and rotation.
+  Use the desktop editor for Android installation and mirroring.
 - Publish submits the complete source of that saved revision to a different
   reviewer. Approval lists it in Discover. Share links identify immutable
   revisions. Withdraw each active revision to remove all public versions.
@@ -41,7 +47,7 @@ wrangler deploy --dry-run -c wrangler.community.toml
 npm run dev
 ```
 
-The default dev server is the standalone editor on port 8796. The Community
+The default dev server opens the split studio on port 8796. The Community
 tests start both Workers in temporary Miniflare instances with independent
 databases and generated creator and reviewer sessions. They never need live
 credentials or Cloudflare resources.
@@ -84,7 +90,9 @@ mixed versions of the module and glue before adding long-lived caching.
 The site Worker serves the gallery at `/`, the studio at `/studio`, and
 the GPUI frame at `/code`. The studio keeps account edits in memory.
 The shared browser adapter loads and saves the selected actor and project.
-Changing the scene reloads the code frame, which resets its undo history.
+The frame owns the shared Rust undo history. The Game surface commits edits
+to that session without reloading Code. Interface changes update the scene
+document through the same typed edits as the native designer.
 
 Only session cookies go to the private Community identity RPC. The server
 resolves the owner for every private read and mutation and checks the origin

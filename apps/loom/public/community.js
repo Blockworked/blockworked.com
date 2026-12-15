@@ -152,7 +152,7 @@ function cover(item) {
     const attrs = { fill, transform: `translate(${x} ${-y}) rotate(${-angle})` };
     scene.append(
       shape === "Circle"
-        ? svg("circle", { ...attrs, r: w / 2 })
+        ? svg("ellipse", { ...attrs, rx: w / 2, ry: h / 2 })
         : svg("rect", { ...attrs, x: -w / 2, y: -h / 2, width: w, height: h }),
     );
   }
@@ -438,7 +438,7 @@ async function discover() {
       el("h2", "section-title", "Starter projects"),
       gallery(
         starters.map((item) => {
-          const href = "/studio?example=" + item.id + "&view=game";
+          const href = "/studio?example=" + item.id + "&view=split";
           const node = card(item, href, label(item));
           node.classList.add("starter");
           const title = node.querySelector("h3");
@@ -448,7 +448,7 @@ async function discover() {
             el(
               "div",
               "buttons",
-              link("Play", "play", href + "&play=1", "button"),
+              link("Play", "play", "/studio?example=" + item.id + "&view=game&play=1", "button"),
               link("Edit", "pencil", href, "quiet"),
             ),
           );

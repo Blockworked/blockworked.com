@@ -2,11 +2,13 @@ const status = document.getElementById("status");
 function fail(message) {
   status.className = "error";
   status.textContent = message;
+  if (window.parent !== window) window.parent.loomWorkspace?.fail(message);
 }
 try {
   // The first cold Vulkan adapter request can return null. GPUI probes again at startup.
   const adapter = navigator.gpu?.requestAdapter().catch(() => null);
-  const { default: init } = await import("./blockloom_web.js");
+  const { default: init, studio } = await import("./blockloom_web.js");
+  window.studio = studio;
   const response = await fetch("/blockloom_web.bin");
   if (!response.ok) throw new Error("Missing editor module");
   const body = response.body.pipeThrough(new DecompressionStream("gzip"));
@@ -17,5 +19,9 @@ try {
   }, 30000);
 } catch (error) {
   console.error(error);
-  fail(typeof error === "string" ? error : "Could not open Blockloom. Check browser graphics support and reload.");
+  fail(
+    typeof error === "string"
+      ? error
+      : "Could not open Blockloom. Check browser graphics support and reload.",
+  );
 }

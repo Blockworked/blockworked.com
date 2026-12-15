@@ -60,7 +60,7 @@
 .game-view button svg { width: 16px; height: 16px; flex-shrink: 0; }
 .game-heading button[data-tool="trash-2"]:enabled:hover { color: var(--danger); }
 .game-view button[data-tool="reset"] { min-width: 52px; font-variant-numeric: tabular-nums; }
-.game-view button[data-tool="play"] { min-width: 78px; margin-right: 6px; }
+
 
 .game-stage { position: relative; min-height: 0; overflow: hidden; }
 .game-stage canvas {
@@ -121,35 +121,6 @@
   scrollbar-width: thin;
 }
 .game-heading { padding: 6px 10px 6px 14px; }
-.game-actors {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 0 8px 8px;
-  border-bottom: 1px solid var(--soft);
-  max-height: 28vh;
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
-.game-actors button {
-  justify-content: start;
-  gap: 9px;
-  padding: 0 10px;
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--text);
-}
-.game-actors button[aria-pressed="true"] { border-color: var(--accent); color: var(--text); }
-.game-actors button span:last-of-type { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.game-actors button svg { margin-left: auto; color: var(--dim); }
-.game-swatch {
-  width: 14px;
-  height: 14px;
-  border: 1px solid rgba(128, 128, 128, 0.4);
-  border-radius: 3px;
-  flex: none;
-}
-.game-round { border-radius: 50%; }
 .game-properties fieldset {
   margin: 0;
   border: 0;
@@ -202,7 +173,7 @@
   }
   .game-properties { border-left: 0; border-top: 1px solid var(--soft); }
   .game-toolbar { padding: 5px; gap: 2px; }
-  .game-actors { max-height: 120px; }
+
   .game-main:has(.game-stage[data-playing]) { grid-row: 1 / -1; }
   .game-view:has(.game-stage[data-playing]) .game-properties { display: none; }
 }

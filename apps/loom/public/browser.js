@@ -2,6 +2,7 @@
 export function ready() {
   document.getElementById("status")?.remove();
   document.documentElement.dataset.editor = "ready";
+  if (isStudio()) queueMicrotask(() => window.parent.loomWorkspace.connect(window.studio));
 }
 
 export function download(project) {
@@ -32,4 +33,12 @@ export function openGame() {
 }
 export function previewOnly() {
   return !document.getElementById("status");
+}
+
+export function studioState(undo, redo, modal) {
+  if (isStudio()) window.parent.loomWorkspace.state(undo, redo, modal);
+}
+
+export function studioDark() {
+  return window.parent.document.documentElement.dataset.theme === "dark";
 }

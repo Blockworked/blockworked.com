@@ -5,7 +5,7 @@ import { chromium } from "playwright";
 
 const port = Number(process.env.LOOM_TEST_PORT ?? 8796);
 assert.ok(Number.isInteger(port) && port > 0 && port < 65536);
-const url = `http://127.0.0.1:${port}/`;
+const url = `http://127.0.0.1:${port}/code`;
 const hardware = process.env.LOOM_WEBGPU === "1";
 const headed = process.env.LOOM_HEADED === "1";
 const key = "blockloom.draft.v1";

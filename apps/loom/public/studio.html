@@ -7,20 +7,37 @@
   <script src="/theme.js"></script>
   <link rel="stylesheet" href="/site.css" />
   <link rel="stylesheet" href="/game.css" />
+  <link rel="stylesheet" href="/devices.css" />
+  <link rel="stylesheet" href="/studio.css" />
   <body class="studio">
     <header>
-      <a id="back" href="/" aria-label="Back to Community"
-        ><img width="28" height="28" alt="" src="/logo.png"
+      <a href="/" title="Blockloom Community"
+        ><img width="28" height="28" alt="Blockloom" src="/logo.png"
       /></a>
+      <i></i><a id="back" href="/" title="All projects" aria-label="All projects"></a>
       <strong id="title">Opening project…</strong>
-      <nav><button id="code-tab">Code</button><button id="game-tab">Game</button></nav>
       <span id="saved" class="dim" role="status"></span>
       <div id="actions"></div>
+      <i></i>
+      <button id="run" type="button" disabled>Play</button>
     </header>
+    <nav id="workspace-tabs" aria-label="Workspace">
+      <button id="code-tab">Code</button>
+      <button id="game-tab">Game</button>
+      <button id="interface-tab">Interface</button>
+      <button id="devices-tab">Devices</button>
+      <div id="pane-tools"></div>
+      <span id="scene"></span>
+      <div id="panel-tools"></div>
+    </nav>
     <main>
-      <div id="loading">Opening project…</div>
+      <iframe id="code-frame" hidden title="Blockloom editor"></iframe>
       <div id="stage" hidden></div>
-      <iframe id="code-frame" hidden title="Block editor"></iframe>
+      <div id="actor-divider" class="divider" hidden></div>
+      <div id="palette-divider" class="divider" hidden></div>
+      <div id="split-divider" class="divider" hidden></div>
+      <section id="devices" hidden></section>
+      <div id="loading">Opening project…</div>
     </main>
     <div role="alert" id="notice" hidden></div>
     <script type="module" src="/studio.js"></script>
