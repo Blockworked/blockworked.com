@@ -9,6 +9,8 @@ bindings. No workflow deploys this directory on push.
 | HTTP and static assets | `blockloom-community-canary`, configured by `wrangler.canary.toml` |
 | Project metadata | D1 `blockloom-projects-canary`, binding `DB` |
 | Private project bytes | R2 `blockloom-projects-canary`, binding `PROJECTS` |
+| Two-player matches | SQLite Durable Object `PenaltyRoom` on the site Worker, binding `ROOMS` |
+| Room creation and join attempts | Worker rate limiter `ROOM_LIMIT`, separate keys per account and operation |
 | Account RPC | `blockloom-identity-canary#LoomIdentity`, binding `ACCOUNT` |
 | Existing sign-in UI | `https://community.canary.blockworked.com` |
 
@@ -26,6 +28,28 @@ return and cross-host sign-out require the updated Community canary with its
 exact Loom origin configured. Once Community itself exports the RPC, the extra
 bridge can be retired after switching the service binding, updating preflight
 and testing sign-in on the direct binding.
+
+## Match hosting
+
+The site's `v1-penalty-rooms` migration adds the Durable Object class.
+Keep its migration history on subsequent deployments. This uses the site
+Worker's existing origin and requires no D1 schema changes. Use
+`wrangler deploy --dry-run -c wrangler.canary.toml` and check both room
+bindings before updating the canary. Live matches can incur usage charges.
+
+The Worker authenticates both creation and WebSocket upgrades through
+the account bridge and checks the request origin and session token.
+The binding allows 12 attempts per minute per operation and account at
+each location. Treat the invite URL, socket path and WebSocket protocol
+headers as sensitive. Avoid logging them. Rooms store hashed account IDs
+and game state, and use socket attachments for connected display names.
+Idle rooms can hibernate. A room alarm clears expired state.
+
+Run `npm test` and `npm run test:browser` for the simulation, admission
+checks and a complete two-browser round on isolated local Workers.
+Live verification needs two separate canary accounts. Check that both
+players see the same score after a reconnect and that an unrelated third
+account cannot take either spot.
 
 ## Verification
 

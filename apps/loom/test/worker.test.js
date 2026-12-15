@@ -224,3 +224,29 @@ test("chat previews show only public listings and their PNGs, without cookies or
   const sunset = await png("/preview/example/sunset-hop.png");
   assert.deepEqual(sunset.palette[sunset.data[365 * 960 + 135]], [255, 252, 223]);
 });
+
+test("private matches require an authenticated same-origin handshake and limit room creation", async (t) => {
+  const { request, tokens, users } = await setup(t);
+  const host = "creator";
+  await request("rooms", null, "POST", {}, 401);
+  await request("rooms", host, "POST", {}, 403, { Origin: "https://elsewhere.example" });
+  await request("rooms", host, "POST", {}, 403, { "x-loom-csrf": tokens.other });
+  await request("rooms", host, "GET", undefined, 404);
+  const { room } = await request("rooms", host, "POST", {}, 201);
+  const path = "rooms/" + room + "/socket";
+  const handshake = {
+    Upgrade: "websocket",
+    "Sec-WebSocket-Protocol": "loom.v1, csrf." + tokens[host],
+  };
+  await request(path, null, "GET", undefined, 401, handshake);
+  await request(path, host, "GET", undefined, 426);
+  await request(path, host, "GET", undefined, 403, { Upgrade: "websocket" });
+  await request(path, host, "GET", undefined, 403, { ...handshake, Origin: "https://elsewhere.example" });
+  await request(path, "other", "GET", undefined, 403, handshake);
+  await request("rooms/" + room + "/create", host, "POST", {}, 404);
+  for (let i = 0; i < 11; i++) await request("rooms", host, "POST", {}, 201);
+  await request("rooms", host, "POST", {}, 429);
+  await request("rooms", "other", "POST", {}, 201);
+  await users.prepare("UPDATE users SET banned=1 WHERE id='local:creator'").run();
+  await request(path, host, "GET", undefined, 401, handshake);
+});

@@ -4,6 +4,8 @@ import { validateProject, MAX_PROJECT_BYTES } from "./validate.js";
 import { previewHtml, coverPng } from "./preview.js";
 import { withdraw } from "./projects.js";
 
+export { PenaltyRoom } from "./rooms.js";
+
 const utf8 = new TextEncoder();
 const headers = {
   "Cache-Control": "private, no-store",
@@ -178,6 +180,52 @@ async function store(env, user, data, id) {
   return json({ id: projectId, revision: id ? data.revision + 1 : 1 }, id ? 200 : 201);
 }
 
+async function roomRequest(req, env, url, user, csrf, id, action) {
+  const create = req.method === "POST" && id === undefined;
+  const connect =
+    req.method === "GET" &&
+    action === "socket" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
+  if (!create && !connect) missing();
+  if (url.origin !== env.SITE_URL || req.headers.get("origin") !== env.SITE_URL)
+    fail(403, "Open the room on Blockloom.");
+  if (connect) {
+    if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") fail(426, "Connect using WebSocket.");
+    // Browser sockets cannot set X-Loom-CSRF. Validate the offered subprotocol
+    // here and forward only the public protocol name to the room.
+    const offered =
+      req.headers
+        .get("Sec-WebSocket-Protocol")
+        ?.split(",")
+        .map((s) => s.trim()) ?? [];
+    if (!offered.includes("loom.v1") || !offered.includes("csrf." + csrf))
+      fail(403, "Session changed. Reload before joining.");
+  }
+  const account = await digest("loom-room:" + user.id);
+  const key = (create ? "create:" : "join:") + account;
+  if (!(await env.ROOM_LIMIT.limit({ key })).success)
+    fail(429, "Too many room requests. Try again in a minute.");
+  const room = create ? uuid() : id;
+  const stub = env.ROOMS.get(env.ROOMS.idFromName(room));
+  if (create) {
+    const res = await stub.fetch("https://room/create", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: account }),
+    });
+    if (res.status !== 201) fail(503, "Room creation failed. Try again.");
+    return json({ room }, 201);
+  }
+  return stub.fetch("https://room/socket", {
+    headers: {
+      Upgrade: "websocket",
+      "Sec-WebSocket-Protocol": "loom.v1",
+      "X-Loom-User": account,
+      "X-Loom-Name": encodeURIComponent(user.name),
+    },
+  });
+}
+
 async function api(req, env, url) {
   const db = env.DB;
   const path = url.pathname.slice(5);
@@ -236,6 +284,7 @@ async function api(req, env, url) {
   ) {
     fail(403, "Session changed. Reload before saving.");
   }
+  if (resource === "rooms") return roomRequest(req, env, url, user, csrf, id, action);
   if (resource === "projects") {
     if (!id && get) {
       const rows = await db
@@ -422,7 +471,19 @@ export default {
         if (!asset.ok || req.method !== "GET") return asset;
         const source = ["share", "draft", "example"].find((key) => url.searchParams.has(key));
         const item = await publicListing(env, source, url.searchParams.get(source));
-        return previewHtml(asset, env.SITE_URL, source, item);
+        const page = previewHtml(asset, env.SITE_URL, source, item);
+        if (source === "example" && item?.id === "penalty-kicks") {
+          // Explicitly name the same-site socket for browsers that don't
+          // match wss: against 'self'. The sandbox keeps connect-src 'none'.
+          const csp = page.headers.get("Content-Security-Policy");
+          const socket = env.SITE_URL.replace(/^http/, "ws") + "/api/rooms/";
+          if (csp)
+            page.headers.set(
+              "Content-Security-Policy",
+              csp.replace("connect-src 'self';", "connect-src 'self' " + socket + ";"),
+            );
+        }
+        return page;
       }
       const asset = await env.ASSETS.fetch(new Request(url, req));
       if (url.pathname === "/player-frame" || url.pathname === "/player-frame.html") {

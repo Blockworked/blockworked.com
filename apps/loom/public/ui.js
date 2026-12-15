@@ -56,3 +56,18 @@ export function exportFile(project) {
   el.click();
   setTimeout(() => URL.revokeObjectURL(el.href), 1000);
 }
+
+export function addFullscreen(stage, controls) {
+  if (document.fullscreenEnabled) {
+    const fullscreen = button("Fullscreen", "maximize", async () => {
+      if (document.fullscreenElement === stage) await document.exitFullscreen();
+      else await stage.requestFullscreen();
+    });
+    stage.addEventListener("fullscreenchange", () => {
+      const active = document.fullscreenElement === stage;
+      fullscreen.replaceChildren(icon(active ? "x" : "maximize"), active ? "Exit fullscreen" : "Fullscreen");
+      stage.querySelector("canvas")?.focus({ preventScroll: true });
+    });
+    controls.append(fullscreen);
+  }
+}

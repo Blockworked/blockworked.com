@@ -53,6 +53,8 @@ export async function local(port = 0) {
           ...loom,
           d1Databases: { DB: "loom-db" },
           r2Buckets: ["PROJECTS"],
+          durableObjects: { ROOMS: { className: "PenaltyRoom", useSQLite: true } },
+          ratelimits: { ROOM_LIMIT: { namespace_id: "31415927", simple: { limit: 12, period: 60 } } },
           bindings: { SITE_URL: origin, COMMUNITY_URL: communityUrl },
           serviceBindings: { ACCOUNT: { name: "account", entrypoint: "LoomIdentity" } },
           assets: {

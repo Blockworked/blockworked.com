@@ -35,6 +35,33 @@ Production `loom.blockworked.com` is reserved for later.
   Share links point to fixed revisions. Future saves stay private. Withdraw
   disables one link and Discover shows the latest remaining public revision.
 
+## Online Penalty kicks
+
+Open [Penalty kicks](https://loom.canary.blockworked.com/?example=penalty-kicks)
+and choose Play online. Sign in with a Blockworked canary account, then
+copy the invite link. A friend with a different account opens it and chooses
+Join room. The host shoots and the guest plays goal. Use the left and right
+arrows or the onscreen controls. Space kicks. After five shots both players
+can choose Play again to switch sides.
+
+The first guest claims the second spot. Closing a tab pauses the game.
+Open the same link and choose Join room to resume. Leave room ends the
+match for both players. Rooms expire after three minutes idle or fifteen
+minutes total. The invite stays in the URL fragment when the browser
+fetches the page. Chat previews show only the starter.
+
+Online play currently runs the built-in Penalty kicks rules from
+`src/match.js`. A room uses server ticks and accepts only player controls,
+rematch votes and leave requests. Both players render the existing starter
+scene. Only the shooter receives the aim position. Solo play still runs the
+editable blocks in the isolated player. Copies and published projects have
+no access to the room service from their VM.
+
+For creator-authored multiplayer, the next step is a bounded server build of
+the shared Blockloom VM with separate input for each seat. Pin the released
+project revision, connect player join and leave events, and test the same
+scripts in solo and network play before exposing an opt-in project setting.
+
 ## Local verification
 
 Keep the three sibling checkouts. Install Node 24 or newer, Wrangler 4,

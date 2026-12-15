@@ -42,6 +42,11 @@ assert.equal(web.assets.directory, "./public");
 assert.equal(web.services.length, 1);
 assert.equal(web.services[0].service, bridge);
 assert.equal(web.services[0].entrypoint, "LoomIdentity");
+assert.deepEqual(structuredClone(web.durable_objects.bindings), [{ name: "ROOMS", class_name: "PenaltyRoom" }]);
+assert.deepEqual(structuredClone(web.migrations), [{ tag: "v1-penalty-rooms", new_sqlite_classes: ["PenaltyRoom"] }]);
+assert.deepEqual(structuredClone(web.ratelimits), [
+  { name: "ROOM_LIMIT", namespace_id: "31415927", simple: { limit: 12, period: 60 } },
+]);
 assert.equal(web.r2_buckets.length, 1);
 assert.equal(web.r2_buckets[0].bucket_name, projects);
 assert.equal(rpc.vars.LOOM_URL, web.vars.SITE_URL);
@@ -55,7 +60,7 @@ assert.equal(rpc.d1_databases[0].database_id, existing.d1_databases[0].database_
 if (mode === "check-assets" || mode === "create-site") {
   const required = new Set(["_headers", "community.js", "community.html", "studio.js", "studio.html",
     "code.html", "blockloom_web.bin", "blockloom_web.js", "player-frame.html", "player-frame.js",
-    "player.js", "player-worker.js"]);
+    "player.js", "player-worker.js", "online.css", "online.js"]);
   for (const item of readdirSync("public", { recursive: true, withFileTypes: true })) {
     if (item.isDirectory()) continue;
     const path = join(item.parentPath, item.name);
