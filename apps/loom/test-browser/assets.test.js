@@ -27,7 +27,7 @@ async function launch(t) {
     errors.push(e.message);
   });
   page.on("console", (m) => {
-    if (m.type() === "error") console.error(m.text().slice(0, 200));
+    if (m.type() === "error" || m.text().includes("valid CSS color")) errors.push(m.text().slice(0, 200));
   });
   t.after(() => assert.deepEqual(errors, []));
   const click = (name) => page.getByRole("button", { name, exact: true }).click();

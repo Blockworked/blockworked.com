@@ -444,7 +444,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       const value = values[input.name];
       input.parentElement.hidden = value === undefined;
       if (input.type === "checkbox") input.checked = value;
-      else input.value = value ?? "";
+      else if (input.type !== "color" || value !== undefined) input.value = value ?? "";
     }
     inspectModel?.(draft);
     clips?.(actor, running);
