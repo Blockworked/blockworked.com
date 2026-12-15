@@ -452,6 +452,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     }
     inspectModel?.(draft);
     tiles?.inspect(actor, running);
+    if (!running && tiles?.loading) hint.textContent = "Loading tile brushes…";
     if (tiles?.painting) hint.textContent = "Drag to paint. Right drag erases. Space + drag pans.";
     clips?.(actor, running);
     paletteColors(actor, running);
@@ -727,6 +728,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     const rect = canvas.getBoundingClientRect();
     const x = center[0] + (event.clientX - rect.left - rect.width / 2) / zoom;
     const y = center[1] - (event.clientY - rect.top - rect.height / 2) / zoom;
+    if (tiles?.loading && event.button !== 1 && !keys.has("Space")) return;
     if (tiles?.painting && !keys.has("Space") && !event.shiftKey && event.button !== 1) {
       const next = structuredClone(draft);
       const paint = tiles.begin(next, x, y, event.button === 2);
