@@ -146,6 +146,7 @@ export async function createScene(canvas) {
         if (terrain) updateGrass(mesh, terrain);
         mesh.name = id;
         mesh.userData.key = key;
+        mesh.userData.modelPath = v.path;
         if (terrain) for (const k of ["heights", "holes", "splat"]) mesh.userData[k] = terrain[k];
         mesh.userData.plane = v.shape === "Plane";
         mesh.receiveShadow = true;
@@ -228,14 +229,16 @@ export async function createScene(canvas) {
         mesh.userData.wasVisible = mesh.visible;
       }
     }
-    if (canTrace && world.lighting.ray_tracing.enabled) {
-      (tracer ??= createTracing()).update(meshes, world, sun);
+    const rt = light.ray_tracing;
+    const filter = canTrace && rt.enabled && rt.samples > 1 && rt.denoiser !== "None";
+    if (canTrace && rt.enabled) {
+      (tracer ??= createTracing(env.transmission)).update(meshes, world, sun, scene.children, filter);
     } else if (tracer) {
       tracer.dispose();
       tracer = null;
     }
     updateShadows();
-    env.draw(world);
+    env.draw(world, filter);
   }
   function cast(x, y) {
     const rect = canvas.getBoundingClientRect();
@@ -272,7 +275,11 @@ export async function createScene(canvas) {
     voxelPoint(event, id) {
       const h = pick(event);
       if (!h?.face || h.object.name !== id) return;
-      return { point: h.object.worldToLocal(h.point).toArray(), normal: h.face.normal.toArray() };
+      return {
+        point: h.object.worldToLocal(h.point).toArray(),
+        normal: h.face.normal.toArray(),
+        project: (local) => vector(local).applyMatrix4(h.object.matrixWorld).project(camera).toArray(),
+      };
     },
     terrainPoint: (event, id) => terrainPoint(cast(event.clientX, event.clientY), meshes.get(id)),
     pick: (event) => pick(event)?.object.name,

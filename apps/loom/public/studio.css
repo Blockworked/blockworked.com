@@ -267,6 +267,8 @@
   .studio #run {
     padding: 0 8px;
   }
+}
+@media (max-width:609px) {
   #stage.properties .game-view {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);

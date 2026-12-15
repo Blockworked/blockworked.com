@@ -1,3 +1,4 @@
+import { mountAssets } from "./assets.js";
 import { sceneLabel, openScenes } from "./scenes.js";
 import { playbackScenes } from "./playback.js";
 import { maxPlayers, playerLimit } from "./multiplayer.js";
@@ -34,6 +35,7 @@ function write(next) {
   }
   raw = next;
   status();
+  assets.refresh();
 }
 
 window.addEventListener("beforeunload", (event) => {
@@ -263,7 +265,25 @@ const appearance = tool(
   },
   "#panel-tools",
 );
+const assets = mountAssets({
+  getDraft: draft,
+  save: (next) => command("scene", JSON.stringify(next)),
+  getWasm,
+  game: () => game,
+  playing: () => playing,
+  async showGame(properties) {
+    if (properties) {
+      prefs.inspector = true;
+      prefs.look = true;
+    }
+    if (active !== "split" && active !== "game") await switchView("split");
+    if (properties && !stage.classList.contains("properties") && main.clientWidth < 860)
+      await switchView("game");
+    resize();
+  },
+});
 function setRun(on) {
+  if (playing !== on) document.querySelector(".asset-tray").inert = on;
   playing = on;
   $("#run").dataset.running = String(on);
   $("#run").replaceChildren(icon(on ? "square" : "play"), on ? "Stop" : "Play");
@@ -303,7 +323,8 @@ function resize() {
   const stacked = both && w < 720;
   const min = both && !stacked ? 620 : 370;
   const right = editing && (prefs.inspector ?? w >= (both ? 1220 : 920)) && w >= min + 240;
-  const look = right && showGame && (prefs.look ?? active === "game");
+  const compactGame = active === "game" && w < 610;
+  const look = (compactGame && prefs.look) || (right && showGame && (prefs.look ?? active === "game"));
   const room = w - (right ? 240 : 0);
   const left =
     editing && (prefs.actors ?? true) && room >= min + 208
@@ -355,11 +376,12 @@ function resize() {
     [blocks, cw >= 370, !!palette],
     [actors, editing && w >= min + 208, !!left],
     [inspector, editing && w >= min + 240, right],
-    [appearance, showGame && w >= min + 240, look],
+    [appearance, compactGame || (showGame && w >= min + 240), look],
   ]) {
     control.hidden = !show;
     control.setAttribute("aria-pressed", String(on));
   }
+  assets.update(!!command, editing);
   $("#pane-tools").hidden = !editing;
   $("#run").hidden = active === "devices" || active === "interface";
   $("#run").disabled = !command || (showGame && !game);

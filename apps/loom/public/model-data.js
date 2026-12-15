@@ -126,13 +126,17 @@ export function validateModels(project) {
   const assets = new Map();
   if (Object.hasOwn(project, "plugin_resources")) {
     const records = project.plugin_resources;
-    requireValue(Array.isArray(records) && (records.length === 1 || records.length === 2));
+    requireValue(Array.isArray(records) && records.length > 0 && records.length <= 3);
+    const types = records.map((r) => r?.type_id);
     requireValue(
-      records[0]?.type_id === meshRecord.type_id ||
-        (records.length === 1 && records[0]?.type_id === graphRecord.type_id),
+      new Set(types).size === types.length &&
+        types.every(
+          (t, i) =>
+            (i === 0 && t === meshRecord.type_id) || t === graphRecord.type_id || t === libraryRecord.type_id,
+        ),
     );
-    if (records.length === 2) requireValue(records[1]?.type_id === graphRecord.type_id);
   }
+  validateLibrary(project);
   validateGraphs(project);
   const record = project.plugin_resources?.[0];
   if (record?.type_id === meshRecord.type_id) {
@@ -178,8 +182,82 @@ export function pruneModels(project) {
   const models = project.plugin_resources?.[0];
   if (models?.plugin === meshRecord.plugin && models.type_id === meshRecord.type_id) {
     const used = new Set(project.scenes.flatMap(references).map((v) => v.path));
-    for (const key of Object.keys(models.payload)) if (!used.has(key)) delete models.payload[key];
+    for (const key of Object.keys(models.payload))
+      if (!used.has(key) && !library(project)[key]) delete models.payload[key];
     if (!Object.keys(models.payload).length) project.plugin_resources.shift();
   }
   if (!project.plugin_resources?.length) delete project.plugin_resources;
+}
+
+// Tray entries carry decoded pixels, colors or references to project meshes.
+// An imported mesh stays in the tray even while no actor uses it.
+export const libraryRecord = { ...meshRecord, type_id: "Library" };
+export function library(project, create = false) {
+  const records = project.plugin_resources;
+  let record = records?.find((r) => r.type_id === libraryRecord.type_id);
+  if (!record && create) {
+    record = { ...libraryRecord, payload: {} };
+    (project.plugin_resources ??= []).push(record);
+  }
+  return record?.payload ?? {};
+}
+
+export function validateLibrary(project) {
+  const entries = library(project);
+  const record = project.plugin_resources?.find((r) => r.type_id === libraryRecord.type_id);
+  if (record) {
+    checkKeys(record, [...Object.keys(libraryRecord), "payload"]);
+    requireValue(Object.keys(libraryRecord).every((k) => record[k] === libraryRecord[k]));
+    requireValue(record.payload && Object.getPrototypeOf(record.payload) === Object.prototype);
+    requireValue(Object.keys(entries).length > 0 && Object.keys(entries).length <= 64);
+  }
+  let pixels = 0;
+  const mesh = project.plugin_resources?.[0];
+  for (const [id, item] of Object.entries(entries)) {
+    requireValue(
+      typeof item?.name === "string" &&
+        item.name.trim() &&
+        item.name.length <= 64 &&
+        !/[\x00-\x1f\\/]/.test(item.name),
+    );
+    if (/^mesh-[a-f0-9]{32}$/.test(id)) {
+      checkKeys(item, ["name", "scale"]);
+      requireValue(mesh.type_id === meshRecord.type_id && Object.hasOwn(mesh.payload, id));
+      requireValue(
+        Array.isArray(item.scale) &&
+          item.scale.length === 3 &&
+          item.scale.every((x) => Number.isFinite(x) && x > 0 && x <= 1e5),
+      );
+    } else if (/^palette-[a-f0-9]{32}$/.test(id)) {
+      checkKeys(item, ["name", "colors"]);
+      requireValue(
+        Array.isArray(item.colors) &&
+          item.colors.length > 0 &&
+          item.colors.length <= 256 &&
+          item.colors.every((c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c)),
+      );
+    } else {
+      requireValue(/^image-[a-f0-9]{32}$/.test(id) && project.world.mode === "TwoD");
+      checkKeys(item, ["name", "width", "height", "pixels"]);
+      requireValue([item.width, item.height].every((n) => Number.isInteger(n) && n >= 1 && n <= 1024));
+      pixels += item.width * item.height;
+      requireValue(pixels <= 262144 && length(item.pixels) === item.width * item.height * 4);
+    }
+  }
+  for (const scene of project.scenes)
+    for (const actor of scene.actors) {
+      const visual = actor.components.find((c) => c.component === "Look")?.visual;
+      const animation = actor.components.find((c) => c.component === "Animation");
+      if (visual?.shape !== "Image") {
+        requireValue(!animation);
+        continue;
+      }
+      const item = entries[visual.path];
+      requireValue(item?.pixels);
+      const sheet = animation?.animation.clips[0].sheet;
+      if (sheet)
+        requireValue(
+          sheet.image === visual.path && item.width % sheet.columns === 0 && item.height % sheet.rows === 0,
+        );
+    }
 }

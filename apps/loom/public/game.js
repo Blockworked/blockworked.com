@@ -1,3 +1,4 @@
+import { mountClips } from "./clips.js";
 import { mountPalette } from "./palette.js";
 import { reconcileJoints, mountJoints } from "./joints.js";
 import { mountController } from "./controller.js";
@@ -88,6 +89,7 @@ function editProperty(draft, key, value) {
       place.scale = value;
       break;
     case "color":
+      if (look.shape === "Image") return;
       look[look.shape === "Model" ? "tint" : "color"] = value.toUpperCase();
       break;
     case "background":
@@ -100,6 +102,15 @@ function editProperty(draft, key, value) {
       if (world.mode === "ThreeD") {
         component(actor, "Look").visual = primitive(value, look.tint ?? look.color);
         break;
+      }
+      if (look.shape === "Image") {
+        actor.components = actor.components.filter((c) => c.component !== "Animation");
+        delete look.path;
+        look.color = "#4095FF";
+        if (value === "Rect") {
+          look.shape = value;
+          break;
+        }
       }
       if (value === "Circle") {
         look.radius = Math.min(...look.size) / 2;
@@ -169,7 +180,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
         <label>Y<input name="y" type="number" min="-1000000" max="1000000" step="any" required></label>
         <label>Rotation (°)<input name="rotation" type="number" min="-1000000" max="1000000" step="any" required></label>
         <label>Scale<input name="scale" type="number" min="-1000" max="1000" step="any" required></label>
-        <label>Shape<select name="shape"><option value="Rect">Rectangle</option><option value="Circle">Circle</option></select></label>
+        <label>Shape<select name="shape"><option value="Rect">Rectangle</option><option value="Circle">Circle</option><option value="Image" disabled>Image</option></select></label>
         <label>Color<input name="color" type="color"></label>
         <label>Width<input name="width" type="number" min="0.001" max="100000" step="any" required></label>
         <label>Height<input name="height" type="number" min="0.001" max="100000" step="any" required></label>
@@ -288,9 +299,11 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     report,
     schedule,
     commitDraft,
+    chooseMode,
     getWasm,
     on,
   };
+  const clips = threeD ? null : mountClips(options);
   const paletteColors = mountPalette(options);
   const inspectModel = threeD ? installModels(options) : null;
   const voxel = threeD ? mountVoxel(options) : null;
@@ -434,6 +447,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       else input.value = value ?? "";
     }
     inspectModel?.(draft);
+    clips?.(actor, running);
     paletteColors(actor, running);
     surfaces?.(actor, running);
     joints?.(actor, running);
@@ -549,7 +563,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
         center,
         zoom,
         editing: !running,
-        selected: running || cameraPreview ? null : current.selected_actor,
+        selected: running || cameraPreview || voxel?.editing ? null : current.selected_actor,
         grid: grid && !running && !cameraPreview,
       });
       if (runtime) speak(scene.actors);
@@ -833,6 +847,17 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
 
   return {
     play,
+    loadPalette: paletteColors.loadPalette,
+    actorAt(event) {
+      if (event.target !== canvas) return;
+      if (threeD) return renderer.pick(event);
+      const box = canvas.getBoundingClientRect();
+      return pickActor(
+        draft.project,
+        center[0] + (event.clientX - box.left - box.width / 2) / zoom,
+        center[1] - (event.clientY - box.top - box.height / 2) / zoom,
+      )?.id;
+    },
     refresh() {
       stop();
       const lastScene = draft.project.active_scene;

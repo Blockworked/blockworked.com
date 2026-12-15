@@ -1,10 +1,12 @@
+import { defaults } from "../public/surface-defaults.js";
+
 // The crosswalk takes one key press per tile. All car parts follow their
 // chassis using ordinary actor position reporters, including after a wrap.
 export function crossing(
   p,
   { box, sphere, script, key, num, text, op, block, when, everyFrame, vec, say, surface },
 ) {
-  p.world.camera = { position: [4.4, 12, 11.5], look_at: [0, 0.1, 0], zoom: 1 };
+  p.world.camera = { position: [4.4, 12, 11.5], look_at: [0, 0.1, 0.35], zoom: 1 };
   p.world.background = "#A7D4E8";
   Object.assign(p.world.lighting, {
     light_direction: [-5, 12, 4],
@@ -14,8 +16,39 @@ export function crossing(
   const pos = (axis) => op("MyPosition", text(axis));
   const step = (axis, amount) => block("ChangePosition", { axis, by: num(amount) });
   const reset = () => block("GoTo", vec(0, 0.4, 4));
-  const runner = sphere("Player", [0, 0.4, 4], 0.39, "#FFF5CB");
+  const runner = sphere("Player", [0, 0.4, 4], 0.39, "#9C552A");
   surface(runner, { roughness: 0.35 });
+  runner.components[0].placement.stretch = [1, 0.78, 1.04];
+  function follow(name, dx, y, dz, size, color) {
+    const part = box(name, [dx, y, 4 + dz], size, color);
+    const track = (axis, d) => op("Add", op("ActorPosition", text("Player"), text(axis)), num(d));
+    script(part, 36, ...everyFrame(block("GoTo", { x: track("X", dx), y: num(y), z: track("Z", dz) })));
+  }
+  follow("Shell rim", 0, 0.24, 0, [0.76, 0.12, 0.78], "#FFE0A1");
+  follow("Head", 0, 0.38, -0.46, [0.48, 0.39, 0.37], "#50B567");
+  for (const side of [-1, 1]) {
+    follow("Eye " + side, side * 0.135, 0.59, -0.53, [0.084, 0.06, 0.09], "#182838");
+    for (const end of [-1, 1])
+      follow("Foot " + side + " " + end, side * 0.32, 0.11, end * 0.28, [0.24, 0.19, 0.27], "#298447");
+  }
+  runner.variables.push({ name: "night", value: num(0) });
+  function time(dark) {
+    return [
+      block("SetVariable", { name: "night", value: num(dark ? 1 : 0) }),
+      block("SetExposure", { ev: num(dark ? 12.45 : 9.7) }),
+      block("Broadcast", { name: dark ? "Lights on" : "Lights off" }),
+    ];
+  }
+  script(
+    runner,
+    3410,
+    key("l"),
+    block("IfElse", {
+      condition: op("Eq", { kind: "Var", name: "night" }, num(0)),
+      then_body: time(true),
+      else_body: time(false),
+    }),
+  );
   const directions = [
     ["up arrow", "Z", -1],
     ["down arrow", "Z", 1],
@@ -95,11 +128,32 @@ export function crossing(
           }),
         ),
       );
+      return part;
     }
     trim("windows", -0.1 * dir, 0.68, 0, [0.96, 0.32, 0.72], "#202F45");
     trim("roof", -0.1 * dir, 0.88, 0, [0.95, 0.1, 0.74], color);
     for (const side of [-1, 1]) {
-      trim("lights " + side, 0.88 * dir, 0.38, side * 0.25, [0.03, 0.13, 0.19], "#FFF3A5");
+      const headlight = trim("lights " + side, 0.9 * dir, 0.38, side * 0.25, [0.18, 0.12, 0.06], "#FFF3A5");
+      headlight.components[0].placement.rotation = [-90, -72 * dir, 0];
+      const lamp = structuredClone(defaults.Light);
+      Object.assign(lamp.light, {
+        kind: "Spot",
+        range: 4,
+        intensity: 0,
+        inner_angle: 14,
+        outer_angle: 29,
+        color: "#FFF3A5",
+      });
+      headlight.components.push(lamp);
+      surface(headlight, { emissive: "#FFF3A5" });
+      for (const [i, name] of ["Lights off", "Lights on"].entries())
+        script(
+          headlight,
+          280 + 205 * i,
+          block("WhenMessage", { name }),
+          block("SetLightIntensity", { intensity: num(190 * i) }),
+          block("SetEmissiveStrength", { strength: num(8 * i) }),
+        );
       for (const axle of [-0.54, 0.54])
         trim("wheel " + side + " " + axle, axle, 0.18, side * 0.412, [0.33, 0.34, 0.1], "#20262E");
     }

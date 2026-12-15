@@ -15,7 +15,8 @@ export const validEnvironmentRow = (row) =>
   typeof row[1] === "boolean" &&
   number(row[2], 0.1, 1e7);
 export function validTransformTail(row, threeD) {
-  if (!threeD) return row.length === 10;
+  if (!threeD)
+    return row.length === 10 || (row.length === 11 && Number.isInteger(row[10]) && number(row[10], 0, 127));
   if (![13, 18].includes(row.length) || !row.slice(10, 13).every((n) => number(n, -1e6, 1e6))) return false;
   if (row.length === 13) return true;
   const [view, pitch, fov, intensity, energy] = row.slice(13);

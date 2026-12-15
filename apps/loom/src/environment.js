@@ -1,3 +1,4 @@
+import { denoise } from "./ray-filter.js";
 import {
   ACESFilmicToneMapping,
   AgXToneMapping,
@@ -132,7 +133,10 @@ function heightFog() {
   const density = low.mul(slope.negate().exp().oneMinus()).div(slope);
   const factor = density.mul(span).mul(-Math.log(20)).div(distance).exp().oneMinus();
   const node = fog(color, factor);
-  return (settings) => {
+  const active = uniform(0);
+  const update = (settings) => {
+    active.value = settings.enabled ? 1 : 0;
+    if (!settings.enabled) return null;
     base.value = settings.base_height;
     falloff.value = settings.falloff;
     distance.value = settings.distance;
@@ -140,11 +144,13 @@ function heightFog() {
     color.value.set(settings.day_color);
     return node;
   };
+  return { update, transmission: factor.mul(active).oneMinus() };
 }
 
-function pipeline(renderer, scene, camera, glow, byLuminance) {
+function pipeline(renderer, scene, camera, glow, byLuminance, filter) {
   const scenePass = pass(scene, camera);
-  const source = scenePass.getTextureNode();
+  const primary = scenePass.getTextureNode();
+  const source = filter ? denoise(scenePass, primary) : primary;
   const chain = new RenderPipeline(renderer);
   const saturation = uniform(1),
     contrast = uniform(1),
@@ -158,6 +164,7 @@ function pipeline(renderer, scene, camera, glow, byLuminance) {
   return {
     glow,
     byLuminance,
+    filter,
     draw(post) {
       saturation.value = post.grading.saturation;
       contrast.value = post.grading.contrast;
@@ -179,22 +186,25 @@ function pipeline(renderer, scene, camera, glow, byLuminance) {
 }
 
 export function createEnvironment(renderer, scene, camera) {
-  let fogNode, fx, sky;
+  const haze = heightFog();
+  let fx, sky;
   return {
-    draw(world) {
+    transmission: haze.transmission,
+    draw(world, filter = false) {
       const {
         post,
         fog: { height },
       } = world;
       if (world.sky.kind === "Gradient") (sky ??= gradientSky(scene)).update(world);
       else sky?.hide();
-      scene.fogNode = height.enabled ? (fogNode ??= heightFog())(height) : null;
+      scene.fogNode = haze.update(height);
       renderer.toneMappingExposure = 2 ** (9.7 - post.exposure_ev);
       renderer.toneMapping =
         toneMapping[post.tonemapping] ?? (post.exposure_ev === 9.7 ? NoToneMapping : LinearToneMapping);
       const byLuminance = post.tonemapping === "ReinhardLuminance";
       const glow = post.bloom_enabled && post.bloom_intensity > 0;
       if (
+        !filter &&
         !glow &&
         !byLuminance &&
         !post.vignette_strength &&
@@ -206,9 +216,9 @@ export function createEnvironment(renderer, scene, camera) {
         renderer.render(scene, camera);
         return;
       }
-      if (!fx || fx.glow !== glow || fx.byLuminance !== byLuminance) {
+      if (!fx || fx.glow !== glow || fx.byLuminance !== byLuminance || fx.filter !== filter) {
         fx?.dispose();
-        fx = pipeline(renderer, scene, camera, glow, byLuminance);
+        fx = pipeline(renderer, scene, camera, glow, byLuminance, filter);
       }
       fx.draw(post);
     },

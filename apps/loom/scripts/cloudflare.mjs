@@ -62,7 +62,7 @@ if (mode === "check-assets" || mode === "create-site") {
     "code.html", "blockloom_web.bin", "blockloom_web.js", "player-frame.html", "player-frame.js",
     "voxel.js", "palette.js", "controller.js", "joints.js", "requirements.js",
     "scene.js", "scenes.js", "scene-frame.js", "playback.js", "environment.js", "scene-tools.js",
-    "surface.js", "shader-graph.js", "graph-editor.js", "surface-defaults.js", "terrain.js", "model-data.js", "models.js", "renderer3d.js", "player.js", "player-worker.js", "online.css", "online.js", "game-room.js", "multiplayer.js"]);
+    "surface.js", "shader-graph.js", "graph-editor.js", "surface-defaults.js", "terrain.js", "model-data.js", "models.js", "assets.js", "assets.css", "clips.js", "renderer3d.js", "player.js", "player-worker.js", "online.css", "online.js", "game-room.js", "multiplayer.js"]);
   for (const item of readdirSync("public", { recursive: true, withFileTypes: true })) {
     if (item.isDirectory()) continue;
     const path = join(item.parentPath, item.name);

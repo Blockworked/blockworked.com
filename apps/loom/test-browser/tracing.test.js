@@ -1,19 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright";
-import { decode } from "fast-png";
+import { decode, encode } from "fast-png";
+import { triangleGLB } from "../test/model-fixture.js";
+import { applyModel } from "../public/models.js";
 import { local } from "../scripts/local.js";
 import { start3D, primitive } from "../public/scene.js";
 import { defaults } from "../public/surface-defaults.js";
 import starter from "../src/starter.json" with { type: "json" };
 import { validateProject } from "../src/validate.js";
 
+const part = (a, key) => a.components.find((c) => c.component === key);
+
 function mirror() {
   const project = start3D(structuredClone(starter));
   project.name = "Mirror";
   project.scenes[0].actors = project.actors;
   const [cube, plane] = project.actors;
-  const part = (a, key) => a.components.find((c) => c.component === key);
   for (const actor of project.actors) {
     actor.components = actor.components.filter((c) => c.component !== "Body");
     actor.strands = [];
@@ -80,6 +83,7 @@ test("WebGPU reflects a cube outside the view and reports requirements on the pu
   await field.check();
   await p.locator('[name="lighting.ray_tracing.samples"]').fill("2");
   await p.locator('[name="lighting.ray_tracing.samples"]').press("Enter");
+  await p.locator('[name="lighting.ray_tracing.denoiser"]').selectOption("Filter");
   await click("Save");
   await p.getByText("Saved to account").waitFor();
   await p.locator("#back").click();
@@ -107,5 +111,127 @@ test("WebGPU reflects a cube outside the view and reports requirements on the pu
     await guest.getByRole("button", { name: "Stop" }).waitFor();
     assert.equal(await reflected(game), false);
   }
+  if (gpu) {
+    await click("Stop", guest);
+    await checkLighting(guest);
+  }
   assert.deepEqual(errors, []);
 });
+
+// Exercise the shipped renderer directly so both passes see the same geometry,
+// camera and pixel grid, independent of the size of the project player.
+async function checkLighting(page) {
+  await page.evaluate(async () => {
+    const { createScene } = await import("/renderer3d.js");
+    const canvas = document.createElement("canvas");
+    document.body.replaceChildren(canvas);
+    canvas.style.cssText = "width:288px;height:162px;display:block";
+    const scene = await createScene(canvas);
+    const copy = document.createElement("canvas");
+    copy.width = 288;
+    copy.height = 162;
+    const ctx = copy.getContext("2d");
+    window.measureLight = (project) => {
+      scene.draw(project, {});
+      ctx.drawImage(canvas, 0, 0, copy.width, copy.height);
+      const { data, width } = ctx.getImageData(0, 0, copy.width, copy.height);
+      function read(x, y) {
+        const offset = (y * width + x) * 4;
+        return [...data.slice(offset, offset + 3)];
+      }
+      let energy = 0,
+        variation = 0;
+      // The floor below the floating emitter receives only bounced light.
+      for (let y = 85; y < 140; y++) {
+        for (let x = 65; x < 223; x++) {
+          const i = (y * width + x) * 4;
+          energy += (data[i] / 255) ** 2.2;
+          variation += Math.abs(data[i] - data[i + 4]);
+        }
+      }
+      return { energy, variation, pixel: read(144, 81), left: read(137, 76), right: read(150, 76) };
+    };
+    window.destroyLightingScene = () => scene.destroy();
+  });
+  const project = mirror();
+  const { world, actors } = project;
+  const [cube, plane] = actors;
+  const rt = world.lighting.ray_tracing;
+  world.background = "#000000";
+  Object.assign(world.lighting, { illuminance: 0, ambient_brightness: 0 });
+  Object.assign(rt, { enabled: true, bounces: 1, samples: 2, denoiser: "None" });
+  part(cube, "Place").placement.position = [0, 2, 0];
+  Object.assign(part(plane, "Material").material, { metallic: 0, roughness: 1 });
+  const measure = () => page.evaluate((p) => window.measureLight(p), project);
+  const raw = await measure();
+  rt.denoiser = "Auto";
+  const filtered = await measure();
+  assert.ok(raw.energy > 50 && Math.abs(filtered.energy / raw.energy - 1) < 0.15);
+  assert.ok(filtered.variation < raw.variation * 0.6);
+
+  part(cube, "Place").placement.position = [0, 4, -6];
+  part(cube, "Material").material.emissive_energy = 0;
+  part(cube, "Look").visual.color = "#FFFFFF";
+  Object.assign(part(plane, "Material").material, { metallic: 1, roughness: 0.04 });
+  const lamp = structuredClone(cube);
+  lamp.id = "lamp";
+  part(lamp, "Render").visible = false;
+  part(lamp, "Place").placement.position = [0, 3, -3];
+  lamp.components.push(structuredClone(defaults.Light));
+  const light = part(lamp, "Light").light;
+  light.color = "#00FF00";
+  actors.push(lamp);
+  for (const kind of ["Point", "Spot"]) {
+    light.kind = kind;
+    const { pixel } = await measure();
+    assert.ok(pixel[0] < 20 && pixel[1] > 150 && pixel[2] < 20);
+  }
+  part(lamp, "Place").placement.rotation = [0, 90, 0];
+  assert.ok((await measure()).pixel[1] < 20);
+  // A blocker between the point light and the reflected cube should only
+  // occlude the lamp when its shadow switch is enabled.
+  light.kind = "Point";
+  part(lamp, "Place").placement.position = [2, 3, -3];
+  const blocker = structuredClone(cube);
+  blocker.id = "blocker";
+  part(blocker, "Look").visual.size = [0.5, 0.5, 0.5];
+  part(blocker, "Place").placement.position = [1, 3, -4];
+  actors.push(blocker);
+  assert.ok((await measure()).pixel[1] > 120);
+  light.shadows = true;
+  assert.ok((await measure()).pixel[1] < 20);
+  actors.pop();
+
+  // The reflected triangle is outside the camera view. Only its imported
+  // texture distinguishes the red side from the blue side.
+  actors.pop();
+  world.lighting.ambient_brightness = 175;
+  const png = encode({
+    width: 2,
+    height: 1,
+    channels: 4,
+    depth: 8,
+    data: Uint8Array.of(255, 0, 0, 255, 0, 0, 255, 255),
+  });
+  const glb = triangleGLB((doc) => {
+    doc.animations = [];
+    doc.materials[0].pbrMetallicRoughness.baseColorFactor = [1, 1, 1, 1];
+  }, png);
+  const asset = await page.evaluate(async (bytes) => {
+    const { importGeometry } = await import("/renderer3d.js");
+    return importGeometry("sign.glb", Uint8Array.from(bytes).buffer);
+  }, [...new Uint8Array(glb)]);
+  applyModel({ project, selected_actor: cube.id }, asset);
+  const { left, right } = await measure();
+  assert.ok(left[0] > 150 && left[2] < 85, left.join());
+  assert.ok(right[2] > 150 && right[0] < 85, right.join());
+  world.post.bloom_enabled = true;
+  Object.assign(world.fog.height, { enabled: true, day_color: "#000000", distance: 0.1 });
+  assert.ok((await measure()).left[0] < 20);
+  world.fog.height.enabled = false;
+  rt.samples = 1;
+  assert.ok((await measure()).left[0] > 150);
+  rt.enabled = false;
+  assert.ok((await measure()).left[0] < 20);
+  await page.evaluate(() => window.destroyLightingScene());
+}

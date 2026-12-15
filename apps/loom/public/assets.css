@@ -1,0 +1,215 @@
+#workspace-tabs #assets-toggle {
+  gap: 6px;
+  padding-inline: 7px;
+  font-size: 12px;
+}
+#assets-toggle[aria-expanded="true"] {
+  background: var(--raised);
+  color: var(--accent);
+}
+.studio:has(.asset-tray:not([hidden])) {
+  grid-template-rows: 52px 40px minmax(0, 1fr) clamp(138px, var(--tray-height, min(21vh, 236px)), 60vh);
+}
+.asset-tray {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: var(--panel);
+  border-top: var(--rule);
+  font-size: 13px;
+  min-width: 0;
+}
+.asset-tray[inert] {
+  opacity: 0.64;
+}
+.asset-bar,
+.asset-info > div,
+.clip-transport,
+.sprite-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.asset-bar {
+  padding: 5px 10px;
+  border-bottom: var(--rule);
+}
+.asset-bar strong {
+  margin-right: 8px;
+}
+.asset-tray button,
+.asset-tray input {
+  min-height: 0;
+  height: 27px;
+  min-width: 0;
+  border-radius: 5px;
+  font-size: 13px;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+.asset-bar input {
+  width: min(204px, 30vw);
+}
+.asset-bar [data-close] {
+  padding: 4px;
+  background: none;
+  border: none;
+}
+.asset-bar button:hover:enabled {
+  background: var(--hover);
+}
+.asset-tray svg {
+  width: 15px;
+  height: 15px;
+}
+.asset-size {
+  margin-left: auto;
+  color: var(--dim);
+  font-size: 12px;
+}
+.asset-layout {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+}
+.asset-items {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  align-content: start;
+  overflow: auto;
+  gap: 4px;
+  padding: 6px 8px;
+  scrollbar-width: thin;
+}
+.asset-items .asset-item {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: 2px;
+  height: 86px;
+  padding: 5px;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: grab;
+  font-size: 12px;
+}
+.asset-items .asset-item:hover {
+  background: var(--hover);
+}
+.asset-items .asset-item[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.asset-item canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  min-width: 0;
+  pointer-events: none;
+}
+.asset-item span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.asset-items p {
+  grid-column: 1/-1;
+  padding: 14px 8px;
+}
+.asset-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: min(240px, 42vw);
+  padding: 6px 12px;
+  border-left: var(--rule);
+  gap: 4px;
+  overflow: auto;
+}
+.asset-info small {
+  color: var(--dim);
+  font-size: 12px;
+}
+.asset-info [data-use] {
+  flex: 1;
+}
+.asset-info [data-remove] {
+  padding: 5px;
+}
+.asset-info [data-remove]:enabled:hover {
+  color: var(--danger);
+}
+.sprite-title strong,
+.clip-transport output {
+  flex: 1;
+}
+.clip-transport output {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.sprite-panel > canvas,
+.clip-strip canvas {
+  width: 100%;
+  display: block;
+  background: repeating-conic-gradient(var(--field) 0 25%, var(--soft) 0 50%) 0 0/16px 16px;
+  border-radius: 4px;
+  image-rendering: pixelated;
+}
+.clip-strip {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  gap: 4px;
+  padding-bottom: 3px;
+}
+.clip-strip button {
+  width: 42px;
+  height: 42px;
+  padding: 1px;
+  position: relative;
+}
+.clip-strip button[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+.clip-strip button[data-marker]::after {
+  content: "";
+  position: absolute;
+  bottom: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffb339;
+  box-shadow: 0 0 0 1px #222;
+}
+@media (max-width: 800px) {
+  #workspace-tabs #assets-toggle {
+    font-size: 0;
+    gap: 0;
+  }
+  .asset-size {
+    font-size: 0;
+  }
+  .asset-info {
+    padding-inline: 5px;
+  }
+}
+
+.asset-resize {
+  position: absolute;
+  top: -3px;
+  z-index: 2;
+  height: 6px;
+  left: 0;
+  right: 0;
+  cursor: row-resize;
+  touch-action: none;
+}
+.asset-resize:hover,
+.asset-resize:focus-visible {
+  background: var(--accent);
+}
+.asset-item canvas {
+  image-rendering: pixelated;
+}

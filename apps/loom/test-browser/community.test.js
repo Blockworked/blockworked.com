@@ -30,9 +30,10 @@ test("Games publish immediately and apps wait for review across separate session
   assert.ok(await creator.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   if (process.env.LOOM_GALLERY) await creator.screenshot({ path: process.env.LOOM_GALLERY + ".mobile.png" });
   await creator.getByRole("link", { name: "Apps", exact: true }).click();
-  await creator.getByText("Pixel editor", { exact: true }).waitFor();
-  assert.equal(await creator.locator(".gallery article").count(), 2);
-  await creator.getByText("Desk fan", { exact: true }).waitFor();
+  const apps = creator.locator(".gallery article");
+  for (const title of ["Pixel editor", "Desk fan", "Newton’s cradle"])
+    await apps.getByText(title, { exact: true }).waitFor();
+  assert.equal(await apps.count(), 3);
   assert.equal(await creator.locator("html").getAttribute("data-theme"), "light");
   await creator.setViewportSize({ width: 1120, height: 812 });
   await click(creator, "Create");

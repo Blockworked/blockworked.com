@@ -18,6 +18,7 @@ export const environmentFields = [
   ["lighting.ray_tracing.enabled", "Ray tracing", "checkbox"],
   ["lighting.ray_tracing.bounces", "Bounces", 1, 8],
   ["lighting.ray_tracing.samples", "Light samples", 1, 32],
+  ["lighting.ray_tracing.denoiser", "Denoiser", ["Auto", "Filter", "None"]],
   ["lighting.ray_tracing.gi_distance", "Ray distance", 1, 10000],
   ["wind.speed", "Wind speed", 0, 100],
   ["wind.direction", "Wind angle (°)", 0, 360],

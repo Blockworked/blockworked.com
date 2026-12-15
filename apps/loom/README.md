@@ -25,8 +25,8 @@ Production `loom.blockworked.com` is reserved for later.
   the scene. Use the scene menu to add, copy, rename, open or delete scenes
   and set the starting scene. A project can contain up to 16 scenes, all
   2D or all 3D. The 2D runtime supports
-  rectangles, circles, keys, speech and platform physics. The web import
-  format excludes native plugins, external assets and tilemaps.
+  rectangles, circles, sprite sheets, keys, speech and platform physics.
+  The web import format excludes external files, dynamic libraries and tilemaps.
 - Interface uses Blockloom's native widget designer. Game and Devices
   show a passive preview of the layout. Widget actions and bindings do
   not execute. Devices simulates logical screen sizes and rotation.
@@ -37,6 +37,32 @@ Production `loom.blockworked.com` is reserved for later.
   Share links point to fixed revisions. Future saves stay private. Withdraw
   disables one link and Discover shows the latest remaining public revision.
 
+## Assets and flipbooks
+
+Open **Assets** beside Split. Drag the upper divider to resize the tray.
+Drop files into it or use **Import**. Double-click a thumbnail, use
+**Apply to actor** or drag it onto an actor in Game. Search matches names
+and types. Models and palettes can be reused across scenes. Materials
+come from the actors in the project. Applying one copies its current
+settings. The model and voxel tools also put in-use meshes in the tray.
+
+- For 2D, import PNG, JPEG or WebP. The project stores decoded pixels.
+  The total image budget is 262,144 pixels, at most 1,024 along either edge.
+  The whole project, including the tray, still needs to fit in 2 MiB.
+- On an image actor choose **Add clip**. Set columns and rows to evenly
+  divide the sheet. Set the first cell, count, repeat mode and FPS. Select
+  a frame for its marker and duration override. Click a thumbnail or use
+  Left, Right, Home and End on the strip. The eye toggles the body outline.
+  Previewing the clip leaves the running project alone.
+- The browser plays one sheet clip of up to 128 frames per image actor.
+  It starts automatically. Play, stop, speed, current frame, marker and end
+  blocks use the native cursor. The network sends a bounded frame index.
+- For 3D import OBJ or GLB. GPL palettes work in either mode. Use
+  **Load palette** or drag a palette to the inspector.
+- Renaming, importing, removing and applying use the shared undo history.
+  Replace an asset on its actors before removing it. Unused tray imports
+  are part of the saved and published source. Remove private material first.
+
 ## 3D scenes
 
 Choose **Create**, then **Scene** and **3D**, or open the
@@ -44,10 +70,15 @@ Choose **Create**, then **Scene** and **3D**, or open the
 The template uses metres, positive Y up and forward along negative Z.
 The actor tree adds boxes, spheres, capsules and finite ground planes.
 
-Try [Crossing](https://loom.canary.blockworked.com/?example=crossing),
-[Marble run](https://loom.canary.blockworked.com/?example=marble-run) or
-[Desk fan](https://loom.canary.blockworked.com/?example=workshop). Choose
-**Edit** to open a separate browser copy with the working blocks.
+Choose **Edit** on any starter to open a separate copy with its blocks.
+Try [Air hockey](https://loom.canary.blockworked.com/?example=air-hockey)
+or [Newton’s cradle](https://loom.canary.blockworked.com/?example=cradle)
+to see traced reflections. [Henhouse](https://loom.canary.blockworked.com/?example=henhouse)
+uses a voxel world and a character motor. Press L for headlights in
+[Crossing](https://loom.canary.blockworked.com/?example=crossing).
+[Desk fan](https://loom.canary.blockworked.com/?example=workshop) uses a
+motorized hinge. [Marble run](https://loom.canary.blockworked.com/?example=marble-run)
+uses physics and gate triggers.
 
 ### Game controls
 
@@ -123,19 +154,25 @@ trees in a WebGPU shader. Rigid transforms update a small instance table.
 Animated models refit their trees. Up to 65,536 triangles participate in
 secondary visibility. Further meshes still draw in the primary view. The
 shader limits traversal to 400 node visits per pixel, so complex scenes may
-lose distant hits or finish fewer samples. Secondary hits use base color,
-emission, the sun and sky. Desktop Solari, hardware ray queries, denoising
-and full path tracing are outside this browser implementation.
+lose distant hits or finish fewer samples. Secondary rays sample vertex colors, GLB textures,
+emission, the sun, sky and local lights with shadows. With at least two
+light samples, Auto and Filter smooth indirect diffuse light using depth,
+object boundaries and surface normals. None leaves the raw samples visible.
+Desktop Solari, hardware ray queries, temporal denoising and full path
+tracing remain desktop features.
 
 ### Built-in plugins
 
 - In **Voxel plugin**, generate an 8, 16 or 32 cell wide world, then
-  choose **Edit blocks** to paint, place or remove cells. Regenerating
+  choose **Edit blocks** to paint, place or remove cells. Drag for a stroke.
+  Escape cancels it. The ball tool builds or carves up to four cells in
+  radius. Undo removes a whole stroke. Regenerating
   replaces the edits. Up to 512 edited cells per world and 65,536 total
   cells per scene are supported. Static bodies collide with occupied
   voxels. Dynamic models retain their box collider.
 - In **Palette plugin**, import a local GIMP palette under 128 KiB and
-  choose a swatch for a 2D or 3D actor. Only the chosen color is saved.
+  choose a swatch for a solid actor, background, sun or ambient color.
+  Direct plugin imports last for the session. Tray imports save swatches.
 
 Both plugins share their Rust implementation with desktop. The Wasm build
 links them directly. Published projects carry validated data. They cannot
@@ -245,7 +282,7 @@ GPUI retains control of backend selection.
 
 The build stages a self-hosted 3D renderer, generated glue and a gzipped module.
 Use `npm run build:3d` after editing the renderer alone. Run
-`LOOM_3D_WEBGPU=1 node --test test-browser/{scene3d,scenes,models,graph,navigation,terrain,starters,controller,joints,plugins,tracing}.test.js` for Chromium's
+`LOOM_3D_WEBGPU=1 node --test test-browser/{assets,scene3d,scenes,models,graph,navigation,terrain,starters,controller,joints,plugins,tracing}.test.js` for Chromium's
 software Vulkan WebGPU path in addition to the WebGL2 browser suite. The loader
 decompresses a binary stream and feeds Wasm directly to wasm-bindgen.
 Keep the compressed file below the [Workers asset limit](https://developers.cloudflare.com/workers/platform/limits/).

@@ -33,16 +33,21 @@ test(
       };
     }
     const click = (name) => vm.click(project.actors.find((a) => a.name === name).id);
+    // The real axle takes time to spin up and coast down.
+    const speed = () => {
+      for (let n = 0; n < 60; n++) tick();
+      const a = tick().angle;
+      return Math.round((tick().angle - a + 360) % 360);
+    };
     const start = tick();
-    assert.equal(tick().angle - start.angle, 2);
+    assert.ok(tick().angle - start.angle < 1);
+    assert.equal(speed(), 2);
     tick("Space");
-    const stopped = tick();
-    assert.equal(tick().angle, stopped.angle);
+    assert.equal(speed(), 0);
     tick("Digit3");
-    assert.equal(tick().angle - stopped.angle, 12);
+    assert.equal(speed(), 12);
     click("Speed 2");
-    const before = tick();
-    assert.equal(tick().angle - before.angle, 6);
+    assert.equal(speed(), 6);
     tick("KeyL");
     assert.equal(tick().power, 0);
     assert.equal(tick().glow, 0);

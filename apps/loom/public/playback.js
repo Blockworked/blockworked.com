@@ -2,10 +2,11 @@
 // the active index and live actor state, never terrain grids on each frame.
 export function playbackScenes(project) {
   const scenes = project.scenes.map((scene) => ({ ...scene, plugin_resources: project.plugin_resources }));
-  const terrain = scenes.map((scene) =>
+  const staticParts = scenes.map((scene) =>
     scene.actors.flatMap((actor, index) => {
-      const component = actor.components.find((c) => c.component === "Terrain");
-      return component ? [[index, component]] : [];
+      return actor.components
+        .filter((c) => ["Terrain", "Animation"].includes(c.component))
+        .map((c) => [index, c]);
     }),
   );
   return {
@@ -20,7 +21,7 @@ export function playbackScenes(project) {
         scene.world = { ...scene.world, post, fog };
         if (tracing) scene.world.lighting = { ...scene.world.lighting, ray_tracing: tracing };
       }
-      for (const [i, component] of terrain[index]) actors[i].components.push(component);
+      for (const [i, component] of staticParts[index]) actors[i].components.push(component);
       return actors;
     },
   };

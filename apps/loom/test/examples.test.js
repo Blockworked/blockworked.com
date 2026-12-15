@@ -4,6 +4,8 @@ import test from "node:test";
 import { gunzipSync } from "node:zlib";
 import { buildExample, examples } from "../src/examples.js";
 import starter from "../src/starter.json" with { type: "json" };
+import { voxelModel } from "../public/voxel.js";
+import { usesTracing } from "../public/requirements.js";
 import { validateProject } from "../src/validate.js";
 
 test("examples make independent, editable projects with complete public covers", () => {
@@ -15,6 +17,7 @@ test("examples make independent, editable projects with complete public covers",
     assert.ok(["game", "app"].includes(kind) && description.length > 0);
     assert.equal(project.name, title);
     assert.ok(project.actors[0].strands.length > 0);
+    assert.equal(usesTracing(project), ["air-hockey", "cradle"].includes(id));
     assert.ok(project.actors.length <= 128);
     assert.ok(
       project.actors.every((actor) => actor.components.some((c) => c.component === "Render" && c.visible)),
@@ -23,7 +26,7 @@ test("examples make independent, editable projects with complete public covers",
     assert.ok(!ids.has(id));
     ids.add(id);
   }
-  assert.equal(ids.size, 6);
+  assert.equal(ids.size, 9);
   assert.equal(buildExample("missing", starter), null);
   assert.deepEqual(starter, before);
 });
@@ -72,6 +75,62 @@ test(
     assert.deepEqual(place(crash(1)[0]).position, startTile);
     crash(1, "ArrowLeft");
     assert.deepEqual(place(crash(1, "KeyR")[0]).position, startTile);
+    const lights = (frame) =>
+      frame.flatMap((a) => a.components.filter((c) => c.component === "Light").map((c) => c.light.intensity));
+    crash(1, "KeyL");
+    assert.deepEqual(lights(crash(3)), Array(8).fill(190));
+    crash(1, "KeyL");
+    assert.deepEqual(lights(crash(3)), Array(8).fill(0));
+    const rally = play("air-hockey");
+    const intensity = (actors, name) =>
+      actors.find((a) => a.name === name).components.find((c) => c.component === "Material").material
+        .emissive_energy;
+    rally(1);
+    for (let i = 1; i <= 3; i++) {
+      rally(1, "Space");
+      const end = rally(65);
+      assert.equal(end[0].say, i === 3 ? "Orange wins" : "Orange scores");
+      assert.equal(intensity(end, "Orange paddle score " + i), 3);
+    }
+    rally(1, "Space");
+    rally(12, "ArrowDown");
+    const goal = rally(143);
+    assert.equal(goal[0].say, "You score!");
+    assert.equal(intensity(goal, "Blue paddle score 1"), 3);
+    assert.equal(intensity(goal, "Orange paddle score 1"), 0);
+
+    const swing = play("cradle");
+    const hanging = swing(2);
+    const ballX = (actors, n) => place(actors.find((a) => a.name === "Ball " + n)).position[0];
+    swing(1, "ArrowLeft");
+    assert.ok(ballX(swing(39), 1) < ballX(hanging, 1) - 1.4);
+    assert.ok(ballX(swing(90), 5) > ballX(hanging, 5) + 0.7);
+
+    const yard = Object.values(buildExample("henhouse", starter).plugin_resources[0].payload)[0];
+    assert.deepEqual(voxelModel(await import("../public/blockloom_web.js"), yard.voxel), yard);
+    const farm = play("henhouse");
+    const eggs = (actors) =>
+      actors.filter(
+        (a) => a.name.startsWith("Egg ") && a.components.find((c) => c.component === "Render").visible,
+      ).length;
+    assert.equal(eggs(farm(5)), 3);
+    farm(72, "KeyW");
+    farm(18);
+    farm(51, "KeyA", "Space");
+    const first = farm(12);
+    assert.equal(eggs(first), 2);
+    assert.ok(place(first[0]).position[1] > 1.5, "The motor landed on the raised voxel nest");
+    farm(52, "KeyW", "KeyD", "Space");
+    farm(24);
+    farm(29, "KeyD");
+    assert.equal(eggs(farm(8)), 1);
+    farm(72, "KeyS");
+    farm(15);
+    const last = farm(54, "KeyD", "Space");
+    assert.equal(eggs(last), 0);
+    assert.equal(last[0].say, "Got all three!");
+    assert.equal(eggs(farm(135)), 3);
+
     const run = play("platformer");
     const roof = place(run(2)[0]).position;
     run(30, "ArrowRight");

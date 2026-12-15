@@ -1,3 +1,5 @@
+import { bodyComponent } from "../public/scene.js";
+import { constraint } from "../public/joints.js";
 import { defaults } from "../public/surface-defaults.js";
 import { meshRecord, pack, positionPrecision } from "../public/model-data.js";
 
@@ -44,7 +46,7 @@ function lathe(profile, count = 12) {
   return { vertices, indices };
 }
 
-export function workshop(project, { box, sphere, script, key, num, op, block, everyFrame, surface }) {
+export function workshop(project, { box, sphere, script, key, num, op, block, surface }) {
   const cream = "#E7D9AD",
     marine = "#21565F",
     brass = "#CE8741",
@@ -86,11 +88,19 @@ export function workshop(project, { box, sphere, script, key, num, op, block, ev
   const blades = mesh("Blades", [-1, 2.2, 0.23], red, rotor(), [0, 0, 12]);
   const variable = (name) => ({ kind: "Var", name });
   const set = (name, v) => block("SetVariable", { name, value: num(v) });
-  project.globals.push({ name: "speed", value: num(2) });
-  const speeds = [0, 2, 6, 12];
-  script(blades, 36, ...everyFrame(block("Turn", { axis: "Z", degrees: variable("speed") })));
-  for (const [i, k] of ["space", "1", "2", "3"].entries())
-    script(blades, 290 + 150 * i, key(k), set("speed", speeds[i]));
+  const rotorBody = bodyComponent("Dynamic");
+  rotorBody.physics.lock_rotation = false;
+  const axle = constraint("Hinge");
+  axle.constraint.name = "Axle";
+  Object.assign(axle.constraint.motor, { mode: "Velocity", target: 120, damping: 20, max_force: 30 });
+  blades.components.push(rotorBody, axle);
+  const speeds = [0, 120, 360, 720];
+  const motor = (i) => block("JointAct", { joint: "Axle", action: "MotorSpeed", value: num(speeds[i]) });
+  const message = (i) => (i ? "Speed " + i : "Stop");
+  for (const [i, k] of ["space", "1", "2", "3"].entries()) {
+    script(blades, 36 + 310 * i, key(k), motor(i));
+    script(blades, 188 + 310 * i, block("WhenMessage", { name: message(i) }), motor(i));
+  }
 
   box("Desktop", [0, -0.14, -2], [22, 0.28, 12], "#A75635");
   box("Wall", [0, 3.45, -2.7], [28, 7, 0.18], "#34515B");
@@ -104,7 +114,7 @@ export function workshop(project, { box, sphere, script, key, num, op, block, ev
       [0.31, 0.16, 0.36],
       i ? cream : red,
     );
-    script(button, 36, block("WhenClicked"), set("speed", speeds[i]));
+    script(button, 36, block("WhenClicked"), block("Broadcast", { name: message(i) }));
   }
   box("Column", [-1, 1.22, -0.46], [0.42, 1.9, 0.4], marine);
   box("Column trim", [-1, 0.56, -0.46], [0.45, 0.11, 0.43], brass);
