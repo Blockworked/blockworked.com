@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
+import { gunzipSync } from "node:zlib";
 import { MAX_PROJECT_BYTES, validateProject } from "../src/validate.js";
 import starter from "../src/starter.json" with { type: "json" };
 
@@ -130,4 +131,186 @@ test("private free text with links and credential markers cannot be shared", () 
     validateProject(p);
     assert.throws(() => validateProject(p, publish), /Private or external/);
   }
+});
+
+// UiEdit::Create writes UiWidget::default alongside the populated UiElement.
+// Canvas children acquire a layout, other containers use flow placement.
+function widget(id, kind, parent = "") {
+  const paint = {
+    background: null,
+    text_color: null,
+    text_size: null,
+    border_color: null,
+    border_width: null,
+    radius: null,
+    shadow: null,
+    fonts: [],
+    image_fit: null,
+  };
+  const style = Object.fromEntries(
+    ["normal", "hover", "pressed", "disabled", "focused"].map((k) => [k, structuredClone(paint)]),
+  );
+  return {
+    element: {
+      id,
+      kind,
+      parent,
+      anchor: "TopLeft",
+      content: "",
+      offset: [20, 20],
+      size: [180, 40],
+      modal: false,
+      range: [0, 100],
+      value: { kind: "Text", value: "" },
+    },
+    layout: null,
+    style,
+    class: "",
+    bindings: [],
+    items: [],
+    tooltip: "",
+    world_actor: "",
+    scroll_target: "",
+    tab_index: null,
+    transition: 0,
+  };
+}
+function interfaceDraft(change = () => {}) {
+  return draft((p, a) => {
+    a.components[0].placement.stretch = [0.5, -2, 1];
+    const doc = p.world.interface;
+    doc.theme = "HighContrast";
+    doc.scale = "ScaleWithSize";
+    const canvas = widget("canvas1-copy", "Canvas");
+    const button = widget("canvas1-copy.button1", "Button", canvas.element.id);
+    button.element.anchor = "BottomRight";
+    button.element.offset = [-14.5, -12];
+    button.element.content = "Next level";
+    button.tooltip = "Continue";
+    button.layout = {
+      width: { Px: 180 },
+      height: { Px: 40 },
+      min_size: [0, 0],
+      max_size: [0, 0],
+      margin: [0, 0, 0, 0],
+      padding: [0, 0, 0, 0],
+      gap: 8,
+      columns: 2,
+      grow: 0,
+      align: "Stretch",
+      absolute: true,
+      row_height: 32,
+    };
+    Object.assign(button.style.normal, {
+      background: "#33445580",
+      text_color: "#eeeeee",
+      text_size: 15,
+      radius: 4,
+    });
+    button.actions = [
+      { on: "Click", run: { Broadcast: { message: "Next" } } },
+      { on: "Change", run: { Broadcast: { message: "Updated" } } },
+    ];
+    const panel = widget("Options panel", "Panel");
+    panel.element.modal = true;
+    const options = widget("select1", "Select", panel.element.id);
+    options.items = ["Game", "App"];
+    const slider = widget("slider1", "Slider", panel.element.id);
+    slider.element.range = [-25, 75];
+    doc.widgets.push(button, canvas, panel, options, slider, widget("image1", "Image"));
+    change(doc, button, canvas);
+  });
+}
+test("GPUI Interface creation, flow, canvas sizing, duplication, styling and broadcasts survive sharing", () => {
+  for (const project of [
+    interfaceDraft(),
+    interfaceDraft((doc, button) => {
+      button.layout.width = button.layout.height = "Auto";
+    }),
+    interfaceDraft((doc, button) => {
+      button.element.parent = "";
+      doc.theme = "Light";
+    }),
+  ]) {
+    const before = JSON.stringify(project);
+    validateProject(project);
+    validateProject(JSON.parse(before), publish);
+    assert.equal(JSON.stringify(project), before);
+  }
+});
+
+const bundle = new URL("../public/blockloom_web.bin", import.meta.url);
+test(
+  "the browser's Rust Project decoder accepts Interface and Inspector edits",
+  {
+    skip: !existsSync(bundle) && "Build the browser editor to test the Rust decoder",
+  },
+  async () => {
+    const project = interfaceDraft((doc) => {
+      const kinds =
+        "Label RichText Progress RadialProgress Tooltip Toggle Input Tabs Scrollbar List ListView VerticalBox HorizontalBox Grid WrapBox SizeBox Spacer";
+      for (const kind of kinds.split(" ")) doc.widgets.push(widget(kind.toLowerCase() + "1", kind));
+    });
+    validateProject(project, publish);
+    const { default: init, Preview } = await import("../public/blockloom_web.js");
+    globalThis.document = { getElementById: () => null };
+    try {
+      await init({ module_or_path: gunzipSync(readFileSync(bundle)) });
+      const vm = new Preview(JSON.stringify(project));
+      try {
+        const actors = JSON.parse(vm.step(1 / 60, "[]"));
+        assert.deepEqual(actors[0].components[0].placement.stretch, [0.5, -2, 1]);
+      } finally {
+        vm.free();
+      }
+    } finally {
+      delete globalThis.document;
+    }
+  },
+);
+
+test("widget hierarchy, asset paths, scripts and unknown styles stay out of browser drafts", () => {
+  for (const change of [
+    (doc) => doc.stylesheets.push("theme.blockstyle"),
+    (doc) => (doc.widgets.at(-1).element.content = "image.png"),
+    (doc, b) => b.style.normal.fonts.push("font.ttf"),
+    (doc, b) => (b.style.normal.background = "url(image.png)"),
+    (doc, b) => (b.style.normal.radius = -1),
+    (doc, b) => (b.style.hover.custom = true),
+    (doc, b) => b.bindings.push({ source: "plugin" }),
+    (doc, b) => (b.actions[0].run = { Script: { path: "script.wasm" } }),
+    (doc, b) => (b.actions[0].run.Broadcast.payload = "binary"),
+    (doc, b) => (b.actions[0] = null),
+    (doc, b) => (b.actions[0].on = "Change"),
+    (doc, b) => (b.element.value = { kind: "Structured", value: {} }),
+    (doc, b) => (b.layout.height = { Px: 0 }),
+    (doc, b) => (b.element.kind = "WebView"),
+    (doc, b) => (b.element.id = "__tooltip"),
+    (doc, b) => (b.element.parent = "missing"),
+    (doc, b, c) => (c.element.parent = c.element.id),
+    (doc, b, c) => (c.element.id = b.element.id),
+    (doc, b, c) => (c.element.parent = b.element.id),
+    (doc) => (doc.widgets[4].element.range = [1, 0]),
+    (doc) =>
+      (doc.widgets = Array.from({ length: 34 }, (_, i) => widget("p" + i, "Panel", i ? "p" + (i - 1) : ""))),
+  ])
+    assert.throws(() => validateProject(interfaceDraft(change)), /Unsupported|Image|Interface/);
+  const mismatch = interfaceDraft();
+  mismatch.scenes[0].world.interface.widgets[0].tooltip = "different";
+  assert.throws(() => validateProject(mismatch), /Inconsistent/);
+});
+test("Interface strings retain publication restrictions and Inspector edits stay bounded", () => {
+  const privateText = interfaceDraft((doc, b) => (b.actions[0].run.Broadcast.message = "token=private"));
+  validateProject(privateText);
+  assert.throws(() => validateProject(privateText, publish), /Private or external/);
+  for (const stretch of [null, [1, 1], [1, 1, 1001], ["1", 1, 1]]) {
+    assert.throws(
+      () => validateProject(draft((p, a) => (a.components[0].placement.stretch = stretch))),
+      /Unsupported/,
+    );
+  }
+  assert.throws(
+    () => validateProject(draft((p, a) => (a.components[3].physics.extra = "unrecognized"))),
+    /Unsupported/,
+  );
 });

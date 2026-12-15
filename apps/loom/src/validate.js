@@ -88,10 +88,11 @@ function components(items) {
     switch (c.component) {
       case "Place":
         object(c, "component placement");
-        object(c.placement, "position rotation scale");
+        object(c.placement, "position rotation scale", "stretch");
         point(c.placement.position, 3);
         point(c.placement.rotation, 3);
         number(c.placement.scale, 1000);
+        if (Object.hasOwn(c.placement, "stretch")) point(c.placement.stretch, 3, 1000);
         break;
       case "Look": {
         object(c, "component visual");
@@ -121,6 +122,153 @@ function components(items) {
     }
   }
   check(seen.has("Place") && seen.has("Look"));
+}
+
+// GPUI's Interface designer serializes UiDocument, including the untouched
+// style states. Accept only fields produced by its palette and inspector.
+const containers = new Set([
+  "Panel",
+  "Canvas",
+  "VerticalBox",
+  "HorizontalBox",
+  "Grid",
+  "WrapBox",
+  "SizeBox",
+  "List",
+]);
+const controls = new Set([
+  ...containers,
+  "Label",
+  "RichText",
+  "Image",
+  "Progress",
+  "RadialProgress",
+  "Tooltip",
+  "Button",
+  "Toggle",
+  "Slider",
+  "Input",
+  "Select",
+  "Tabs",
+  "Scrollbar",
+  "ListView",
+  "Spacer",
+]);
+const anchors = new Set([
+  "TopLeft",
+  "Top",
+  "TopRight",
+  "Left",
+  "Center",
+  "Right",
+  "BottomLeft",
+  "Bottom",
+  "BottomRight",
+]);
+const defaultPaint = {
+  background: null,
+  text_color: null,
+  text_size: null,
+  border_color: null,
+  border_width: null,
+  radius: null,
+  shadow: null,
+  fonts: [],
+  image_fit: null,
+};
+function interfaceStyle(style) {
+  object(style, "normal hover pressed disabled focused");
+  for (const key of ["hover", "pressed", "disabled", "focused"]) check(same(style[key], defaultPaint));
+  const paint = style.normal;
+  check(paint && typeof paint === "object");
+  const { background, text_color, text_size, radius } = paint;
+  for (const v of [background, text_color]) {
+    check(v === null || (typeof v === "string" && /^#[\da-f]{6}([\da-f]{2})?$/i.test(v)));
+  }
+  for (const v of [text_size, radius]) {
+    if (v === null) continue;
+    number(v, 4096);
+    check(v >= 0);
+  }
+  check(same(paint, { ...defaultPaint, background, text_color, text_size, radius }));
+}
+
+function widget(w) {
+  object(
+    w,
+    "element layout style class bindings items tooltip world_actor scroll_target tab_index transition",
+    "actions",
+  );
+  const e = w.element;
+  object(e, "id kind content anchor offset size parent modal range value");
+  name(e.id);
+  check(e.id !== "__tooltip" && !e.id.includes("::row:") && !e.id.endsWith("::extent"));
+  check(controls.has(e.kind) && anchors.has(e.anchor));
+  check(typeof e.parent === "string" && typeof e.content === "string" && typeof w.tooltip === "string");
+  check(e.kind !== "Image" || e.content === "", "Clear the Image asset path before uploading a web project");
+  check(e.modal === false || (e.modal === true && e.kind === "Panel"));
+  point(e.offset, 2);
+  point(e.size, 2, 100000);
+  check(e.size.every((n) => n > 0));
+  point(e.range, 2);
+  check(e.range[0] < e.range[1] && same(e.value, { kind: "Text", value: "" }));
+  if (w.layout !== null) {
+    // A Canvas child starts at Auto. Resize and Move to scene write exact pixel lengths.
+    check(
+      same(w.layout, {
+        width: w.layout?.width === "Auto" ? "Auto" : { Px: e.size[0] },
+        height: w.layout?.height === "Auto" ? "Auto" : { Px: e.size[1] },
+        min_size: [0, 0],
+        max_size: [0, 0],
+        margin: [0, 0, 0, 0],
+        padding: [0, 0, 0, 0],
+        gap: 8,
+        columns: 2,
+        grow: 0,
+        align: "Stretch",
+        absolute: true,
+        row_height: 32,
+      }),
+    );
+  }
+  interfaceStyle(w.style);
+  check(w.class === "" && same(w.bindings, []) && w.world_actor === "" && w.scroll_target === "");
+  check(w.tab_index === null && w.transition === 0);
+  for (const item of list(w.items, 256)) check(typeof item === "string");
+  if (Object.hasOwn(w, "actions")) {
+    const events = new Set();
+    for (const action of list(w.actions, 2)) {
+      object(action, "on run");
+      const { on, run } = action;
+      check(["Click", "Change"].includes(on) && !events.has(on));
+      events.add(on);
+      object(run, "Broadcast");
+      object(run.Broadcast, "message");
+      check(typeof run.Broadcast.message === "string" && run.Broadcast.message.trim() !== "");
+    }
+  }
+  return e;
+}
+
+function interfaceDocument(doc) {
+  check(doc && typeof doc === "object");
+  const { widgets, theme, scale } = doc;
+  check(["Dark", "Light", "HighContrast"].includes(theme));
+  check(["ConstantPixel", "ScaleWithSize"].includes(scale));
+  check(same(doc, { ...starter.world.interface, widgets, theme, scale }));
+  const elements = new Map();
+  for (const w of list(widgets, 256)) {
+    const element = widget(w);
+    check(!elements.has(element.id), "Each Interface widget needs its own ID");
+    elements.set(element.id, element);
+  }
+  // Sibling reordering can put children before their parents. Bound both cycles and tree depth.
+  for (let e of elements.values()) {
+    for (let depth = 0; e.parent; depth++) {
+      e = elements.get(e.parent);
+      check(depth < 32 && containers.has(e?.kind), "Check the Interface widget hierarchy and nesting");
+    }
+  }
 }
 
 // Field signatures from Blockloom's palette. Text, booleans, values and nested stacks.
@@ -503,7 +651,8 @@ export function validateProject(project, { publish = false } = {}) {
   const { background, gravity } = project.world;
   color(background);
   point(gravity, 3, 100000);
-  check(same(project.world, { ...starter.world, background, gravity }));
+  interfaceDocument(project.world.interface);
+  check(same(project.world, { ...starter.world, background, gravity, interface: project.world.interface }));
   data(project.globals, project.global_lists, project.global_dicts);
   const ids = new Set();
   for (const a of list(project.actors, 128)) {
