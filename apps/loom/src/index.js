@@ -61,9 +61,9 @@ async function body(req) {
   }
 }
 
-function validate(project, publish = false) {
+function validate(project, publish = false, description = "") {
   try {
-    validateProject(project, { publish });
+    validateProject(project, { publish, description });
   } catch (e) {
     fail(422, e.message);
   }
@@ -251,25 +251,48 @@ async function api(req, env, url) {
     if (!draft) missing();
     const { object_key, ...metadata } = draft;
     if (!action && get) return json({ ...metadata, project: await read(env, object_key) });
-    if (req.method === "POST" && action === "submit") {
+    if (req.method === "POST" && (action === "publish" || action === "submit")) {
       const data = await body(req);
       if (data.revision !== draft.revision) conflict();
+      const game = draft.kind === "game";
+      // A stale client's review request must never make a game public.
+      if (game !== (action === "publish"))
+        fail(409, "Reload My projects to confirm how to share this revision.");
       if (data.shareSource !== true) fail(422, "Confirm sharing the entire project source.");
-      validate(await read(env, object_key), true);
-      const release = uuid();
-      const inserted = await db
+      validate(await read(env, object_key), true, draft.description);
+      const now = Date.now();
+      // The existing approved-state constraint requires an actor. Distinguish
+      // automatic publication from a human review without changing old rows.
+      const release = await db
         .prepare(
-          `INSERT INTO submissions(id,author,submitted_at,draft_id,revision,object_key,title,kind,description,cover)
-        SELECT ?,?,?,id,revision,object_key,title,kind,description,cover FROM drafts
-        WHERE id=? AND owner_id=? AND revision=? AND
-          (SELECT count(*) FROM submissions WHERE draft_id=? AND state='pending')=0
-        ON CONFLICT(draft_id,revision) DO NOTHING`,
+          `INSERT INTO submissions(id,author,submitted_at,state,reviewer_id,reviewed_at,
+          draft_id,revision,object_key,title,kind,description,cover)
+        SELECT ?,?,?,?,?,?,id,revision,object_key,title,kind,description,cover FROM drafts
+        WHERE id=? AND owner_id=? AND revision=? AND object_key=? AND kind=?
+          AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.draft_id=drafts.id
+            AND s.state='pending' AND s.revision<>drafts.revision)
+        ON CONFLICT(draft_id,revision) DO UPDATE SET state=excluded.state,
+          reviewer_id=excluded.reviewer_id,reviewed_at=excluded.reviewed_at
+        WHERE submissions.state='pending' AND submissions.kind='game' AND excluded.kind='game'
+          AND submissions.object_key=excluded.object_key
+        RETURNING id,state`,
         )
-        .bind(release, user.name, Date.now(), id, user.id, draft.revision, id)
-        .run();
-      if (!inserted.meta.changes)
-        fail(409, "Check pending releases or save a new revision before submitting.");
-      return json({ id: release, state: "pending" }, 201);
+        .bind(
+          uuid(),
+          user.name,
+          now,
+          game ? "approved" : "pending",
+          game ? "system:game-publish" : null,
+          game ? now : null,
+          id,
+          user.id,
+          draft.revision,
+          object_key,
+          draft.kind,
+        )
+        .first();
+      if (!release) fail(409, "Check pending releases or save a new revision before sharing.");
+      return json(release, 201);
     }
     if (req.method === "DELETE" && !action) {
       const data = await body(req);
@@ -288,6 +311,20 @@ async function api(req, env, url) {
   if (resource === "submissions" && id && action === "withdraw" && req.method === "POST") {
     if (!(await db.prepare(withdraw).bind(id, user.id).run()).meta.changes) missing();
     return json({ state: "withdrawn" });
+  }
+  if (resource === "submissions" && id && action === "remove" && req.method === "POST" && user.admin) {
+    // Discover falls back to earlier public versions, so take down the whole game.
+    const removed = await db
+      .prepare(
+        `UPDATE submissions SET state='rejected', reviewer_id=?, reviewed_at=?
+        WHERE state='approved' AND kind='game' AND draft_id=(
+          SELECT draft_id FROM submissions WHERE id=? AND state='approved' AND kind='game'
+        )`,
+      )
+      .bind(user.id, Date.now(), id)
+      .run();
+    if (!removed.meta.changes) missing();
+    return json({ removed: removed.meta.changes });
   }
   if (resource === "review" && user.admin) {
     if (get && !id)
@@ -315,7 +352,7 @@ async function api(req, env, url) {
     if (req.method === "POST") {
       const { state } = await body(req);
       if (!["rejected", "approved"].includes(state)) fail(422, "Choose Approve or Reject.");
-      if (state === "approved") validate(await read(env, row.object_key), true);
+      if (state === "approved") validate(await read(env, row.object_key), true, row.description);
       if (
         !(
           await db

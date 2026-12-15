@@ -3,7 +3,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 import { local } from "../scripts/local.js";
 
-test("Community supports editing, review, sharing and withdrawal in separate sessions", async (t) => {
+test("Games publish immediately and apps wait for review across separate sessions", async (t) => {
   const { origin, sessions, close } = await local();
   t.after(close);
   const browser = await chromium.launch({
@@ -73,18 +73,16 @@ test("Community supports editing, review, sharing and withdrawal in separate ses
   assert.equal(await creator.evaluate(() => localStorage.getItem("blockloom.draft.v1")), null);
   await creator.locator("#back").click();
   await click(creator, "Publish");
+  await creator.getByText("Publish game?", { exact: true }).waitFor();
   await creator.getByRole("checkbox").check();
-  await click(creator, "Submit");
-  await creator.getByText("v2 · pending").waitFor();
-
-  const reviewer = await visit("reviewer");
-  await reviewer.getByRole("link", { name: "Review", exact: true }).click();
-  await click(reviewer, "Approve");
-  await click(reviewer.locator("dialog"), "Approve");
-  await reviewer.getByText("All caught up").waitFor();
+  await click(creator, "Publish now");
+  await creator.getByText("v2 · published").waitFor();
+  const share = await creator.getByRole("link", { name: "Share", exact: true }).getAttribute("href");
 
   const visitor = await visit();
   await visitor.getByText("Blue sky").click();
+  assert.equal(visitor.url(), origin + share);
+  assert.equal(await visitor.getByRole("button", { name: "Remove game" }).count(), 0);
   await click(visitor, "Play");
   await visitor.getByRole("button", { name: "Stop", exact: true }).waitFor();
   await visitor.getByLabel("Playing project").waitFor();
@@ -111,17 +109,45 @@ test("Community supports editing, review, sharing and withdrawal in separate ses
     () => document.querySelector("dialog input:not([type=file])")?.value === "Blue sky",
   );
   await creator.getByLabel("Title").fill("Imported copy");
+  await creator.getByRole("combobox", { name: "Type" }).selectOption("app");
   await click(creator.locator("dialog"), "Upload");
   await creator.getByText("Imported copy").waitFor();
   await click(creator, "Game");
   await creator.getByText("WebGL2", { exact: true }).waitFor();
   assert.equal(await field.inputValue(), "72");
+  await creator.locator("#back").click();
+  await click(creator, "Submit for review");
+  await creator.getByRole("checkbox").check();
+  await click(creator, "Submit");
+  await creator.getByText("v1 · pending").waitFor();
+  const reviewer = await visit("reviewer");
+  assert.equal(await reviewer.getByText("Imported copy").count(), 0);
+  await reviewer.getByRole("link", { name: "Review", exact: true }).click();
+  await click(reviewer, "Approve");
+  await click(reviewer.locator("dialog"), "Approve");
+  await reviewer.getByText("All caught up").waitFor();
   await visitor.goto(origin);
+  await visitor.getByText("Imported copy").waitFor();
   await visitor.getByText("Sunset Hop").click();
   await visitor.getByText("WebGL2", { exact: true }).waitFor();
   await click(visitor, "Play");
   await visitor.getByText("Stop", { exact: true }).waitFor();
   await click(visitor, "Stop");
   assert.equal(await visitor.evaluate(() => localStorage.getItem("blockloom.draft.v1")), null);
+
+  const game = creator.locator("article").filter({ hasText: "Blue sky" });
+  await click(game, "Details");
+  await click(creator, "Save details");
+  await click(game, "Publish");
+  await creator.getByRole("checkbox").check();
+  await click(creator, "Publish now");
+  await creator.getByText("v3 · published").waitFor();
+  const next = await game.getByRole("link", { name: "Share", exact: true }).getAttribute("href");
+  await reviewer.goto(origin + next);
+  await click(reviewer, "Remove game");
+  await click(reviewer.locator("dialog"), "Remove game");
+  await reviewer.getByText("Starter projects", { exact: true }).waitFor();
+  await visitor.goto(origin + next);
+  await visitor.getByText("Unable to open projects").waitFor();
   assert.deepEqual(errors, []);
 });

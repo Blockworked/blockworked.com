@@ -112,9 +112,7 @@ function projectForm(source) {
   }
   const editing = Boolean(source?.id);
   const action = editing ? "Save details" : upload ? "Upload" : "Create project";
-  fields.push(
-    el("p", "", "Your draft is private. Sharing a revision requires a separate submission and review."),
-  );
+  fields.push(el("p", "", "Saving keeps your draft private. You can share it later from My projects."));
   modal(
     editing ? "Edit details" : upload ? "Upload project" : "New project",
     fields,
@@ -176,14 +174,23 @@ function gallery(items) {
   return el("div", "gallery", ...items);
 }
 function releaseRow(release) {
-  const row = el("div", "line", el("span", "", "v" + release.revision + " · " + release.state));
+  const status = release.state === "approved" ? "published" : release.state;
+  const row = el("div", "line", el("span", "", "v" + release.revision + " · " + status));
   if (release.state === "approved") row.append(link("Share", "share-2", share(release.id), "button"));
   if (["pending", "approved"].includes(release.state))
     row.append(
       button("Withdraw", "x", () => {
         modal(
           "Withdraw revision " + release.revision + "?",
-          [el("p", "", "The link to this revision will stop working. Other approved revisions stay public.")],
+          [
+            el(
+              "p",
+              "",
+              release.state === "pending"
+                ? "This cancels the review request."
+                : "The link to this revision will stop working. Other published revisions stay public.",
+            ),
+          ],
           "Withdraw",
           "x",
           async () => {
@@ -205,10 +212,14 @@ function privateCard(item) {
     button("Details", "settings", () => projectForm(item)),
   );
   const actions = node.querySelector(".buttons");
-  if (!item.releases.some((r) => r.revision === item.revision || r.state === "pending")) {
-    const consent = Object.assign(el("input"), { type: "checkbox", required: true });
+  const game = item.kind === "game";
+  // Creators can explicitly publish a game already waiting in the old review queue.
+  const current = item.releases.find((r) => r.revision === item.revision);
+  const pending = item.releases.find((r) => r.state === "pending");
+  if ((!current && !pending) || (game && current?.state === "pending")) {
     actions.append(
-      button("Publish", "upload", () => {
+      button(game ? "Publish" : "Submit for review", "upload", () => {
+        const consent = Object.assign(el("input"), { type: "checkbox", required: true });
         const check = el(
           "label",
           "consent",
@@ -216,24 +227,28 @@ function privateCard(item) {
           "I agree to share the complete project source, including scripts, comments and data.",
         );
         modal(
-          "Submit for review",
+          game ? "Publish game?" : "Submit for review",
           [
             el("p", "", item.title + " · Revision " + item.revision),
             el(
               "p",
               "",
-              "After approval anyone can download this version with your display name. Remove personal information and secrets first. Future edits stay private.",
+              (game
+                ? "Anyone can play and download this version immediately."
+                : "After approval, anyone can open and download this version.") +
+                " Your display name will be public. Remove personal information and secrets first. Future edits stay private.",
             ),
             check,
           ],
-          "Submit",
+          game ? "Publish now" : "Submit",
           "upload",
           async () => {
-            await api("projects/" + item.id + "/submit", "POST", {
+            await api("projects/" + item.id + (game ? "/publish" : "/submit"), "POST", {
               revision: item.revision,
               shareSource: consent.checked,
             });
             await mine();
+            if (game) notice("Game published. Choose Share to open its public page.");
           },
         );
       }),
@@ -281,7 +296,7 @@ async function mine() {
   main.replaceChildren(
     heading(
       "My projects",
-      "Only you can open your drafts. Submit a revision to share it.",
+      "Drafts are private. Games publish immediately. Apps go through review.",
       local,
       button("Upload", "file-up", () => projectForm("upload")),
     ),
@@ -361,6 +376,35 @@ async function shared(id) {
     "primary",
   );
   window.addEventListener("pagehide", () => controller?.abort(), { once: true });
+  const moderation = [];
+  if (session.user?.admin && item.kind === "game") {
+    moderation.push(
+      button(
+        "Remove game",
+        "trash-2",
+        () => {
+          modal(
+            "Remove “" + item.title + "”?",
+            [
+              el(
+                "p",
+                "",
+                "All published game revisions will leave Discover and their links will stop working. The creator keeps the private draft.",
+              ),
+            ],
+            "Remove game",
+            "trash-2",
+            async () => {
+              await api("submissions/" + item.id + "/remove", "POST", {});
+              location.replace("/");
+            },
+            "danger",
+          );
+        },
+        "danger",
+      ),
+    );
+  }
   main.replaceChildren(
     link("Discover", "arrow-left", "/", "quiet"),
     el(
@@ -382,6 +426,7 @@ async function shared(id) {
             await navigator.clipboard.writeText(location.origin + share(id));
             notice("Link copied.");
           }),
+          ...moderation,
         ),
         el("p", "dim", "Review downloaded source before opening it in the desktop editor."),
       ),
