@@ -32,7 +32,7 @@ export function openGame() {
   location.assign("/studio?view=game");
 }
 export function previewOnly() {
-  return !document.getElementById("status");
+  return typeof document === "undefined" || !document.getElementById("status");
 }
 
 export function studioState(undo, redo, modal) {

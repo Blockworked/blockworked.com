@@ -1,0 +1,41 @@
+.director {
+  display: grid;
+  gap: 5px;
+}
+.director summary {
+  display: list-item;
+  list-style-position: inside;
+  padding-inline: 8px;
+  font-weight: 600;
+  padding-block: 5px;
+  cursor: pointer;
+}
+.director summary:hover {
+  color: var(--accent);
+}
+.game-properties .director fieldset {
+  padding: 5px 0 8px;
+  gap: 7px;
+}
+.director button {
+  padding: 4px;
+  min-width: 0;
+}
+.director span {
+  color: var(--dim);
+}
+.director canvas {
+  width: 100%;
+  border-radius: 6px;
+  background: var(--field);
+  cursor: crosshair;
+  touch-action: none;
+}
+.director-stamps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.director-values {
+  display: contents;
+}

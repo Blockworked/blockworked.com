@@ -1,3 +1,6 @@
+import {mountNormals} from "./normals.js";
+import {markMaterial} from "./materials.js";
+import {mountMaterialAssets} from "./material-inspector.js";
 import {mountGraph} from "./graph-editor.js";
 import {defaults} from "./surface-defaults.js";
 
@@ -9,6 +12,10 @@ const select=(name,title,options)=>`<label class="game-wide">${title}<select nam
 
 export function mountSurfaces(options) {
   const {fields,change,selected}=options;
+  const editMaterial=edit=>change(next=>{
+    edit(next);
+    markMaterial(next.project,selected(next));
+  });
   const panel=document.createElement("div");
   panel.className="actor-surface";
   fields.after(panel);
@@ -33,7 +40,8 @@ export function mountSurfaces(options) {
     group.onkeydown=e=>{ if(e.key==="Enter")e.target.blur(); };
     group.onchange=({target})=>{
       if(!target.reportValidity())return;
-      change(next=>{
+      const update=type==="Material"?editMaterial:change;
+      update(next=>{
         const actor=selected(next), name=target.name;
         if(name==="enabled"){
           if(!target.checked) actor.components=actor.components.filter(c=>c.component!==type);
@@ -60,8 +68,13 @@ export function mountSurfaces(options) {
   const custom=new Option("Shader graph","Graph");
   custom.hidden=true;
   groups.Material.elements.effect.add(custom);
-  const inspectGraph=mountGraph(groups.Material,options);
-  return (actor,running)=>{
+  const materialOptions={...options,change:editMaterial};
+  const inspectGraph=mountGraph(groups.Material,materialOptions);
+  const inspectNormals=mountNormals(groups.Material,materialOptions);
+  const inspectAssets=mountMaterialAssets(groups.Material,options);
+  const inspect=(actor,running)=>{
+    inspectAssets(actor,running);
+    inspectNormals(actor,running);
     inspectGraph(actor,running);
     for(const [type,group] of Object.entries(groups)) {
       const part=get(actor,type)?.[type.toLowerCase()];
@@ -78,4 +91,6 @@ export function mountSurfaces(options) {
       }
     }
   };
+  inspect.dispose=inspectNormals.dispose;
+  return inspect;
 }

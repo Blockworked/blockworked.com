@@ -1,0 +1,31 @@
+.game-properties .prefab-box {
+  display: block;
+  padding-bottom: 8px;
+}
+.prefab-box summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.prefab-box summary:hover {
+  color: var(--accent);
+}
+.prefab-box details > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block: 5px;
+}
+.prefab-box span {
+  flex: 1;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.prefab-box button {
+  height: 26px;
+}

@@ -117,10 +117,13 @@ export async function createScene(canvas) {
       const v = component(actor, "Look").visual;
       const p = component(actor, "Place").placement;
       const terrain = component(actor, "Terrain")?.terrain;
-      const shader = component(actor, "Material")?.material.shader;
+      const material = component(actor, "Material")?.material;
+      const shader = material?.shader;
       const model = v.shape === "Model";
       const m = v.tilemap;
       const texture = m && sheets.texture(m, resources);
+      const topDown = !!(terrain || model || m);
+      const normals = material?.normal_texture && sheets.normal(material.normal_texture, resources, topDown);
 
       const key = [
         v.shape,
@@ -129,6 +132,7 @@ export async function createScene(canvas) {
         v.radius,
         v.height,
         v.size,
+        normals?.id,
         JSON.stringify(shader),
         terrain && JSON.stringify([terrain.size, terrain.height, terrain.layers, terrain.grass]),
       ].join("/");
@@ -155,6 +159,10 @@ export async function createScene(canvas) {
               ? modelGeometry(v, resources)
               : geometry(v);
         mesh = new Mesh(geo, materialFor(actor, v, terrain, resources));
+        if (normals && geo.attributes.uv) {
+          mesh.material.normalMap = normals;
+          if (topDown) mesh.material.normalScale.y = -1;
+        }
         if (terrain) updateGrass(mesh, terrain);
         mesh.name = id;
         mesh.userData.key = key;
@@ -270,7 +278,7 @@ export async function createScene(canvas) {
       tracer = null;
     }
     updateShadows();
-    env.draw(world, filter);
+    animated = env.draw(world, filter, plugin_resources, sun) || animated;
   }
   function cast(x, y) {
     const rect = canvas.getBoundingClientRect();
@@ -312,6 +320,12 @@ export async function createScene(canvas) {
         normal: h.face.normal.toArray(),
         project: (local) => vector(local).applyMatrix4(h.object.matrixWorld).project(camera).toArray(),
       };
+    },
+    groundPoint(x, y) {
+      const { origin, direction } = cast(x, y).ray;
+      if (Math.abs(direction.y) < 1e-7) return;
+      const t = -origin.y / direction.y;
+      if (t > 0) return [origin.x + t * direction.x, origin.z + t * direction.z];
     },
     tilePoint: (event, id, map) => tilePoint(cast(event.clientX, event.clientY).ray, meshes.get(id), map),
     terrainPoint: (event, id) => terrainPoint(cast(event.clientX, event.clientY), meshes.get(id)),

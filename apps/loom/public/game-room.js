@@ -5,6 +5,7 @@ import {
   cameraViews,
   validTransformTail,
   validEnvironmentRow,
+  applyDirector,
 } from "./scene-frame.js";
 import { icon } from "./icons.js";
 import { playShared, playerView } from "./player.js";
@@ -133,7 +134,7 @@ function applyFrame(actors, rows, threeD, source) {
   return true;
 }
 
-function gamepad(pad, canvas, signal, send) {
+function gamepad(pad, scene, signal, send) {
   const held = new Map();
   const buttons = new Map();
   const options = { signal };
@@ -199,7 +200,7 @@ function gamepad(pad, canvas, signal, send) {
         if (event.button !== 0) return;
         event.preventDefault();
         node.setPointerCapture(event.pointerId);
-        canvas.focus({ preventScroll: true });
+        scene.querySelector("canvas")?.focus({ preventScroll: true });
         down(event.pointerId, key);
       },
       options,
@@ -209,7 +210,7 @@ function gamepad(pad, canvas, signal, send) {
       "click",
       (event) => {
         if (event.detail !== 0) return;
-        canvas.focus({ preventScroll: true });
+        scene.querySelector("canvas")?.focus({ preventScroll: true });
         down(node, key);
         up(node);
       },
@@ -218,17 +219,27 @@ function gamepad(pad, canvas, signal, send) {
     buttons.set(key, node);
   }
   pad.replaceChildren(...buttons.values());
-  canvas.addEventListener(
+  // Scene changes can replace the canvas. Keep the controls on its stable parent.
+  scene.addEventListener(
     "keydown",
     (event) => {
+      if (!event.target.matches("canvas")) return;
       if (event.ctrlKey || event.metaKey || event.altKey || !buttons.has(event.code)) return;
       event.preventDefault();
       if (!event.repeat) down(event.code, event.code);
     },
     options,
   );
-  canvas.addEventListener("keyup", (event) => up(event.code), options);
-  canvas.addEventListener("blur", clear, options);
+  scene.addEventListener("keyup", (event) => up(event.code), options);
+  scene.addEventListener(
+    "focusout",
+    () => {
+      queueMicrotask(() => {
+        if (!signal.aborted && document.activeElement !== scene.querySelector("canvas")) clear();
+      });
+    },
+    options,
+  );
   window.addEventListener("blur", clear, options);
   document.addEventListener("visibilitychange", clear, options);
   signal.addEventListener("abort", () => {
@@ -317,7 +328,6 @@ export function openGameRoom({ main, item, room, csrf, share, tracing }) {
     let nextFrame = 0,
       lastFrame;
     let keys, drawGuest, pending;
-    const threeD = item.project.world.mode === "ThreeD";
     const sources = item.project.scenes;
     const sendsTracing = usesTracing(item.project);
     let sceneIndex = sources.findIndex((s) => s.id === item.project.default_scene);
@@ -328,20 +338,30 @@ export function openGameRoom({ main, item, room, csrf, share, tracing }) {
     function receive(message) {
       const index = message.scene ?? 0;
       if (!Number.isInteger(index) || !sources[index]) return false;
-      if (index !== sceneIndex) {
-        actors = copy(index);
-        world = structuredClone(sources[index].world);
-        sceneIndex = index;
-      }
-      if (threeD && message.environment !== undefined) {
-        if (!validEnvironmentRow(message.environment) || (!sendsTracing && message.environment.length > 3))
+      const source = sources[index];
+      const threeD = source.world.mode === "ThreeD";
+      const nextActors = index === sceneIndex ? actors : copy(index);
+      const nextWorld = index === sceneIndex ? world : structuredClone(source.world);
+      if (message.environment !== undefined) {
+        if (
+          !threeD ||
+          !validEnvironmentRow(message.environment) ||
+          (!sendsTracing && message.environment.length >= 6)
+        )
           return false;
-        const rt = world.lighting.ray_tracing;
-        if (message.environment.length === 6)
+        if (message.environment.length % 3 === 1 && !applyDirector(nextWorld, ...message.environment.at(-1)))
+          return false;
+        const rt = nextWorld.lighting.ray_tracing;
+        if (message.environment.length >= 6)
           [rt.enabled, rt.bounces, rt.samples] = message.environment.slice(3);
-        [world.post.exposure_ev, world.fog.height.enabled, world.fog.height.distance] = message.environment;
+        [nextWorld.post.exposure_ev, nextWorld.fog.height.enabled, nextWorld.fog.height.distance] =
+          message.environment;
       }
-      return applyFrame(actors, message.actors, threeD, sources[sceneIndex].actors);
+      if (!applyFrame(nextActors, message.actors, threeD, source.actors)) return false;
+      sceneIndex = index;
+      actors = nextActors;
+      world = nextWorld;
+      return true;
     }
     function update() {
       if (!ready) return;
@@ -389,6 +409,7 @@ export function openGameRoom({ main, item, room, csrf, share, tracing }) {
             )
               return;
             nextFrame = now + 1000 / 15;
+            const threeD = sources[index].world.mode === "ThreeD";
             const data = JSON.stringify({
               type: "frame",
               ...(sources.length > 1 ? { scene: index } : {}),
@@ -405,6 +426,7 @@ export function openGameRoom({ main, item, room, csrf, share, tracing }) {
                             world.lighting.ray_tracing.samples,
                           ]
                         : []),
+                      ...(world.directorFrame ? [world.directorFrame] : []),
                     ],
                   }
                 : {}),
@@ -417,7 +439,7 @@ export function openGameRoom({ main, item, room, csrf, share, tracing }) {
           fail: (message) => disconnect(message),
         });
         if (signal.aborted) return;
-        keys = gamepad(pad, scene.querySelector("canvas"), signal);
+        keys = gamepad(pad, scene, signal);
       } else {
         const view = playerView(scene, item.project, signal, () =>
           disconnect("Graphics device lost. Reload to reconnect."),
@@ -429,9 +451,9 @@ export function openGameRoom({ main, item, room, csrf, share, tracing }) {
         pending = null;
         drawGuest();
         const resize = new ResizeObserver(drawGuest);
-        resize.observe(view.canvas);
+        resize.observe(view.root);
         signal.addEventListener("abort", () => resize.disconnect());
-        gamepad(pad, view.canvas, signal, (message) => {
+        gamepad(pad, scene, signal, (message) => {
           if (active && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
         });
         view.canvas.focus({ preventScroll: true });

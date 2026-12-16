@@ -37,22 +37,23 @@ function visual(row, threeD) {
 function relayInput(message, game, seat) {
   const multiScene = seat === 0 && game.scenes;
   if (!message) return null;
-  const environment = seat === 0 && game.threeD && Object.hasOwn(message, "environment");
-  if (Object.keys(message).length !== 2 + Number(Boolean(multiScene)) + Number(Boolean(environment)))
-    return null;
-  if (environment && !validEnvironmentRow(message.environment)) return null;
   if (seat === 0) {
     if (
       multiScene &&
       (!Number.isInteger(message.scene) || message.scene < 0 || message.scene >= game.scenes.length)
     )
       return null;
+    // Older rooms have only the project-wide dimension.
+    const threeD = multiScene ? (game.scene3d?.[message.scene] ?? game.threeD) : game.threeD;
+    const environment = Object.hasOwn(message, "environment");
+    if (Object.keys(message).length !== 2 + Number(Boolean(multiScene)) + Number(environment)) return null;
+    if (environment && (!threeD || !validEnvironmentRow(message.environment))) return null;
     const { actors } = message;
     if (
       message.type === "frame" &&
       Array.isArray(actors) &&
       actors.length === (multiScene ? game.scenes[message.scene] : game.actors) &&
-      actors.every((row) => visual(row, game.threeD))
+      actors.every((row) => visual(row, threeD))
     )
       return {
         type: "frame",
@@ -64,6 +65,7 @@ function relayInput(message, game, seat) {
     const { keys } = message;
     if (
       message.type === "input" &&
+      Object.keys(message).length === 2 &&
       Array.isArray(keys) &&
       keys.length <= allowedKeys.size &&
       keys.every((key) => allowedKeys.has(key)) &&

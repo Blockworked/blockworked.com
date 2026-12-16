@@ -1,17 +1,27 @@
+import { readImage } from "./image-import.js";
+import { projectBytes, totalArea } from "./limits.js";
+import { modePicker, modeLabel, sceneMode } from "./scenes.js";
+import { openScriptDraft } from "./script-draft.js";
+import { mountReview } from "./import-review.js";
+import { importMaterial, linkMaterial, materialId } from "./materials.js";
+import { linkEnvironment } from "./director-links.js";
+import { instantiatePrefab, prefabScenes } from "./prefab.js";
 import { checkFolder, folderPath, moveAsset, reimport } from "./asset-folders.js";
 import { applyRig, linkRigs, readRig, rigFrame } from "./rig.js";
+import {
+  addSoundBlocks,
+  audioDuration,
+  audioTypes,
+  readAudio,
+  renameSound,
+  soundPreview,
+  soundSlots,
+  waveform,
+} from "./audio.js";
 import { addTilemap } from "./tilemap.js";
 import { icon } from "./icons.js";
 import { element as el, notice } from "./ui.js";
-import {
-  library,
-  libraryRecord,
-  meshRecord,
-  pack,
-  unpack,
-  pruneModels,
-  validateModels,
-} from "./model-data.js";
+import { library, libraryRecord, meshRecord, unpack, pruneModels, validateModels } from "./model-data.js";
 import { spriteCanvas, drawRig } from "./clips.js";
 
 const get = (actor, type) => actor.components.find((c) => c.component === type);
@@ -27,6 +37,7 @@ export function inventory(project) {
     entries.set(id, {
       id,
       scene: scene.id,
+      mode: scene.world.mode,
       name: scene.name,
       kind: "Scene",
       folder: "scenes",
@@ -40,15 +51,23 @@ export function inventory(project) {
       id,
       ...data,
       directory: id.startsWith("folder-"),
-      kind: id.startsWith("folder-")
-        ? "Folder"
-        : data.rig
-          ? "Skeleton"
-          : data.colors
-            ? "Palette"
-            : data.pixels
-              ? "Image"
-              : "Model",
+      kind: data.prefab
+        ? "Prefab"
+        : data.environment
+          ? "Environment"
+          : data.material
+            ? "Material"
+            : data.audio
+              ? "Audio"
+              : id.startsWith("folder-")
+                ? "Folder"
+                : data.rig
+                  ? "Skeleton"
+                  : data.colors
+                    ? "Palette"
+                    : data.pixels
+                      ? "Image"
+                      : "Model",
       uses: 0,
     });
   }
@@ -73,23 +92,45 @@ export function inventory(project) {
     if (entry.rig)
       for (const image of new Set(Object.values(entry.images)))
         reference(image, { asset: entry.id, label: entry.name });
+    reference(entry.material?.material.normal_texture, { asset: entry.id, label: entry.name });
     if (entry.folder) {
       const folder = entries.get(entry.folder);
       if (folder) folder.uses = (folder.uses ?? 0) + 1;
     }
   }
+  const sounds = new Map([...entries.values()].filter((v) => v.audio).map((v) => [v.name, v.id]));
   const materials = new Map();
-  for (const scene of project.scenes)
+  for (const scene of project.scenes) {
+    reference(scene.world.environment?.source?.path, { scene: scene.id, label: scene.name });
+    for (const [i, layer] of (scene.world.cloud_layers ?? []).entries()) {
+      const ref = { scene: scene.id, label: scene.name + " / Cloud layer " + (i + 1) };
+      reference(layer.coverage_texture, ref);
+      reference(layer.flow_map, ref);
+    }
+  }
+  for (const scene of [...project.scenes, ...prefabScenes(project)])
     for (const a of scene.actors) {
       const visual = get(a, "Look").visual;
-      const ref = { scene: scene.id, actor: a.id, label: scene.name + " / " + a.name };
+      const ref = saved[scene.id]
+        ? { asset: scene.id, label: scene.name }
+        : { scene: scene.id, actor: a.id, label: scene.name + " / " + a.name };
+      reference(get(a, "Prefab")?.prefab.source.path, ref);
       reference(get(a, "Animation")?.animation.rig, ref);
+      if (sounds.size)
+        for (const sound of new Set(soundSlots(a).map((slot) => slot.value.trim())))
+          reference(sounds.get(sound), ref);
       const entry = entries.get(visual.tilemap?.tileset ?? visual.path);
       if (entry) {
         if (!entry.uses && !saved[entry.id]) Object.assign(entry, { name: a.name, scale: visual.scale });
         reference(entry.id, ref);
       }
       const material = get(a, "Material");
+      reference(material?.material.normal_texture, ref);
+      if (materialId(material)) {
+        reference(materialId(material), ref);
+        continue;
+      }
+      if (ref.asset) continue;
       if (!material || (!visual.color && !visual.tint)) continue;
       const color = visual.color ?? visual.tint;
       const hash = JSON.stringify([material, color]);
@@ -103,7 +144,22 @@ export function inventory(project) {
   return entries;
 }
 
+function assetMode(entry) {
+  if (entry.prefab) return entry.mode;
+  if (entry.rig) return "TwoD";
+  if (entry.model || entry.material || entry.environment) return "ThreeD";
+}
+
+function sceneRequirement(entry, mode) {
+  const required = assetMode(entry);
+  return required && required !== mode ? "Open a " + modeLabel(required) + " scene to use this asset." : "";
+}
+
 export function applyAsset(draft, entry, target = draft.selected_actor) {
+  const reason = sceneRequirement(entry, draft.project.world.mode);
+  if (reason) throw Error(reason);
+  if (entry.prefab) return instantiatePrefab(draft, entry.id);
+  if (entry.environment) return linkEnvironment(draft.project, entry.id);
   const actor = draft.project.actors.find((a) => a.id === target);
   if (!actor) throw Error("Select an actor first.");
   if (get(actor, "Terrain")) throw Error("Choose an actor without terrain.");
@@ -113,6 +169,11 @@ export function applyAsset(draft, entry, target = draft.selected_actor) {
     applyRig(draft, actor, entry);
   } else if (entry.material) {
     if (look.visual.shape === "Image" || look.visual.tilemap) throw Error("Select a 3D actor first.");
+    if (entry.id.startsWith("surface-")) {
+      linkMaterial(draft.project, actor, entry.id);
+      draft.selected_actor = target;
+      return;
+    }
     actor.components = actor.components.filter((c) => c.component !== "Material");
     actor.components.push(structuredClone(entry.material));
     look.visual[look.visual.shape === "Model" ? "tint" : "color"] = entry.color;
@@ -148,55 +209,55 @@ export function applyAsset(draft, entry, target = draft.selected_actor) {
   draft.selected_actor = target;
 }
 
-async function readFile(file, threeD, wasm) {
-  if (file.size > 8 * 1024 * 1024) throw Error("Choose a file under 8 MiB.");
+async function readFile(file, threeD, wasm, budget) {
+  const imageFile = /\.(png|jpg|jpeg|webp)$/i.test(file.name);
+  if (imageFile && file.size > 32 * 1024 * 1024) throw Error("Choose an image under 32 MiB.");
+  if (!imageFile && file.size > 8 * 1024 * 1024) throw Error("Choose a file under 8 MiB.");
   const name =
     file.name
       .replace(/\.[^.]+$/, "")
       .replace(/[\x00-\x1f\\/]/g, " ")
       .trim()
       .slice(0, 64) || "Untitled";
+  if (/\.(wav|ogg|flac|mp3)$/i.test(file.name))
+    return { id: key("audio"), data: await readAudio(file, name) };
   if (/\.gpl$/i.test(file.name)) {
     if (file.size > 128 * 1024) throw Error("Choose a palette under 128 KiB.");
     const listing = JSON.parse((await wasm()).import_palette(await file.text()));
     return { id: key("palette"), data: { name, colors: listing.colors.map((c) => c.hex) } };
   }
+  if (threeD && /\.blockmaterial$/i.test(file.name)) return importMaterial(file, name);
   if (threeD && /\.(obj|glb)$/i.test(file.name)) {
     const { importGeometry } = await import("./renderer3d.js");
     const { model, scale } = await importGeometry(file.name, await file.arrayBuffer());
     return { id: key("mesh"), data: { name, scale }, model };
   }
   if (!threeD && /\.json$/i.test(file.name)) return { id: key("rig"), data: await readRig(file, name, wasm) };
-  if (!/\.(png|jpg|jpeg|webp)$/i.test(file.name))
-    throw Error(
-      threeD ? "Choose an image, OBJ, GLB or GPL file." : "Choose an image, skeleton JSON or GPL file.",
-    );
-  const image = await createImageBitmap(file);
-  try {
-    const { width, height } = image;
-    if (Math.max(width, height) > 1024 || width * height > 262144)
-      throw Error("Use a smaller image, up to 512 × 512 pixels or an equivalent strip.");
-    const canvas = new OffscreenCanvas(width, height);
-    const ctx = canvas.getContext("2d");
-    ctx.drawImage(image, 0, 0);
-    return {
-      id: key("image"),
-      data: { name, width, height, pixels: pack(ctx.getImageData(0, 0, width, height).data) },
-    };
-  } finally {
-    image.close();
-  }
+  if (!imageFile) throw Error("Choose an image, sound, palette, or a supported scene asset.");
+  return { id: key("image"), data: { name, ...(await readImage(file, budget)) } };
 }
 
 // A bounded isometric thumbnail avoids creating a second GPU device per asset.
 function preview(entry, entries) {
   if (entry.directory) return icon("folder-open");
   if (entry.scene) return icon("layout-panel-left");
+  if (entry.prefab) return icon("blocks");
   if (entry.pixels) return spriteCanvas(entry);
   const canvas = el("canvas");
   canvas.width = 144;
   canvas.height = 96;
   const ctx = canvas.getContext("2d");
+  if (entry.environment) {
+    const { sky, background } = entry.environment;
+    const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    gradient.addColorStop(0, sky.gradient.top);
+    gradient.addColorStop(0.6, sky.gradient.middle);
+    gradient.addColorStop(1, sky.gradient.bottom);
+    ctx.fillStyle = sky.kind === "Gradient" ? gradient : background;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas;
+  }
+  if (entry.audio) return waveform(canvas, entry);
   if (entry.rig) {
     if (Object.values(entry.images).some((id) => !id)) return icon("blocks");
     const bounds = rigFrame(entry, Object.fromEntries(entries));
@@ -278,6 +339,8 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
       <button data-folder aria-label="New folder" title="New folder"><span>New folder</span></button>
       <button data-scene aria-label="New scene" title="New scene"><span>New scene</span></button>
       <button data-import aria-label="Import" title="Import"><span>Import</span></button><input hidden multiple type="file" aria-label="Asset files">
+      <button data-script aria-label="Rust script" title="Rust script"></button>
+      <button data-review aria-label="Review imports" title="Review imports"></button><input hidden multiple type="file" data-sources aria-label="Compare source files">
       <input type="search" placeholder="Search assets" aria-label="Search assets">
       <select aria-label="Filter assets"><option value="">All types</option></select>
       <button data-layout></button><span class="asset-size"></span>
@@ -306,6 +369,18 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
     input = find('[type="file"]');
   const use = find("[data-use]"),
     remove = find("[data-remove]");
+  const sound = soundPreview(use);
+  const addSound = el("button", "", "Add sound blocks");
+  addSound.hidden = true;
+  find("[data-map]").after(addSound);
+  addSound.onclick = () => {
+    try {
+      const entry = entries.get(current);
+      if (entry?.audio) edit((next) => addSoundBlocks(next, entry));
+    } catch (e) {
+      notice(e.message);
+    }
+  };
   const toggle = el("button", "tool", icon("folder-open"), "Assets");
   toggle.id = "assets-toggle";
   toggle.setAttribute("aria-label", "Assets");
@@ -358,13 +433,28 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
     tray.hidden = !value;
     toggle.setAttribute("aria-expanded", String(value));
     if (value) refresh();
-    else endCreate();
+    else {
+      sound.stop();
+      endCreate();
+    }
   }
   toggle.onclick = () => display(!opened());
   find("[data-close]").append(icon("x"));
   find("[data-close]").onclick = () => display(false);
   remove.append(icon("trash-2"));
   const browse = find("[data-import]");
+  const script = find("[data-script]");
+  script.append(icon("code"));
+  script.onclick = openScriptDraft;
+  const review = find("[data-review]");
+  review.append(icon("refresh-cw"));
+  mountReview(tray, {
+    read: (file) => readFile(file, three, getWasm),
+    getEntries: () => entries,
+    getFolder: () => folder,
+    edit,
+    select: go,
+  });
   browse.prepend(icon("file-up"));
   browse.onclick = () => input.click();
   function edit(update) {
@@ -373,26 +463,46 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
     update(next);
     const p = next.project;
     linkRigs(p);
-    p.scenes.find((s) => s.id === p.active_scene).actors = p.actors;
+    Object.assign(
+      p.scenes.find((s) => s.id === p.active_scene),
+      { actors: p.actors, world: p.world },
+    );
     pruneModels(p);
-    if (new TextEncoder().encode(JSON.stringify(p)).length > 2097152)
-      throw Error("Project exceeds 2 MiB. Remove assets or use smaller files.");
+    if (new TextEncoder().encode(JSON.stringify(p)).length > projectBytes)
+      throw Error("Project exceeds 8 MiB. Remove assets or use smaller files.");
     const saved = Object.values(library(p));
     if (Object.keys(library(p)).filter((k) => !k.startsWith("folder-")).length > 64)
       throw Error("The tray holds up to 64 imports. Remove unused assets first.");
-    if (saved.reduce((sum, item) => sum + (item.pixels ? item.width * item.height : 0), 0) > 262144)
-      throw Error("The image budget is 262,144 pixels. Remove unused images or import smaller files.");
+    if (saved.reduce((sum, item) => sum + (item.pixels ? item.width * item.height : 0), 0) > totalArea)
+      throw Error("Images exceed 24 megapixels. Remove unused images or import smaller files.");
     validateModels(p);
     save(next);
   }
   async function importFiles(files, replacing) {
     if (!files.length || busy) return;
-    busy = browse.disabled = true;
+    busy = review.disabled = browse.disabled = true;
     try {
       if (files.length > 16) throw Error("Import up to 16 files at once.");
       const destination = folder === "scenes" ? "" : folder;
       const items = [];
-      for (const file of files) items.push(await readFile(file, three, getWasm));
+      const { project } = getDraft();
+      const saved = library(project);
+      const bytes = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
+      const budget = {
+        bytes: projectBytes - bytes(project) + (saved[replacing] ? bytes(saved[replacing]) : 0) - 4096,
+        area:
+          totalArea -
+          Object.entries(saved).reduce(
+            (sum, [id, v]) => sum + (v.pixels && id !== replacing ? v.width * v.height : 0),
+            0,
+          ),
+      };
+      for (const file of files) {
+        const item = await readFile(file, three, getWasm, budget);
+        items.push(item);
+        budget.bytes -= bytes(item) + 256;
+        if (item.data.pixels) budget.area -= item.data.width * item.data.height;
+      }
       if (!opened() || playing()) return;
       search.value = filter.value = "";
       edit(({ project }) => {
@@ -424,7 +534,7 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
       refresh();
     } finally {
       busy = false;
-      browse.disabled = folder === "scenes";
+      review.disabled = browse.disabled = folder === "scenes";
     }
   }
   input.onchange = () => {
@@ -443,6 +553,7 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
     try {
       const entry = inventory(getDraft().project).get(id);
       if (!entry || playing()) return;
+      if (entry.audio) return sound.toggle(entry);
       if (entry.directory) return go(id);
       if (entry.scene) {
         if (!entry.active) scene({ action: "open", id: entry.scene });
@@ -453,7 +564,8 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
         await game().loadPalette(entry);
       } else {
         edit((next) => applyAsset(next, entry, target));
-        if (entry.pixels || entry.rig) await showGame(true);
+        if (entry.pixels || entry.rig || entry.prefab || entry.environment || entry.material)
+          await showGame(true);
       }
     } catch (e) {
       notice(e.message ?? String(e));
@@ -468,7 +580,13 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
     if (!entries?.has(id)) return;
     e.preventDefault();
     const target = game()?.actorAt(e);
-    if (e.target.tagName === "CANVAS" && !target && !entries.get(id).colors)
+    if (
+      e.target.tagName === "CANVAS" &&
+      !target &&
+      !entries.get(id).colors &&
+      !entries.get(id).prefab &&
+      !entries.get(id).environment
+    )
       return notice("Drop onto an actor to apply this asset.");
     apply(id, target);
   });
@@ -514,6 +632,7 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
       edit(({ project }) => {
         const saved = library(project, true);
         saved[current] ??= { scale: entries.get(current).scale };
+        if (item.audio) renameSound(project, item.name, value);
         saved[current].name = value;
       });
     } catch (e) {
@@ -593,6 +712,8 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
   sceneButton.prepend(icon("layout-panel-left"));
   const bar = find(".asset-bar"),
     field = create.querySelector("input");
+  const mode = modePicker();
+  create.querySelector("label").after(mode);
   function endCreate() {
     bar.hidden = false;
     create.hidden = true;
@@ -601,6 +722,8 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
     bar.hidden = true;
     create.hidden = false;
     create.querySelector("span").textContent = isScene ? "Scene name" : "Folder name";
+    mode.hidden = !isScene;
+    mode.value = three ? "3d" : "2d";
     field.maxLength = isScene ? 100 : 64;
     field.value = "";
     field.focus();
@@ -609,7 +732,7 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
       try {
         const value = field.value.trim();
         if (isScene) {
-          scene({ action: "create", name: value });
+          scene({ action: "create", name: value, mode: sceneMode(mode) });
           go("scenes", "scene-" + getDraft().project.active_scene);
         } else {
           checkFolder(entries, value, folder);
@@ -643,21 +766,31 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
     folderPath(entries, id)
       .map((d) => d.name)
       .join(" / ");
-  const movable = (item) => !item.protected && !item.material && !item.scene;
+  const movable = (item) => !item.protected && !item.id.startsWith("material-") && !item.scene;
   function detail(item) {
     if (item.directory) return (item.uses ?? 0) + (item.uses === 1 ? " item" : " items");
     if (item.scene)
-      return item.count + (item.count === 1 ? " actor" : " actors") + (item.active ? " (open)" : "");
-    if (item.rig) return item.clips.length + " clips";
+      return (
+        modeLabel(item.mode) +
+        " / " +
+        item.count +
+        (item.count === 1 ? " actor" : " actors") +
+        (item.active ? " (open)" : "")
+      );
+    if (item.audio) return audioDuration(item);
+    if (item.rig) return "2D / " + item.clips.length + " clips";
     if (item.colors) return item.colors.length + " colors";
     if (item.pixels) return item.width + " × " + item.height;
-    if (item.model) return item.model.indices.reduce((n, s) => n + s.length, 0) / 12 + " triangles";
+    if (item.model) return "3D / " + item.model.indices.reduce((n, s) => n + s.length, 0) / 12 + " triangles";
+    if (assetMode(item)) return modeLabel(assetMode(item));
     return "";
   }
   function select(id) {
     current = id;
     const item = entries.get(id);
     info.hidden = !item;
+    addSound.hidden = !item?.audio;
+    sound.select(item);
     const panel = find(".asset-preview");
     const source = thumbnails.get(id)?.canvas;
     panel.hidden = source?.tagName !== "CANVAS";
@@ -677,20 +810,35 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
     for (const tile of list.children) tile.setAttribute("aria-pressed", String(tile.dataset.id === id));
     name.value = item.name;
     name.maxLength = item.scene ? 100 : 64;
-    name.readOnly = !!(item.material || item.protected);
+    name.readOnly = !!(item.id.startsWith("material-") || item.protected);
     info.querySelector("small").textContent = [item.kind, detail(item)].filter(Boolean).join("  /  ");
     newMap.hidden = !item.pixels;
-    use.textContent = item.directory
-      ? "Open folder"
-      : item.scene
-        ? "Open scene"
+    if (!item.audio)
+      use.textContent = item.prefab
+        ? "Place prefab"
+        : item.environment
+          ? "Apply to scene"
+          : item.directory
+            ? "Open folder"
+            : item.scene
+              ? "Open scene"
+              : item.colors
+                ? "Load palette"
+                : "Apply to actor";
+    const reason = sceneRequirement(item, three ? "ThreeD" : "TwoD");
+    use.title =
+      reason || (three && item.pixels && !selectedMap ? "Select a tilemap or use New tilemap." : "");
+    use.disabled = !!item.active || !!use.title;
+    reload.disabled = !!reason;
+    reload.title = reason || "Reimport";
+    reload.hidden = !(item.pixels || item.audio || item.colors || item.kind === "Model");
+    replacement.accept = item.audio
+      ? audioTypes
+      : item.pixels
+        ? ".png,.jpg,.jpeg,.webp"
         : item.colors
-          ? "Load palette"
-          : "Apply to actor";
-    use.disabled = !!item.active || !!(three && item.pixels && !selectedMap);
-    use.title = three && item.pixels && !selectedMap ? "Select a tilemap or use New tilemap." : "";
-    reload.hidden = !(item.pixels || item.colors || item.kind === "Model");
-    replacement.accept = item.pixels ? ".png,.jpg,.jpeg,.webp" : item.colors ? ".gpl" : ".obj,.glb";
+          ? ".gpl"
+          : ".obj,.glb";
     remove.hidden = !movable(item);
     remove.disabled = !!item.uses;
     remove.title = item.uses
@@ -727,7 +875,7 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
             if (ref.asset) return go(entries.get(ref.asset).folder ?? "", ref.asset);
             if (ref.scene !== getDraft().project.active_scene) scene({ action: "open", id: ref.scene });
             const next = getDraft();
-            if (next.selected_actor !== ref.actor) {
+            if (ref.actor && next.selected_actor !== ref.actor) {
               next.selected_actor = ref.actor;
               save(next);
             }
@@ -751,10 +899,12 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
     if (!entries.has(folder)) folder = "";
     for (const id of thumbnails.keys()) if (!entries.has(id)) thumbnails.delete(id);
     three = project.world.mode === "ThreeD";
-    input.accept = ".png,.jpg,.jpeg,.webp,.gpl," + (three ? ".obj,.glb" : ".json");
+    input.accept =
+      audioTypes + ",.png,.jpg,.jpeg,.webp,.gpl," + (three ? ".obj,.glb,.blockmaterial" : ".json");
     tray.inert = playing();
+    if (tray.inert) sound.stop();
     find(".asset-size").textContent =
-      Math.ceil(new TextEncoder().encode(JSON.stringify(project)).length / 1024) + " / 2048 KiB";
+      Math.ceil(new TextEncoder().encode(JSON.stringify(project)).length / 1024) + " / 8192 KiB";
     const selected = filter.value;
     filter.replaceChildren(
       new Option("All types", ""),
@@ -771,12 +921,16 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
     const tiles = [];
     up.hidden = !folder;
     folderButton.disabled = folder === "scenes";
-    browse.disabled = busy || folder === "scenes";
+    review.disabled = browse.disabled = busy || folder === "scenes";
     for (const item of entries.values()) {
       if (!global && (item.folder ?? "") !== folder) continue;
       if (filter.value && item.kind !== filter.value) continue;
       if (q && !(item.name + " " + item.kind).toLowerCase().includes(q)) continue;
-      const fingerprint = item.rig ? JSON.stringify(item.images) : (item.color ?? item.scale?.join());
+      const fingerprint = item.environment
+        ? JSON.stringify(item.environment.sky) + item.environment.background
+        : item.rig
+          ? JSON.stringify(item.images)
+          : (item.color ?? item.scale?.join());
       if (!thumbnails.has(item.id) || thumbnails.get(item.id).fingerprint !== fingerprint)
         thumbnails.set(item.id, { fingerprint, canvas: preview(item, entries) });
       const tile = el(

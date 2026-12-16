@@ -370,3 +370,55 @@ test(
     for (const peer of clients) assert.equal(await peer.closeNotice, 4000);
   },
 );
+
+test(
+  "Mixed rooms validate transforms and environment against each published scene",
+  { timeout: 30000 },
+  async (t) => {
+    const { create, post, mf, origin } = await setup(t);
+    const load = async (query) => (await mf.dispatchFetch(origin + "/api/starter" + query)).json();
+    const project = await load("");
+    const scene = (await load("?mode=3d")).scenes[0];
+    scene.name = "Field";
+    scene.path = "assets/scenes/Field.blockscene";
+    project.scenes.push(scene);
+    project.default_scene = scene.id;
+    project.multiplayer = { enabled: true, max_guests: 1, port: 7777, announce: false };
+    const draft = await post("projects", { title: "Mixed scenes", project, kind: "game" });
+    const release = await post("projects/" + draft.id + "/publish", { revision: 1, shareSource: true });
+    const join = await create("?share=" + release.id);
+    let host = await join("creator");
+    await host.next();
+    const guest = await join("other");
+    await guest.next();
+    await host.next();
+    const row = [1, 2, 0, 10, 1, 1, 1, true, "#223344", "Start"];
+    const flat = { type: "frame", scene: 0, actors: project.actors.map(() => row) };
+    const volume = {
+      type: "frame",
+      scene: 1,
+      actors: scene.actors.map(() => [...row, 0, 45, 1]),
+      environment: [8, true, 50],
+    };
+    for (const frame of [volume, flat, volume]) {
+      host.send(frame);
+      assert.deepEqual(await guest.next(), frame);
+    }
+    for (const invalid of [
+      { ...flat, scene: 1 },
+      { ...flat, actors: volume.actors },
+      { ...flat, environment: volume.environment },
+      { ...flat, scene: 2 },
+      { ...volume, threeD: true },
+    ]) {
+      host.send(invalid);
+      assert.equal(await host.closed, 4002);
+      assert.equal((await guest.next()).players.host, null);
+      host = await join("creator");
+      await host.next();
+      await guest.next();
+    }
+    host.send({ type: "leave" });
+    assert.equal(await guest.closeNotice, 4000);
+  },
+);

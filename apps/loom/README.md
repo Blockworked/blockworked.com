@@ -23,11 +23,16 @@ Production `loom.blockworked.com` is reserved for later.
   the tree or on the game canvas and edit its blocks and properties.
   Play starts a disposable in-memory VM. Stop restores
   the scene. Use the scene menu to add, copy, rename, open or delete scenes
-  and set the starting scene. A project can contain up to 16 scenes, all
-  2D or all 3D. The 2D runtime supports
+  and set the starting scene. Each of the 16 possible scenes can independently
+  be 2D or 3D. Choose **Scene type** under **Manage scenes** > **New scene**
+  or create one in Assets. Copies keep their original dimension. Use **Switch
+  scene** blocks to move between dimensions during play, including in Devices
+  and multiplayer. The 2D runtime supports
   rectangles, circles, sprite sheets, tilemaps, keys, speech and Rapier physics.
   The web import format excludes external files and dynamic libraries.
-- Interface uses Blockloom's native widget designer. Game and Devices
+- Interface uses Blockloom's native widget designer. Ctrl-click widgets or
+  choose **Select multiple** to align or evenly space them. Set opacity,
+  rotation and offsets in the inspector. Game and Devices
   show a passive preview of the layout. Widget actions and bindings do
   not execute. Devices simulates logical screen sizes and rotation.
   Use the desktop editor for Android installation and mirroring.
@@ -42,9 +47,10 @@ Production `loom.blockworked.com` is reserved for later.
 Open **Assets** beside Split. Drag the upper divider to resize the tray.
 Drop files into it or use **Import**. Double-click a thumbnail, use
 **Apply to actor** or drag it onto an actor in Game. Search matches names
-and types. Models and palettes can be reused across scenes. Materials
-come from the actors in the project. Applying one copies its current
-settings. The model and voxel tools also put in-use meshes in the tray.
+and types. Reuse models and palettes across scenes. Actor materials copy
+their current settings. Saved materials can stay linked across scenes, with
+overrides on individual actors. The model and voxel tools also put in-use
+meshes in the tray.
 
 - Use **New folder** and drag assets onto folders, the back arrow or the
   root button. **Move to folder** works with the keyboard. Double-click a
@@ -56,9 +62,21 @@ settings. The model and voxel tools also put in-use meshes in the tray.
   **Reimport** replaces an image, model or palette across scenes in one
   undo step. A replacement sheet must fit the existing grid. Animated
   models must retain the referenced clips and durations.
-- In either dimension, import PNG, JPEG or WebP. The project stores decoded pixels.
-  The total image budget is 262,144 pixels, at most 1,024 along either edge.
-  The whole project, including the tray, still needs to fit in 2 MiB.
+- **Review imports** compares up to 16 files you select with assets in the
+  current folder by name and type. Update the changed files in one undo step.
+- Import PNG, JPEG or WebP up to 32 MiB. Studio compresses large images
+  losslessly in a worker. A single image can use 16,777,216 pixels (4096 ×
+  4096), with up to 8192 along one edge. The image library can use 25,165,824
+  pixels. The portable project, including all assets, must fit in 8 MiB.
+  When an image won't fit, Studio offers a smaller copy and shows both sizes.
+  Cancel to leave the project unchanged. The source file stays untouched.
+- Preview and rename sounds in the tray, then use sound blocks in Play,
+  Devices or a shared game. Import up to 10 seconds and 4 MiB of WAV, MP3,
+  OGG or FLAC supported by the browser. Clips are stored as 22,050 Hz mono.
+  Remote guests do not receive an audio stream.
+- **Rust script** opens a local text editor for .rs files with find, replace
+  and line navigation. Save a file separately. Scripts stay out of project
+  uploads and never compile or run on the site.
 - On an image actor choose **Add clip**. Set columns and rows to evenly
   divide the sheet. Set the first cell, count, repeat mode and FPS. Select
   a frame for its marker and duration override. Click a thumbnail or use
@@ -95,6 +113,18 @@ settings. The model and voxel tools also put in-use meshes in the tray.
 - Renaming, importing, removing and applying use the shared undo history.
   Replace an asset on its actors before removing it. Unused tray imports
   are part of the saved and published source. Remove private material first.
+
+## Actors and input
+
+In the actor inspector, add, copy, reorder and remove supported components.
+Room entry events, conveyor motion and hurt volumes work with the 2D motor.
+Room camera confinement and streaming still require desktop. Create a prefab
+from one actor and place it from Assets in scenes of the same dimension.
+Apply or revert individual overrides, or unpack to break the link. External
+joint targets cannot be included.
+
+Use two fingers to pan and zoom while editing. During play, touch blocks
+read up to 16 contacts. Remote player seats send key input only.
 
 ## 2D and 3D tilemaps
 
@@ -166,7 +196,20 @@ uses physics and gate triggers.
   emission or use a shader preset. **New graph** edits node wiring.
   **Import graph** reads JSON or the graph header from a desktop shader.
   Only the 17 supported node operations run. Shader source is discarded.
-  The renderer accepts up to 48 nodes per graph and 512 expanded operations.
+  Drag nodes and wire ports on the graph board. Studio checks cycles and
+  validates WESL in a worker before export. Finish Bevy-specific shader
+  checks on desktop. The renderer accepts up to 48 nodes per graph and
+  512 expanded operations.
+- Preview and bake normal maps from images, then use them on UV-mapped
+  materials. Desktop v1 `.blockmaterial` import and export carry standalone
+  PBR settings. External textures and graphs need separate setup.
+- Use the environment director to animate time of day and weather. Edit up
+  to 15 curves with 64 keys each and save up to 32 weather presets. Link
+  environments across scenes and override individual settings. Rain and
+  snow values are available to blocks without dedicated particle effects.
+- Under **Cloud layers**, choose **Add cloud layer**, then **View sky** to
+  paint coverage and flow. Each of four layers has its own paint mask.
+  The browser approximates cloud shadows on a plane.
 - Add up to eight point or spot lights. Up to two cast shadows in addition
   to the sun. Environment includes gradient skies, wind, height fog, exposure,
   tone mapping, bloom, grading and vignette. Sky lighting uses two hemispheres
@@ -336,7 +379,8 @@ open a room. To remove online access to an older release, withdraw it.
 
 ## Local verification
 
-Keep the three sibling checkouts. Install Node 24 or newer, Wrangler 4,
+Keep Blockloom and blockworked.com side by side. Cargo uses the pinned
+Blockstitch revision. Install Node 24 or newer, Wrangler 4,
 Chromium, the Rust 1.100 wasm32-unknown-unknown target and wasm-bindgen-cli
 0.2.128. From this directory run:
 
@@ -403,8 +447,10 @@ document through the same typed edits as the native designer.
 Only session cookies go to the private Community identity RPC. The server
 resolves the owner for every private read and mutation and checks the origin
 and a per-session CSRF token on writes. Responses under `/api/` use no-store.
-The authenticated API accepts up to 50 drafts per account and 2 MiB per
-project. The validator checks all scenes and embedded assets. Private
+Large guest drafts use IndexedDB when localStorage fills up. Wait for
+**Saved in this browser** before closing the tab. If storage fails, download
+a copy before leaving. The authenticated API accepts up to 50 drafts per
+account and 8 MiB per project. The validator checks all scenes and embedded assets. Private
 R2 objects use generated keys and SHA-256 checksums. D1 advances a draft
 revision conditionally, pins submitted objects and stores compact gallery
 covers. Daily cleanup reclaims unreferenced objects after a day, including

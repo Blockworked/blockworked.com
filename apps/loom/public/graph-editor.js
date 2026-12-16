@@ -1,4 +1,5 @@
-import { graphFor, graphLimit, inputs, parseGraph, setGraph } from "./shader-graph.js";
+import { mountBoard } from "./graph-board.js";
+import { graphFor, graphOrder, graphLimit, inputs, parseGraph, setGraph } from "./shader-graph.js";
 
 const material = (actor) => actor.components.find((c) => c.component === "Material")?.material;
 const initialGraph = {
@@ -31,7 +32,23 @@ function choices(label, values, index, update) {
   return row;
 }
 
-export function mountGraph(group, { change, getDraft, selected, report }) {
+function checkSource(module, source) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker("/shader-worker.js", { type: "module" });
+    function finish(reason) {
+      clearTimeout(timer);
+      worker.terminate();
+      if (reason) reject(new Error(reason));
+      else resolve();
+    }
+    const timer = setTimeout(() => finish("Check timed out. Try a smaller shader."), 10000);
+    worker.onmessage = (event) => finish(event.data);
+    worker.onerror = () => finish("Could not load the shader checker. Reload and try again.");
+    worker.postMessage({ module, source });
+  });
+}
+
+export function mountGraph(group, { change, getDraft, selected, report, getWasm }) {
   const pane = document.createElement("div");
   const controls = document.createElement("fieldset");
   pane.append(controls);
@@ -40,10 +57,32 @@ export function mountGraph(group, { change, getDraft, selected, report }) {
     <button type="button">New graph</button>
     <button type="button" title="Read only the graph metadata from a desktop shader or JSON file">Import graph</button>
     <input type="file" accept=".json,.wesl" aria-label="Shader graph file" hidden>
-    <button type="button" class="game-wide">Export JSON</button>`;
-  const [create, open, save] = controls.querySelectorAll("button");
+    <button type="button">Node graph</button>
+    <button type="button">Export JSON</button>
+    <button type="button">Export WESL</button>
+    <button type="button">Check shader</button>
+    <button type="button" title="Check a desktop surface shader locally without importing it">Check file</button>
+    <input type="file" accept=".wesl" aria-label="Check WESL file" hidden>
+    <div class="game-wide graph-check" role="status" hidden></div>`;
+  const [create, open, show, save, exportWesl, check, checkFile] = controls.querySelectorAll("button");
+  const local = controls.querySelector('input[accept=".wesl"]');
+  const status = controls.querySelector('[role="status"]');
   const file = controls.querySelector("input");
   const editor = document.createElement("fieldset");
+  editor.oninput = (event) => {
+    if (!event.target.matches("input")) return;
+    const invalid = !event.target.validity.valid;
+    for (const control of editor.elements) {
+      if (control === event.target) continue;
+      if (invalid && !control.disabled) {
+        control.disabled = true;
+        control.dataset.locked = "";
+      } else if (!invalid && control.hasAttribute("data-locked")) {
+        control.disabled = false;
+        delete control.dataset.locked;
+      }
+    }
+  };
   pane.append(editor);
   let index = 0,
     lastActor,
@@ -67,22 +106,76 @@ export function mountGraph(group, { change, getDraft, selected, report }) {
       report(e);
     }
   };
-  save.onclick = () => {
-    const { project } = getDraft();
-    const graph = graphFor(project.plugin_resources, lastSource);
-    if (!graph) return;
+  const current = () => graphFor(getDraft().project.plugin_resources, lastSource);
+  const board = mountBoard(
+    pane,
+    editor,
+    (id) => {
+      index = id;
+      render(current());
+    },
+    (id, key, source) => {
+      const copy = structuredClone(current());
+      copy.nodes[id][key] = source;
+      graphOrder(copy);
+      const previous = lastSource;
+      change((next) => setGraph(next.project, material(selected(next)), copy));
+      if (lastSource === previous) throw Error("Could not save the link. Check the project's graph limits.");
+    },
+  );
+  show.onclick = () => board.show(current(), index);
+
+  function download(name, text, type) {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(graph, null, 2)], { type: "application/json" }));
-    a.download = "graph.json";
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  save.onclick = () => download("graph.json", JSON.stringify(current(), null, 2), "application/json");
+  let generation = 0;
+  async function verify(item, exporting = false) {
+    const request = ++generation;
+    const graph = current();
+    status.hidden = false;
+    status.textContent = "Checking shader…";
+    status.removeAttribute("data-error");
+    check.disabled = checkFile.disabled = exportWesl.disabled = true;
+    try {
+      if (item && (item.size > 128 * 1024 || !/\.wesl$/i.test(item.name)))
+        throw Error("Choose a WESL file up to 128 KiB.");
+      const wasm = await getWasm();
+      const source = item ? await item.text() : wasm.shader_asset(JSON.stringify(graph));
+      await checkSource(wasm.shader_module(), source);
+      if (request !== generation || !controls.isConnected) return;
+      if (exporting) download("graph.wesl", source, "text/plain");
+      status.textContent = item
+        ? "File check passed. Check Bevy imports in desktop Play."
+        : "Shader check passed.";
+    } catch (error) {
+      if (request !== generation) return;
+      status.textContent = error.message || String(error);
+      status.setAttribute("data-error", "");
+    } finally {
+      check.disabled = checkFile.disabled = exportWesl.disabled = false;
+    }
+  }
+  check.onclick = () => verify();
+  exportWesl.onclick = () => verify(null, true);
+  checkFile.onclick = () => local.click();
+  local.onchange = () => {
+    const item = local.files[0];
+    local.value = "";
+    if (item) verify(item);
   };
 
   function render(graph) {
     editor.replaceChildren();
-    if (!graph) return;
+    if (!graph) return board.update(null);
     const { nodes, output } = graph;
     index = Math.min(index, nodes.length - 1);
+    board.update(graph, index);
     const node = nodes[index];
     const labels = nodes.map(({ node }, i) => i + 1 + ". " + node);
     function edit(update) {
@@ -93,7 +186,10 @@ export function mountGraph(group, { change, getDraft, selected, report }) {
         setGraph(next.project, material(selected(next)), copy);
       });
       // If validation failed the draft still contains the original graph.
-      if (previous === lastSource) render(graph);
+      if (previous === lastSource) {
+        render(graph);
+        board.error("Could not apply the change. Check the node inputs and graph limits.");
+      }
     }
     editor.append(
       choices("Surface output", labels, output, (i) => edit((g) => (g.output = i))),
@@ -134,6 +230,12 @@ export function mountGraph(group, { change, getDraft, selected, report }) {
         field.value = value;
         field.onkeydown = (e) => {
           if (e.key === "Enter") field.blur();
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            field.value = value;
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+          }
         };
         field.onchange = () => {
           if (field.reportValidity()) edit((g) => (g.nodes[index].color[i] = field.valueAsNumber));
@@ -173,8 +275,10 @@ export function mountGraph(group, { change, getDraft, selected, report }) {
     lastActor = actor.id;
     lastSource = source;
     create.hidden = !!graph;
-    open.className = graph ? "game-wide" : "";
-    save.hidden = !graph;
+    generation++;
+    status.hidden = true;
+    checkFile.className = graph ? "" : "game-wide";
+    show.hidden = check.hidden = exportWesl.hidden = save.hidden = !graph;
     render(graph);
   };
 }

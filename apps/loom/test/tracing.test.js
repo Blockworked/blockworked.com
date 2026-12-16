@@ -42,6 +42,19 @@ test("device requirements distinguish WebGPU, software fallback and blocked adap
     assert.equal(await tracingSupport(gpu), fallback ? "software" : "hardware");
   }
 });
+test("2D start and editor scenes still show a later 3D scene's ray requirement", () => {
+  const project = structuredClone(starter);
+  const next = scene().scenes[0];
+  next.id = "later";
+  project.scenes.push(next);
+  project.scenes[0].world.lighting.ray_tracing.enabled = true;
+  assert.equal(usesTracing(project), false);
+  next.world.lighting.ray_tracing.enabled = true;
+  assert.equal(usesTracing(project), true);
+  next.world.lighting.ray_tracing.enabled = false;
+  next.actors[0].strands = [{ instructions: [{ kind: { type: "SetRayTracing", enabled: true } }] }];
+  assert.equal(usesTracing(project), true);
+});
 test("scene imports and multiplayer enforce bounds for ray tracing", () => {
   const p = scene();
   const rt = p.world.lighting.ray_tracing;

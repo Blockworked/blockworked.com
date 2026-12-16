@@ -1,5 +1,7 @@
 // Mirror blockloom-core/src/material.rs GraphNode. Only the numeric wiring and
 // values survive import. Paths, custom expressions and shader code never do.
+import { prefabScenes } from "./prefab.js";
+
 export const graphRecord = { plugin: "com.blockworked.loom", type_id: "Graphs", schema_version: 1 };
 export const isGraphId = (v) => typeof v === "string" && /^graph-[a-f0-9]{32}$/.test(v);
 export const graphLimit = 48;
@@ -89,6 +91,13 @@ export function parseGraph(text) {
 export function graphFor(resources, id) {
   if (isGraphId(id)) return resources?.find((r) => r.type_id === graphRecord.type_id)?.payload?.[id];
 }
+function materialGraphs(project) {
+  const items = project.plugin_resources?.find((r) => r.type_id === "Library")?.payload ?? {};
+  return Object.entries(items)
+    .filter(([id]) => /^surface-[a-f0-9]{32}$/.test(id))
+    .map(([, item]) => item.material.material.shader?.source)
+    .filter(Boolean);
+}
 const referenced = (scene) =>
   scene.actors
     .flatMap((a) =>
@@ -110,7 +119,8 @@ export function validateGraphs(project) {
       sizes.set(id, graphOrder(graph).length);
     }
   }
-  for (const scene of project.scenes) {
+  for (const id of materialGraphs(project)) check(sizes.has(id));
+  for (const scene of [...project.scenes, ...prefabScenes(project)]) {
     let nodes = 0;
     for (const id of referenced(scene)) {
       check(scene.world.mode === "ThreeD" && sizes.has(id));
@@ -123,7 +133,9 @@ export function validateGraphs(project) {
 export function pruneGraphs(project) {
   const graphs = project.plugin_resources?.find((r) => r.type_id === graphRecord.type_id);
   if (!graphs) return;
-  const used = new Set(project.scenes.flatMap(referenced));
+  const used = new Set(
+    [...project.scenes, ...prefabScenes(project)].flatMap(referenced).concat(materialGraphs(project)),
+  );
   for (const id of Object.keys(graphs.payload)) if (!used.has(id)) delete graphs.payload[id];
   if (!Object.keys(graphs.payload).length)
     project.plugin_resources = project.plugin_resources.filter((r) => r !== graphs);

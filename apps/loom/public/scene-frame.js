@@ -2,18 +2,101 @@
 // Worker and receiving client validate the same wire representation.
 export const cameraViews = ["Follow", "FirstPerson", "ThirdPerson"];
 const number = (n, min, max) => Number.isFinite(n) && n >= min && n <= max;
-export const validEnvironmentRow = (row) =>
-  Array.isArray(row) &&
-  (row.length === 3 ||
-    (row.length === 6 &&
+// All supplemental values are numeric. Never transmit asset IDs or texture data.
+const limits = [
+  [-1e6, 1e6],
+  [-1e6, 1e6],
+  [-1e6, 1e6],
+  [0, 4e5],
+  [0, 10],
+  [-22, 22],
+  [0, 1e4],
+  [0, 360],
+  [0, 1],
+  [0, 1],
+  [0, 10],
+  [0, 1],
+  [0, 40],
+  [0, 4],
+  [-10, 30],
+  [0, 1],
+  [0.1, 1e7],
+];
+const fits = (values, bounds) =>
+  Array.isArray(values) &&
+  values.length === bounds.length &&
+  bounds.every(([min, max], i) => number(values[i], min, max));
+export function validEnvironmentRow(row) {
+  if (!Array.isArray(row) || ![3, 4, 6, 7].includes(row.length)) return false;
+  if (!number(row[0], -10, 30) || typeof row[1] !== "boolean" || !number(row[2], 0.1, 1e7)) return false;
+  if (
+    row.length >= 6 &&
+    !(
       typeof row[3] === "boolean" &&
       Number.isInteger(row[4]) &&
       number(row[4], 1, 8) &&
       Number.isInteger(row[5]) &&
-      number(row[5], 1, 32))) &&
-  number(row[0], -10, 30) &&
-  typeof row[1] === "boolean" &&
-  number(row[2], 0.1, 1e7);
+      number(row[5], 1, 32)
+    )
+  )
+    return false;
+  if (row.length === 3 || row.length === 6) return true;
+  const extra = row.at(-1);
+  if (!Array.isArray(extra) || extra.length !== 2) return false;
+  const [d, layers] = extra;
+  return (
+    fits(d, limits) &&
+    Math.hypot(d[0], d[1], d[2]) > 0 &&
+    Number.isInteger(d[8]) &&
+    d[14] === row[0] &&
+    d[15] === Number(row[1]) &&
+    d[16] === row[2] &&
+    Array.isArray(layers) &&
+    layers.length <= 4 &&
+    layers.every((l) =>
+      fits(l, [
+        [0, 1],
+        [0, 1],
+        [1, 16],
+        [-10000, 100000],
+        [-360, 360],
+      ]),
+    )
+  );
+}
+export function applyDirector(world, values, layers) {
+  if (layers.length !== world.cloud_layers.length) return false;
+  const [
+    x,
+    y,
+    z,
+    illuminance,
+    ambient_dimmer,
+    exposure,
+    speed,
+    direction,
+    enabled,
+    coverage,
+    density,
+    cloud_type,
+    bloom_intensity,
+    saturation,
+  ] = values;
+  world.lighting = { ...world.lighting, light_direction: [x, y, z], illuminance };
+  world.sky = { ...world.sky, ambient_dimmer, exposure };
+  world.wind = { ...world.wind, speed, direction };
+  world.clouds = { ...world.clouds, enabled: !!enabled, coverage, density, cloud_type };
+  world.post = { ...world.post, bloom_intensity, grading: { ...world.post.grading, saturation } };
+  world.cloud_layers = layers.map(([coverage, opacity, contrast, altitude, spin], i) => ({
+    ...world.cloud_layers[i],
+    coverage,
+    opacity,
+    contrast,
+    altitude,
+    spin,
+  }));
+  return true;
+}
 // Tile snapshots are relative to the authored map, so guests can rejoin mid-game.
 // Two URL-safe digits carry every tile ID, including -1 for an empty cell.
 const digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";

@@ -1,3 +1,4 @@
+import { prefabScenes } from "./prefab.js";
 import { library, meshRecord } from "./model-data.js";
 
 export function folderPath(entries, id) {
@@ -39,7 +40,12 @@ export function moveAsset(project, entries, id, folder) {
 // scenes change in the same undo step, including clip sheets and rig images.
 export function reimport(project, item, { id, data, model }) {
   const saved = library(project);
-  if (!((item.pixels && data.pixels) || (item.colors && data.colors) || (item.kind === "Model" && model)))
+  if (!(
+    (item.pixels && data.pixels) ||
+    (item.audio && data.audio) ||
+    (item.colors && data.colors) ||
+    (item.kind === "Model" && model)
+  ))
     throw Error("Select a file of the same type.");
   if (model) {
     project.plugin_resources.find((r) => r.type_id === meshRecord.type_id).payload[id] = model;
@@ -49,12 +55,24 @@ export function reimport(project, item, { id, data, model }) {
   if (item.folder) data.folder = item.folder;
   delete saved[item.id];
   saved[id] = data;
-  for (const entry of Object.values(saved))
+  const remapMaterial = (part) => {
+    if (part?.material?.normal_texture === item.id) part.material.normal_texture = id;
+  };
+  for (const entry of Object.values(saved)) {
+    remapMaterial(entry.material);
     for (const [key, value] of Object.entries(entry.images ?? {}))
       if (value === item.id) entry.images[key] = id;
-  for (const scene of project.scenes) {
+  }
+  for (const scene of [...project.scenes, ...prefabScenes(project)]) {
+    const world = scene.id === project.active_scene ? project.world : scene.world;
+    for (const layer of world.cloud_layers) {
+      if (layer.coverage_texture === item.id) layer.coverage_texture = id;
+      if (layer.flow_map === item.id) layer.flow_map = id;
+    }
+    scene.world = world;
     const actors = scene.id === project.active_scene ? project.actors : scene.actors;
     for (const actor of actors) {
+      remapMaterial(actor.components.find((c) => c.component === "Material"));
       const v = actor.components.find((c) => c.component === "Look").visual;
       if (v.tilemap?.tileset === item.id) v.tilemap.tileset = id;
       if (v.path !== item.id) continue;

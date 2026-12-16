@@ -52,14 +52,14 @@ async function body(req) {
     fail(415, "Choose a JSON .blockloom project.");
   }
   const limit = MAX_PROJECT_BYTES + 16384;
-  if (Number(req.headers.get("content-length")) > limit) fail(413, "Choose a project under 2 MiB.");
+  if (Number(req.headers.get("content-length")) > limit) fail(413, "Choose a project under 8 MiB.");
   let size = 0,
     text = "";
   const decoder = new TextDecoder("utf-8", { fatal: true });
   try {
     for await (const chunk of req.body) {
       size += chunk.byteLength;
-      if (size > limit) fail(413, "Choose a project under 2 MiB.");
+      if (size > limit) fail(413, "Choose a project under 8 MiB.");
       text += decoder.decode(chunk, { stream: true });
     }
     const data = JSON.parse(text + decoder.decode());
@@ -164,7 +164,7 @@ async function store(env, user, data, id) {
   validate(project);
   project.name = title;
   const text = JSON.stringify(project);
-  if (utf8.encode(text).length > MAX_PROJECT_BYTES) fail(413, "Reduce the project below 2 MiB.");
+  if (utf8.encode(text).length > MAX_PROJECT_BYTES) fail(413, "Reduce the project below 8 MiB.");
   const key = "projects/" + uuid();
   const now = Date.now();
   const meta = [title, kind, description, cover(project), key, now];
@@ -239,7 +239,12 @@ async function roomRequest(req, env, url, user, csrf, id, action) {
       game = {
         share,
         actors: project.actors.length,
-        ...(project.scenes.length > 1 ? { scenes: project.scenes.map((s) => s.actors.length) } : {}),
+        ...(project.scenes.length > 1
+          ? {
+              scenes: project.scenes.map((s) => s.actors.length),
+              scene3d: project.scenes.map((s) => s.world.mode === "ThreeD"),
+            }
+          : {}),
         capacity: playerLimit(project),
         threeD: project.world.mode === "ThreeD",
       };

@@ -175,7 +175,7 @@ function draw(parent, widget, palette, free) {
   });
   if (free) {
     // UiAnchor uses the same fractional point on the parent and on the widget.
-    const a = typeof anchor === "string" ? anchor : "Center";
+    const a = layout?.absolute === true ? "TopLeft" : typeof anchor === "string" ? anchor : "Center";
     const x = a.endsWith("Left") ? 0 : a.endsWith("Right") ? 100 : 50;
     const y = a.startsWith("Top") ? 0 : a.startsWith("Bottom") ? 100 : 50;
     Object.assign(box.style, {
@@ -185,6 +185,12 @@ function draw(parent, widget, palette, free) {
       marginTop: unit(offset?.[1]),
       transform: `translate(${-x}%, ${-y}%)`,
     });
+  }
+  if (widget.fx) {
+    // Apply the visual offset after anchoring and rotate about the widget's centre.
+    const { offset, rotation, opacity } = widget.fx;
+    box.style.opacity = String(Math.min(1, Math.max(0, finite(opacity, 1))));
+    box.style.transform += ` translate(${unit(offset?.[0])}, ${unit(offset?.[1])}) rotate(${finite(rotation)}deg)`;
   }
   if (Array.isArray(layout?.padding)) {
     const [l, t, r, b] = layout.padding;

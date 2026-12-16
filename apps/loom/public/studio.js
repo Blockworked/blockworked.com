@@ -1,5 +1,7 @@
+import { openDraft } from "./draft-store.js";
 import { mountAssets } from "./assets.js";
 import { sceneLabel, openScenes } from "./scenes.js";
+import { gameAudio } from "./audio.js";
 import { playbackScenes } from "./playback.js";
 import { maxPlayers, playerLimit } from "./multiplayer.js";
 import { $, localKey, notice, api, exportFile } from "./ui.js";
@@ -16,26 +18,25 @@ const code = $("#code-frame"),
   stage = $("#stage");
 let saved, raw, info, game, account, active, modulePromise;
 const draft = () => JSON.parse(raw);
-const dirty = () => id && raw !== saved;
+let guest;
+const dirty = () => (id ? raw !== saved : guest?.dirty);
 
 function status() {
-  $("#saved").textContent = !id ? "Saved in this browser" : dirty() ? "Unsaved changes" : "Saved to account";
+  $("#saved").textContent = !id ? guest.status : dirty() ? "Unsaved changes" : "Saved to account";
   const { project } = draft();
   sceneLabel(project);
   multiplayer.dataset.enabled = String(project.multiplayer?.enabled === true);
+  return project;
 }
 
 // Account projects never enter the anonymous draft slot. A local draft is
 // copied to the account only by the explicit Save to account action.
 function write(next) {
-  if (!id) {
-    if (localStorage.getItem(key) !== raw)
-      throw new Error("Another tab changed this draft. Reload before editing.");
-    localStorage.setItem(key, next);
-  }
+  if (!id) guest.write(next);
   raw = next;
-  status();
+  const project = status();
   assets.refresh();
+  return project;
 }
 
 window.addEventListener("beforeunload", (event) => {
@@ -96,6 +97,7 @@ async function startPreview(project, tracing) {
   const vm = new Preview(JSON.stringify(project));
   vm.setTracingAvailable(!!tracing);
   const playback = playbackScenes(project);
+  const audio = gameAudio(project);
   const count = playerLimit(project);
   const guestPlayer = Math.min(testGuest, count);
   const simulate = project.multiplayer?.enabled && guestPlayer && active !== "devices";
@@ -106,18 +108,26 @@ async function startPreview(project, tracing) {
     step(seconds, keys) {
       if (!simulate) {
         const frame = vm.step(seconds, JSON.stringify(keys));
+        audio.sync(vm.audio?.());
         return playback.actors(vm.sceneIndex(), frame, vm.environment?.());
       }
       const guest = keys.map((key) => guestKeys[key]).filter(Boolean);
       const host = keys.filter((key) => !guestKeys[key]);
       const guests = Array.from({ length: count - 1 }, (_, i) => (i + 2 === guestPlayer ? guest : []));
       const frame = vm.stepRoom(seconds, JSON.stringify(host), JSON.stringify(guests));
+      audio.sync(vm.audio?.());
       return playback.actors(vm.sceneIndex(), frame, vm.environment?.());
+    },
+    touches(data) {
+      if (data) vm.setTouches(data);
     },
     click(id) {
       if (id) vm.click(id);
     },
-    destroy: () => vm.free(),
+    destroy() {
+      audio.destroy();
+      vm.free();
+    },
   };
 }
 
@@ -280,6 +290,7 @@ const assets = mountAssets({
     if (active !== "split" && active !== "game") await switchView("split");
     if (properties && !stage.classList.contains("properties") && main.clientWidth < 860)
       await switchView("game");
+    if (showingGame()) await ensureGame();
     resize();
   },
 });
@@ -296,9 +307,20 @@ window.loomWorkspace = {
     $("#loading").hidden = false;
   },
   write(next) {
-    write(next);
-    if (!fromGame) game?.refresh();
-    if (active === "devices") devices?.refresh();
+    const project = write(next);
+    if (game && game.mode !== project.world.mode) {
+      game.destroy();
+      game = null;
+      if (showingGame()) {
+        $("#run").disabled = true;
+        ensureGame().catch((error) => notice(error.message));
+      }
+    } else if (!fromGame) game?.refresh();
+    if (devices && devices.modeKey !== modeKey(project)) {
+      devices.destroy();
+      devices = null;
+    }
+    if (active === "devices") ensureDevices().catch((error) => notice(error.message));
   },
   state(canUndo, canRedo, modal) {
     undo.disabled = !canUndo;
@@ -445,30 +467,61 @@ async function switchView(view) {
   code.hidden = view === "devices";
   if (view !== "devices" && !code.hasAttribute("src")) code.src = "/code";
   resize();
-  if (view === "devices") {
-    if (!devices)
-      devices = await (deviceMount ??= mountDevices(devicesPanel, { getDraft: draft, startPreview }));
-    else devices.refresh();
-    return;
+  if (view === "devices") await ensureDevices();
+  if (showingGame()) await ensureGame();
+}
+const showingGame = () => active === "game" || active === "split";
+const modeKey = (project) => [...new Set(project.scenes.map((scene) => scene.world.mode))].sort().join("/");
+
+async function ensureDevices() {
+  if (devices) return devices.refresh();
+  if (deviceMount) return deviceMount;
+  deviceMount = (async () => {
+    while (active === "devices") {
+      const mounted = await mountDevices(devicesPanel, { getDraft: draft, startPreview });
+      if (mounted.modeKey === modeKey(draft().project)) {
+        devices = mounted;
+        return devices.refresh();
+      }
+      mounted.destroy();
+    }
+  })();
+  try {
+    await deviceMount;
+  } finally {
+    deviceMount = null;
   }
-  if ((view === "game" || view === "split") && !game) {
-    mounting ??= mountGame(stage, {
-      getDraft: draft,
-      getWasm,
-      startPreview,
-      onPlay: setRun,
-      historyEdit,
-      commit(next) {
-        if (!command) throw new Error("Editor is opening. Try again in a moment.");
-        fromGame = true;
-        try {
-          command("scene", JSON.stringify(next));
-        } finally {
-          fromGame = false;
-        }
-      },
-    });
-    game = await mounting;
+}
+
+// Dimension changes replace the Game canvas and inspector, leaving the GPUI
+// code frame and its history intact. Only one renderer initializes at a time.
+async function ensureGame() {
+  if (game) return;
+  if (mounting) return mounting;
+  mounting = (async () => {
+    while (!game && showingGame()) {
+      game = await mountGame(stage, {
+        getDraft: draft,
+        getWasm,
+        startPreview,
+        onPlay: setRun,
+        historyEdit,
+        commit(next) {
+          if (!command) throw new Error("Editor is opening. Try again in a moment.");
+          fromGame = true;
+          try {
+            command("scene", JSON.stringify(next));
+          } finally {
+            fromGame = false;
+          }
+        },
+      });
+    }
+  })();
+  try {
+    await mounting;
+  } finally {
+    mounting = null;
     resize();
   }
 }
@@ -486,7 +539,12 @@ async function open() {
   } else {
     const entry = example && (await api("examples?id=" + encodeURIComponent(example)))[0];
     if (example && !entry) throw new Error("Starter project unavailable.");
-    raw = localStorage.getItem(key);
+    guest = await openDraft(key, (message) => {
+      if (message) notice(message);
+      if (guest) $("#saved").textContent = guest.status;
+    });
+    raw = guest.raw;
+    delete guest.raw;
     if (!raw) {
       let project;
       if (!account && !example && ["127.0.0.1", "localhost"].includes(location.hostname)) {
@@ -536,7 +594,7 @@ async function open() {
   params.delete("play");
   const view = params.get("view");
   await switchView(Object.hasOwn(tabs, view) ? view : "split");
-  if (play && active === "game") game.play();
+  if (play && active === "game") game?.play();
 }
 window.addEventListener("pageshow", (e) => {
   if (id && e.persisted) location.reload();
