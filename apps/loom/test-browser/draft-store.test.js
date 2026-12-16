@@ -12,8 +12,8 @@ test("Large guest drafts keep rapid edits across immediate reload, reject stale 
     const workspace = window.loomWorkspace;
     const next = JSON.parse(workspace.read());
     const clips = library(next.project, true);
-    for (let i = 0; i < 9; i++)
-      clips["audio-" + String(i).repeat(32)] = { name: "Clip" + i, audio: pack(new Int16Array(220500)) };
+    for (let i = 0; i < 16; i++)
+      clips["audio-" + i.toString(16).repeat(32)] = { name: "Clip" + i, audio: pack(new Int16Array(220500)) };
     next.project.name = "First";
     workspace.write(JSON.stringify(next));
     next.project.name = "Last";
@@ -23,7 +23,7 @@ test("Large guest drafts keep rapid edits across immediate reload, reject stale 
   });
   await page.getByText("Last", { exact: true }).waitFor();
   await ready();
-  assert.ok(await page.evaluate(() => window.loomWorkspace.read().length > 7 * 1024 * 1024));
+  assert.ok(await page.evaluate(() => window.loomWorkspace.read().length > 13 * 1024 * 1024));
   await page.evaluate(async () => {
     const { openDraft } = await import("/draft-store.js");
     window.stale = await openDraft("blockloom.draft.v1", () => {});

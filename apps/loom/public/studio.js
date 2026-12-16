@@ -1,10 +1,11 @@
+import { measure, withinBudget, separate, restore, mediaFields, byteSize } from "./media.js";
 import { openDraft } from "./draft-store.js";
 import { mountAssets } from "./assets.js";
 import { sceneLabel, openScenes } from "./scenes.js";
 import { gameAudio } from "./audio.js";
 import { playbackScenes } from "./playback.js";
 import { maxPlayers, playerLimit } from "./multiplayer.js";
-import { $, localKey, notice, api, exportFile } from "./ui.js";
+import { $, localKey, notice, api, hasParts, exportFile } from "./ui.js";
 import { icon } from "./icons.js";
 import { mountDevices } from "./devices.js";
 import { mountGame } from "./game.js";
@@ -17,7 +18,42 @@ const key = threeD ? localKey + ".3d" : example ? "blockloom.example.v1." + exam
 const code = $("#code-frame"),
   stage = $("#stage");
 let saved, raw, info, game, account, active, modulePromise;
-const draft = () => JSON.parse(raw);
+// GPUI owns selection, scene edits and history. Mirror only the immutable
+// payload handles, including those still reachable through Undo and Redo.
+let media = new Map(),
+  pendingMedia,
+  savedMedia;
+const undoMedia = [],
+  redoMedia = [];
+function decoded(text, assets) {
+  const doc = JSON.parse(text);
+  restore(doc.project, assets);
+  return doc;
+}
+const draft = () => decoded(raw, media);
+function encode(doc) {
+  const pack = measure(doc.project);
+  withinBudget(pack);
+  const next = new Map();
+  for (const [path, chunks] of pack.media) {
+    // Reimport creates a fresh asset ID. Preserve the original arrays across
+    // ordinary property edits that cloned the scene.
+    const old = media.get(path);
+    next.set(
+      path,
+      old && old.length === chunks.length && old.every((v, i) => v === chunks[i]) ? old : chunks,
+    );
+  }
+  pendingMedia = next.size === media.size && [...next].every(([k, v]) => media.get(k) === v) ? media : next;
+  return JSON.stringify({ ...doc, project: pack.manifest });
+}
+function editScene(next) {
+  try {
+    command("scene", encode(next));
+  } finally {
+    pendingMedia = undefined;
+  }
+}
 let guest;
 const dirty = () => (id ? raw !== saved : guest?.dirty);
 
@@ -31,8 +67,33 @@ function status() {
 
 // Account projects never enter the anonymous draft slot. A local draft is
 // copied to the account only by the explicit Save to account action.
-function write(next) {
-  if (!id) guest.write(next);
+function write(next, action = "init", limit = 0) {
+  const payloads =
+    action === "undo" ? undoMedia.at(-1) : action === "redo" ? redoMedia.at(-1) : (pendingMedia ?? media);
+  const doc = JSON.parse(next);
+  let extra = 0;
+  for (const { item, key } of mediaFields(doc.project)) {
+    const ref = item[key];
+    extra += ref[2] + ref[1] * 3 + 1 - JSON.stringify(ref).length;
+  }
+  const size = byteSize(doc.project);
+  withinBudget({ bytes: size + extra, size });
+  restore(doc.project, payloads);
+  if (!id) {
+    if (extra > 1024 * 1024) guest.write(next, payloads);
+    else guest.write(payloads.size ? JSON.stringify(doc) : next);
+  }
+  if (action === "undo") {
+    undoMedia.pop();
+    redoMedia.push(media);
+  } else if (action !== "select_actor") {
+    if (action === "redo") redoMedia.pop();
+    else redoMedia.length = 0;
+    undoMedia.push(media);
+    if (undoMedia.length > limit) undoMedia.splice(0, undoMedia.length - limit);
+  }
+  media = payloads;
+  pendingMedia = undefined;
   raw = next;
   const project = status();
   assets.refresh();
@@ -47,15 +108,26 @@ window.addEventListener("beforeunload", (event) => {
 });
 
 async function save() {
-  const snapshot = raw;
-  const { project } = JSON.parse(snapshot);
-  const result = await api(id ? "projects/" + id : "projects", id ? "PUT" : "POST", {
-    project,
-    title: info.title,
-    kind: info.kind,
-    description: info.description,
-    revision: info.revision,
-  });
+  const snapshot = raw,
+    snapshotMedia = media;
+  const { project } = draft();
+  const result = await api(
+    id ? "projects/" + id : "projects",
+    id ? "PUT" : "POST",
+    {
+      project,
+      title: info.title,
+      kind: info.kind,
+      description: info.description,
+      revision: info.revision,
+    },
+    {
+      reuse: savedMedia === snapshotMedia,
+      progress: (text) => {
+        if (raw === snapshot) $("#saved").textContent = text;
+      },
+    },
+  ).finally(status);
   if (!id) {
     if (snapshot === raw) location.assign("/studio?id=" + result.id + "&view=" + active);
     else notice("Saved a copy to My projects. Your newer changes are still in this browser.");
@@ -63,6 +135,7 @@ async function save() {
   }
   info.revision = result.revision;
   saved = snapshot;
+  savedMedia = hasParts(result) ? snapshotMedia : undefined;
   status();
 }
 
@@ -94,7 +167,7 @@ function getWasm() {
 }
 async function startPreview(project, tracing) {
   const { Preview } = await getWasm();
-  const vm = new Preview(JSON.stringify(project));
+  const vm = new Preview(JSON.stringify(separate(project).manifest));
   vm.setTracingAvailable(!!tracing);
   const playback = playbackScenes(project);
   const audio = gameAudio(project);
@@ -278,7 +351,7 @@ const appearance = tool(
 const assets = mountAssets({
   scene: (edit) => command("manage_scene", JSON.stringify(edit)),
   getDraft: draft,
-  save: (next) => command("scene", JSON.stringify(next)),
+  save: editScene,
   getWasm,
   game: () => game,
   playing: () => playing,
@@ -301,13 +374,19 @@ function setRun(on) {
   $("#run").replaceChildren(icon(on ? "square" : "play"), on ? "Stop" : "Play");
 }
 window.loomWorkspace = {
-  read: () => raw,
+  read: () => (media.size ? JSON.stringify(draft()) : raw),
+  readEditor: () => raw,
+  download: () => exportFile(draft().project),
   fail(message) {
     $("#loading").textContent = message;
     $("#loading").hidden = false;
   },
   write(next) {
-    const project = write(next);
+    const doc = JSON.parse(next);
+    return this.writeEditor(doc.project?.plugin_resources ? encode(doc) : next);
+  },
+  writeEditor(next, action, limit) {
+    const project = write(next, action, limit);
     if (game && game.mode !== project.world.mode) {
       game.destroy();
       game = null;
@@ -510,7 +589,7 @@ async function ensureGame() {
           if (!command) throw new Error("Editor is opening. Try again in a moment.");
           fromGame = true;
           try {
-            command("scene", JSON.stringify(next));
+            editScene(next);
           } finally {
             fromGame = false;
           }
@@ -534,7 +613,11 @@ async function open() {
   }
   if (id) {
     info = await api("projects/" + id);
-    raw = JSON.stringify({ project: info.project, selected_actor: info.project.actors[0].id });
+    raw = encode({ project: info.project, selected_actor: info.project.actors[0].id });
+    media = pendingMedia;
+    pendingMedia = undefined;
+    delete info.project;
+    if (hasParts(info)) savedMedia = media;
     $("#back").href = "/?tab=mine";
   } else {
     const entry = example && (await api("examples?id=" + encodeURIComponent(example)))[0];
@@ -545,13 +628,21 @@ async function open() {
     });
     raw = guest.raw;
     delete guest.raw;
+    if (guest.media) {
+      media = guest.media;
+      delete guest.media;
+    } else if (raw) {
+      raw = encode(JSON.parse(raw));
+      media = pendingMedia;
+      pendingMedia = undefined;
+    }
     if (!raw) {
       let project;
       if (!account && !example && ["127.0.0.1", "localhost"].includes(location.hostname)) {
         modulePromise ??= loadPreview();
         project = JSON.parse((await modulePromise).browser_starter(threeD));
       } else project = await api(example ? "examples/" + example : threeD ? "starter?mode=3d" : "starter");
-      write(JSON.stringify({ project, selected_actor: project.actors[0].id }));
+      write(encode({ project, selected_actor: project.actors[0].id }));
     }
     info = {
       title: draft().project.name,

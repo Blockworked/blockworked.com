@@ -4,7 +4,7 @@ import { deflateSync, inflateBlock } from "./image-deflate.js";
 // little-endian stored length and Adler-32 of the original RGBA bytes.
 const blockBytes = 65536;
 const chunkBytes = 6144;
-const maxText = 8 * 1024 * 1024;
+const maxText = 88 * 1024 * 1024;
 const maxBytes = 4096 * 4096 * 4;
 
 function check(ok) {
@@ -65,8 +65,7 @@ export function packImage(bytes, width, height) {
       used += n;
       at += n;
       if (used === chunkBytes) {
-        if (pixels.length * 8192 > maxText)
-          throw Error("Image exceeds 8 MiB compressed. Choose a smaller image.");
+        if (pixels.length * 8192 > maxText) throw Error("Invalid compressed image size.");
         pixels.push(encode(chunk));
         used = 0;
       }
@@ -86,8 +85,7 @@ export function packImage(bytes, width, height) {
     write(stored);
   }
   if (used) {
-    if (pixels.length * 8192 > maxText)
-      throw Error("Image exceeds 8 MiB compressed. Choose a smaller image.");
+    if (pixels.length * 8192 > maxText) throw Error("Invalid compressed image size.");
     pixels.push(encode(chunk.subarray(0, used)));
   }
   return pixels;
@@ -112,13 +110,29 @@ export function imageBytes(pixels) {
 // Only cover rendering may skip blocks, after the full image has passed validation.
 export function* imageBlocks(pixels, expectedBytes, needed) {
   check(expectedBytes === imageBytes(pixels));
+  const decoder = streamImage(pixels.length, expectedBytes, needed);
+  let index = 0;
+  for (let step = decoder.next(); !step.done;) {
+    if (step.value === null) step = decoder.next(pixels[index++]);
+    else {
+      yield step.value;
+      step = decoder.next();
+    }
+  }
+}
+
+// A null yield requests the next encoded string. The Worker can refill the
+// decoder across storage parts without assembling the entire image in memory.
+export function* streamImage(count, expectedBytes, needed) {
+  check((yield null) === "rgba1" && count >= 2 && count <= 1 + maxText / 8192);
   let index = 1,
     chunk = new Uint8Array(),
     offset = 0;
-  function read(out) {
+  function* read(out) {
     for (let at = 0; at < out.length;) {
       if (offset === chunk.length) {
-        chunk = decode(pixels[index], index === pixels.length - 1);
+        check(index < count);
+        chunk = decode(yield null, index === count - 1);
         index++;
         offset = 0;
       }
@@ -130,22 +144,23 @@ export function* imageBlocks(pixels, expectedBytes, needed) {
   }
   const header = new Uint8Array(8);
   const view = new DataView(header.buffer);
-  read(header.subarray(0, 4));
+  yield* read(header.subarray(0, 4));
+  check(view.getUint32(0, true) === expectedBytes);
   const scratch = new Uint8Array(Math.min(blockBytes, expectedBytes));
   const compressed = new Uint8Array(scratch.length);
   for (let at = 0; at < expectedBytes; at += blockBytes) {
-    read(header);
+    yield* read(header);
     const size = view.getUint32(0, true);
     const raw = scratch.subarray(0, expectedBytes - at);
     check(size > 0 && size <= raw.length);
     if (needed && !needed(at, raw.length)) {
-      read(compressed.subarray(0, size));
+      yield* read(compressed.subarray(0, size));
       continue;
     }
-    if (size === raw.length) read(raw);
+    if (size === raw.length) yield* read(raw);
     else {
       const data = compressed.subarray(0, size);
-      read(data);
+      yield* read(data);
       try {
         inflateBlock(data, raw);
       } catch {
@@ -156,7 +171,7 @@ export function* imageBlocks(pixels, expectedBytes, needed) {
     check(checksum(raw) === view.getUint32(4, true));
     yield raw;
   }
-  check(index === pixels.length && offset === chunk.length);
+  check(index === count && offset === chunk.length);
 }
 
 export function validateImage(pixels, width, height) {

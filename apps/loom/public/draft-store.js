@@ -24,20 +24,27 @@ function database() {
 
 function load(db, key) {
   return new Promise((resolve, reject) => {
-    const request = db.transaction(bucket).objectStore(bucket).get(key);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = reject;
+    const tx = db.transaction(bucket);
+    const request = tx.objectStore(bucket).get(key);
+    const assets = tx.objectStore(bucket).get(key + "#media");
+    tx.oncomplete = () => resolve({ stored: request.result, assets: assets.result });
+    tx.onabort = reject;
   });
 }
 
 export async function openDraft(key, report) {
   const db = await database().catch(() => null);
   let slot = localStorage.getItem(key);
-  let raw = slot;
+  let raw = slot,
+    media;
   if (isStoredDraft(slot)) {
-    const stored = await load(db, key).catch(() => {
+    const { stored, assets } = await load(db, key).catch(() => {
       throw Error("Cannot open this browser draft. Enable site storage and reload.");
     });
+    if (stored?.separate) {
+      if (!(assets instanceof Map)) throw Error("Missing browser assets. Restore a downloaded copy.");
+      media = assets;
+    }
     const separator = slot.indexOf("\n");
     const revision = separator < 0 ? slot : slot.slice(0, separator);
     const backup = separator < 0 ? null : slot.slice(separator + 1);
@@ -60,31 +67,43 @@ export async function openDraft(key, report) {
   let durable = slot,
     saving = false,
     failed = false;
-  function write(next) {
+  let committedMedia = media;
+  function write(next, assets) {
     if (localStorage.getItem(key) !== slot) throw Error(changed);
-    try {
-      localStorage.setItem(key, next);
-      const wasLarge = isStoredDraft(slot);
-      durable = slot = next;
-      saving = failed = false;
-      if (wasLarge) {
-        try {
-          db.transaction(bucket, "readwrite").objectStore(bucket).delete(key);
-        } catch {
-          /* The local copy is already durable. */
+    if (!assets)
+      try {
+        localStorage.setItem(key, next);
+        committedMedia = undefined;
+        const wasLarge = isStoredDraft(slot);
+        durable = slot = next;
+        saving = failed = false;
+        if (wasLarge) {
+          try {
+            const store = db.transaction(bucket, "readwrite").objectStore(bucket);
+            store.delete(key);
+            store.delete(key + "#media");
+          } catch {
+            /* The local copy is already durable. */
+          }
         }
+        return;
+      } catch (err) {
+        if (err.name !== "QuotaExceededError" || !db) throw Error(failure);
       }
-      return;
-    } catch (err) {
-      if (err.name !== "QuotaExceededError" || !db) throw Error(failure);
-    }
+    if (!db) throw Error(failure);
     const revision = prefix + crypto.randomUUID();
     // Retain the small draft until its first large replacement commits.
     let pending = revision + (!durable || isStoredDraft(durable) ? "" : "\n" + durable);
     let tx;
     try {
       tx = db.transaction(bucket, "readwrite", { durability: "strict" });
-      tx.objectStore(bucket).put({ revision, raw: next }, key);
+      const store = tx.objectStore(bucket);
+      store.put({ revision, raw: next, separate: !!assets }, key);
+      // Commit bytes and references together. Scene-only edits reuse the last
+      // durable media set. An earlier pending transaction may still abort.
+      if (assets) {
+        if (saving || assets !== committedMedia) store.put(assets, key + "#media");
+      } else store.delete(key + "#media");
       try {
         localStorage.setItem(key, pending);
       } catch (err) {
@@ -110,6 +129,7 @@ export async function openDraft(key, report) {
     tx.oncomplete = () => {
       if (!isStoredDraft(slot)) return;
       durable = revision;
+      committedMedia = assets;
       if (slot !== pending) return;
       saving = false;
       if (pending !== revision) {
@@ -139,6 +159,7 @@ export async function openDraft(key, report) {
   }
   return {
     raw,
+    media,
     write,
     get dirty() {
       return saving || failed;

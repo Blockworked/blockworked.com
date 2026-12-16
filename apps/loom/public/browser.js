@@ -6,6 +6,7 @@ export function ready() {
 }
 
 export function download(project) {
+  if (isStudio()) return window.parent.loomWorkspace.download();
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([project], { type: "application/json" }));
   link.download = "Untitled.blockloom";
@@ -22,10 +23,10 @@ export function isStudio() {
   return window.parent !== window && Boolean(window.parent.loomWorkspace);
 }
 export function readDraft() {
-  return isStudio() ? window.parent.loomWorkspace.read() : localStorage.getItem("blockloom.draft.v1");
+  return isStudio() ? window.parent.loomWorkspace.readEditor() : localStorage.getItem("blockloom.draft.v1");
 }
-export function writeDraft(saved) {
-  if (isStudio()) window.parent.loomWorkspace.write(saved);
+export function writeDraft(saved, action, limit) {
+  if (isStudio()) window.parent.loomWorkspace.writeEditor(saved, action, limit);
   else localStorage.setItem("blockloom.draft.v1", saved);
 }
 export function openGame() {

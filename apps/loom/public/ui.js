@@ -1,3 +1,5 @@
+import { measure, withinBudget, parts, joinMedia } from "./media.js";
+import { documentBytes } from "./limits.js";
 import { icon } from "./icons.js";
 export const localKey = "blockloom.draft.v1";
 export const $ = (selector) => document.querySelector(selector);
@@ -36,7 +38,27 @@ export function notice(message) {
   timer = setTimeout(() => (box.hidden = true), 7000);
 }
 let session;
-export async function api(path, method = "GET", data) {
+const multipart = new WeakSet();
+export const hasParts = (result) => multipart.has(result);
+export async function api(path, method = "GET", data, { reuse = false, progress } = {}) {
+  let uploading = false;
+  if (data?.project && (method === "POST" || method === "PUT")) {
+    const pack = measure(data.project);
+    withinBudget(pack);
+    uploading = pack.bytes > documentBytes;
+    if (uploading && reuse && method === "PUT") {
+      data = { ...data, project: pack.manifest, reuse: true };
+    } else if (uploading) {
+      const pages = [...parts(pack.media)];
+      const { upload } = await api("uploads", "POST");
+      for (const [index, chunks] of pages.entries()) {
+        progress?.("Uploading " + (index + 1) + " of " + pages.length);
+        await api("uploads/" + upload + "/" + index, "PUT", { chunks });
+      }
+      data = { ...data, project: pack.manifest, upload, parts: pages.length };
+    }
+  }
+  progress?.("Saving…");
   const response = await fetch("/api/" + path, {
     method,
     headers: { "Content-Type": "application/json", "X-Loom-CSRF": session?.csrf ?? "" },
@@ -46,6 +68,11 @@ export async function api(path, method = "GET", data) {
     throw new Error("Community unavailable. Check your connection and try again.");
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || "Request failed. Try again.");
+  if (uploading || result.media) multipart.add(result);
+  if (result.media && result.project) {
+    joinMedia(result.project, result.media);
+    delete result.media;
+  }
   if (path === "session") session = result;
   return result;
 }

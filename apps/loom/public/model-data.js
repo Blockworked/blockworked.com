@@ -1,3 +1,4 @@
+import { reference } from "./media.js";
 import { imageArea, imageEdge, totalArea } from "./limits.js";
 import { packImage, validateImage, decodeImage } from "./image-codec.js";
 import { validateClouds, pruneClouds } from "./cloud-data.js";
@@ -75,7 +76,24 @@ export function validateVoxel(recipe) {
   }
 }
 
-function validateMesh(model) {
+export function validateGeometryBuffer(model, key, chunks) {
+  if (key === "indices") {
+    const vertices = (reference(model.positions) ? model.positions[2] / 2 : length(model.positions)) / 6;
+    requireValue(unpack(chunks, Uint16Array).every((i) => i < vertices));
+  } else if (key === "positions" && model.voxel) {
+    const step = positionPrecision / model.voxel.side;
+    requireValue(
+      unpack(chunks, Int16Array).every((n) => Math.abs(n) <= positionPrecision / 2 && n % step === 0),
+    );
+  }
+}
+
+function validateMesh(model, detached) {
+  const sizeOf = (chunks) => {
+    if (!detached) return length(chunks);
+    requireValue(reference(chunks) && chunks[2] % 2 === 0 && chunks[1] === Math.ceil(chunks[2] / 4096));
+    return chunks[2] / 2;
+  };
   checkKeys(model, [
     "positions",
     "indices",
@@ -87,13 +105,13 @@ function validateMesh(model) {
     "clips",
     ...(model?.voxel !== undefined ? ["voxel"] : []),
   ]);
-  const vertices = length(model.positions) / 6;
-  const count = length(model.indices) / 2;
+  const vertices = sizeOf(model.positions) / 6;
+  const count = sizeOf(model.indices) / 2;
   requireValue(Number.isInteger(vertices) && vertices >= 3 && vertices <= maxVertices);
   requireValue(count % 3 === 0 && count <= 3 * maxTriangles);
-  requireValue(unpack(model.indices, Uint16Array).every((i) => i < vertices));
-  requireValue(length(model.colors) === vertices * 3);
-  if (model.normals !== null) requireValue(length(model.normals) === vertices * 3);
+  if (!detached) validateGeometryBuffer(model, "indices", model.indices);
+  requireValue(sizeOf(model.colors) === vertices * 3);
+  if (model.normals !== null) requireValue(sizeOf(model.normals) === vertices * 3);
   for (const factor of [model.metalness, model.roughness])
     requireValue(Number.isInteger(factor) && factor >= 0 && factor <= 255);
   if (model.texture !== null) {
@@ -101,7 +119,7 @@ function validateMesh(model) {
     checkKeys(tex, ["width", "height", "pixels", "uv"]);
     for (const size of [tex.width, tex.height])
       requireValue(Number.isInteger(size) && size >= 1 && size <= 256);
-    requireValue(length(tex.pixels) === tex.width * tex.height * 4 && length(tex.uv) === vertices * 4);
+    requireValue(sizeOf(tex.pixels) === tex.width * tex.height * 4 && sizeOf(tex.uv) === vertices * 4);
   }
   requireValue(Array.isArray(model.clips) && model.clips.length <= 8);
   const names = new Set();
@@ -113,18 +131,13 @@ function validateMesh(model) {
     names.add(clip.name);
     requireValue(Number.isFinite(clip.duration) && clip.duration > 0 && clip.duration <= 3600);
     requireValue(Array.isArray(clip.frames) && clip.frames.length >= 2 && clip.frames.length <= 120);
-    for (const frame of clip.frames) requireValue(length(frame) === 6 * vertices);
+    for (const frame of clip.frames) requireValue(sizeOf(frame) === 6 * vertices);
   }
   if (Object.hasOwn(model, "voxel")) {
     validateVoxel(model.voxel);
     requireValue(model.texture === null && !model.clips.length && model.normals !== null);
     requireValue(vertices % 4 === 0 && count === (vertices / 4) * 6);
-    const step = positionPrecision / model.voxel.side;
-    requireValue(
-      unpack(model.positions, Int16Array).every(
-        (n) => Math.abs(n) <= positionPrecision / 2 && n % step === 0,
-      ),
-    );
+    if (!detached) validateGeometryBuffer(model, "positions", model.positions);
   }
   return { names, triangles: count / 3, vertices, cells: (model.voxel?.side ?? 0) ** 3 };
 }
@@ -134,7 +147,7 @@ const references = (scene) =>
     .map((a) => a.components.find((c) => c.component === "Look")?.visual)
     .filter((v) => v?.shape === "Model");
 
-export function validateModels(project) {
+export function validateModels(project, detached = false) {
   const assets = new Map();
   if (Object.hasOwn(project, "plugin_resources")) {
     const records = project.plugin_resources;
@@ -151,7 +164,7 @@ export function validateModels(project) {
         ),
     );
   }
-  validateLibrary(project);
+  validateLibrary(project, detached);
   validateMaterialLinks(project);
   validateClouds(project);
   validateGraphs(project);
@@ -162,7 +175,7 @@ export function validateModels(project) {
     requireValue(record.payload && Object.getPrototypeOf(record.payload) === Object.prototype);
     for (const [id, model] of Object.entries(record.payload)) {
       requireValue(/^mesh-[a-f0-9]{32}$/.test(id));
-      assets.set(id, validateMesh(model));
+      assets.set(id, validateMesh(model, detached));
     }
     requireValue(assets.size > 0 && assets.size <= 64);
   }
@@ -222,7 +235,7 @@ export function library(project, create = false) {
   return record?.payload ?? {};
 }
 
-export function validateLibrary(project) {
+export function validateLibrary(project, detached = false) {
   const entries = library(project);
   const record = project.plugin_resources?.find((r) => r.type_id === libraryRecord.type_id);
   if (record) {
@@ -287,7 +300,7 @@ export function validateLibrary(project) {
       requireValue(Array.isArray(item.prefab?.components));
     } else if (/^audio-[a-f0-9]{32}$/.test(id)) {
       checkKeys(item, [...base, "audio"]);
-      validateAudio(item, soundNames);
+      validateAudio(item, soundNames, detached);
     } else if (/^rig-[a-f0-9]{32}$/.test(id)) {
       checkKeys(item, [...base, "rig", "images", "clips", "skins", "setup"]);
       validateRig(item, entries);
@@ -312,6 +325,7 @@ export function validateLibrary(project) {
         throw Error(
           "Image dimensions exceed the project budget. Remove unused images or choose smaller files.",
         );
+      if (detached && reference(item.pixels)) continue;
       if (item.pixels?.[0] === "rgba1") validateImage(item.pixels, item.width, item.height);
       else requireValue(length(item.pixels) === area * 4);
     }

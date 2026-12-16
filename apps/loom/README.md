@@ -66,8 +66,8 @@ meshes in the tray.
   current folder by name and type. Update the changed files in one undo step.
 - Import PNG, JPEG or WebP up to 32 MiB. Studio compresses large images
   losslessly in a worker. A single image can use 16,777,216 pixels (4096 ×
-  4096), with up to 8192 along one edge. The image library can use 25,165,824
-  pixels. The portable project, including all assets, must fit in 8 MiB.
+  4096), with up to 8192 along one edge. The image library can use 33,554,432
+  pixels. The portable project, including all assets, must fit in 128 MiB.
   When an image won't fit, Studio offers a smaller copy and shows both sizes.
   Cancel to leave the project unchanged. The source file stays untouched.
 - Preview and rename sounds in the tray, then use sound blocks in Play,
@@ -410,6 +410,11 @@ with an input, drops a call, reloads, edits the definition, and checks undo
 and redo. The WebGPU run checks the configured format against the browser
 preference.
 
+Run `LOOM_LARGE_PROJECT=1 node --test test-browser/large-model.test.js`
+to exercise a roughly 127 MiB animated mesh on isolated local Workers.
+The test edits and saves a second revision without uploading the mesh again,
+then reads the published source as a guest.
+
 For repeatable performance measurements run
 `LOOM_WEBGPU=1 LOOM_PROFILE=1 npm run test:browser`. The profile measures
 median and 95th percentile animation callback time and median WebGPU buffer
@@ -447,14 +452,23 @@ document through the same typed edits as the native designer.
 Only session cookies go to the private Community identity RPC. The server
 resolves the owner for every private read and mutation and checks the origin
 and a per-session CSRF token on writes. Responses under `/api/` use no-store.
-Large guest drafts use IndexedDB when localStorage fills up. Wait for
+Large guest drafts use IndexedDB to store media separately from edits. Wait for
 **Saved in this browser** before closing the tab. If storage fails, download
 a copy before leaving. The authenticated API accepts up to 50 drafts per
-account and 8 MiB per project. The validator checks all scenes and embedded assets. Private
-R2 objects use generated keys and SHA-256 checksums. D1 advances a draft
-revision conditionally, pins submitted objects and stores compact gallery
-covers. Daily cleanup reclaims unreferenced objects after a day, including
-superseded drafts and withdrawn revisions. The job processes 100 at a time.
+account and **128 MiB per project**. The editor keeps compressed image data,
+sound samples, mesh buffers and animation frames outside GPUI undo snapshots.
+The remaining document, including scripts, scenes, terrain, small inline images
+and metadata, can use 8 MiB. Downloads remain a single JSON `.blockloom` file.
+
+Account projects above 8 MiB upload media in parts of up to 4 MiB. Only the
+uploading account can send parts. The Worker checks the media against the
+scene document before advancing the revision. A failed upload leaves the
+last saved draft available. Studio can reuse the previous revision's media
+for scene-only saves. R2 keys stay private. The Worker verifies SHA-256
+checksums as it streams projects to authorized readers. D1 pins published
+revisions and stores gallery covers. Daily cleanup processes up to 100
+unreferenced objects older than a day. Media stays until its final reference
+is collected, including references from earlier shared versions.
 
 The saved project type determines the publication path. Both paths require
 explicit source sharing consent and validate the pinned project and listing.

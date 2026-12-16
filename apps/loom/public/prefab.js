@@ -1,3 +1,5 @@
+import { measure } from "./media.js";
+import { separate, restore } from "./media.js";
 import { projectBytes } from "./limits.js";
 // Prefab sources live in the portable project library. Instances remain playable actors.
 import { validateSceneBodies } from "./body-data.js";
@@ -93,8 +95,8 @@ function projection(project) {
   const active = project.scenes.find((s) => s.id === project.active_scene);
   active.actors = project.actors;
   check(
-    new TextEncoder().encode(JSON.stringify(project)).length <= projectBytes,
-    "Project over 8 MiB: remove unused assets before adding a prefab.",
+    measure(project).bytes <= projectBytes,
+    "Project over 128 MiB: remove unused assets before adding a prefab.",
   );
 }
 
@@ -257,8 +259,10 @@ export function mountPrefabs({ fields, change, getDraft, getWasm, report }) {
             return;
           }
           if (action === "apply") canSave(selected);
-          next.project = JSON.parse(
-            wasm.edit_prefab(JSON.stringify(next.project), actor.id, action, property),
+          const { manifest, media } = separate(next.project);
+          next.project = restore(
+            JSON.parse(wasm.edit_prefab(JSON.stringify(manifest), actor.id, action, property)),
+            media,
           );
           for (const scene of next.project.scenes) checkScene(scene);
           model.validateModels(next.project);

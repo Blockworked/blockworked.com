@@ -109,11 +109,12 @@ test("Bakes stay beside their source and reimport updates linked and saved mater
 test("A bake cannot exceed the shared image budget or replace a file", () => {
   const p = create();
   const saved = library(p);
+  saved["image-" + "1".repeat(32)] = { ...saved[source] };
   saved[source] = { ...saved[source], width: 4096, height: 4096 };
   const original = structuredClone(saved);
   assert.throws(
     () => addNormal(p, source, () => assert.fail("A rejected bake should not copy its pixels")),
-    /25,165,824 pixels/,
+    /33,554,432 pixels/,
   );
   assert.deepEqual(saved, original);
 });

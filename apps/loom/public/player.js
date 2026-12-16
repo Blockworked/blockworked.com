@@ -1,4 +1,4 @@
-import { projectBytes } from "./limits.js";
+import { measure, withinBudget } from "./media.js";
 import { mapSize } from "./sprites.js";
 import { gameTouches } from "./touch.js";
 import { gameAudio } from "./audio.js";
@@ -94,10 +94,11 @@ export async function playShared(container, project, signal, online) {
   signal?.throwIfAborted();
   // Studio runs the scene being edited. Published and private play pages
   // start at the boot scene, even when another scene was last edited.
-  const source = JSON.stringify({ ...project, active_scene: project.default_scene });
+  const pack = measure(project);
+  withinBudget(pack);
+  const source = JSON.stringify({ ...pack.manifest, active_scene: project.default_scene });
   const playback = playbackScenes(project);
-  if (new TextEncoder().encode(source).length > projectBytes || project.actors.length > 128)
-    throw new Error("Project exceeds playback limits.");
+  if (project.actors.length > 128) throw new Error("Project exceeds playback limits.");
   const sandbox = document.createElement("iframe");
   sandbox.sandbox = "allow-scripts";
   sandbox.hidden = true;

@@ -98,7 +98,7 @@ function paintOrder(faces) {
   return out;
 }
 
-export function cover3D({ actors, world, plugin_resources }) {
+export function cover3D({ actors, world, plugin_resources }, media) {
   const { camera, lighting, background } = world;
   const eye = vec(camera.position);
   const forward = vec(camera.look_at).sub(eye).normalize();
@@ -111,7 +111,7 @@ export function cover3D({ actors, world, plugin_resources }) {
   const sun = vec(lighting.light_direction).normalize();
   const focal = (270 * camera.zoom) / Math.tan(Math.PI / 8);
   const faces = [];
-  const sampleTiles = spriteCover({ actors, plugin_resources });
+  const sampleTiles = spriteCover({ actors, plugin_resources }, undefined, media?.samples);
   let triangleBudget = 192;
   let glossBudget = 16;
   for (const a of actors) {
@@ -178,7 +178,7 @@ export function cover3D({ actors, world, plugin_resources }) {
       continue;
     }
     if (shape === "Model") {
-      const data = plugin_resources?.[0]?.payload[visual.path];
+      const data = media?.models.get(visual.path) ?? plugin_resources?.[0]?.payload[visual.path];
       if (!data) continue;
       const clip = data.clips.find((c) => c.name === visual.animation) ?? data.clips[0];
       const positions = unpack(clip?.frames[0] ?? data.positions, Int16Array);

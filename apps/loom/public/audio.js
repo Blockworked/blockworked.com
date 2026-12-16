@@ -1,3 +1,4 @@
+import { reference } from "./media.js";
 import { library, pack, unpack } from "./model-data.js";
 import { prefabScenes } from "./prefab.js";
 
@@ -6,11 +7,16 @@ const rate = 22050;
 const maxSamples = rate * 10;
 export const audioTypes = ".wav,.ogg,.flac,.mp3";
 
-export function validateAudio(item, names) {
+export function validateAudio(item, names, detached = false) {
   const { name, audio } = item;
   if (name.trim() !== name || names.has(name))
     throw Error("Choose a unique sound name without leading or trailing spaces.");
   names.add(name);
+  if (detached && reference(audio)) {
+    if (audio[2] % 4 !== 0 || audio[2] > maxSamples * 4 || audio[1] !== Math.ceil(audio[2] / 4096))
+      throw Error("Invalid audio length.");
+    return;
+  }
   if (
     !Array.isArray(audio) ||
     !audio.length ||

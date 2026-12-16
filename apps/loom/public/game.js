@@ -1,3 +1,4 @@
+import { copyProject } from "./media.js";
 import { prepareViews, sceneBounds } from "./playback.js";
 import { mountClouds } from "./clouds.js";
 import { mountPrefabs } from "./prefab.js";
@@ -163,6 +164,7 @@ function editProperty(draft, key, value) {
 }
 
 export async function mountGame(container, { getDraft, commit, startPreview, onPlay, historyEdit, getWasm }) {
+  const copyDraft = () => ({ ...draft, project: copyProject(draft.project) });
   const world = getDraft().project.world;
   const threeD = world.mode === "ThreeD";
   const root = document.createElement("section");
@@ -410,7 +412,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
 
   function change(edit) {
     if (disposed || running || gesture) return;
-    const next = structuredClone(draft);
+    const next = copyDraft();
     try {
       edit(next);
       commitDraft(next);
@@ -712,7 +714,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       }
       playCenter = center;
       playZoom = zoom;
-      const player = await startPreview(structuredClone(draft.project), views.tracing);
+      const player = await startPreview(copyProject(draft.project), views.tracing);
       if (generation !== id) return player.destroy();
       runtime = player;
       previous = 0;
@@ -838,7 +840,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       !(threeD && event.altKey) &&
       event.button !== 1
     ) {
-      const next = structuredClone(draft);
+      const next = copyDraft();
       const paint = tiles.begin(next, x, y, event.button === 2, event);
       if (!paint) return;
       gesture = { next, paint, pointerId: event.pointerId };
@@ -860,7 +862,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
         !event.shiftKey &&
         !keys.has("Space") &&
         pickActor(draft.project, x, y);
-    const next = actor ? structuredClone(draft) : null;
+    const next = actor ? copyDraft() : null;
     if (next) next.selected_actor = actor.id;
     gesture = {
       drag,

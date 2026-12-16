@@ -1,3 +1,4 @@
+import { measure } from "./media.js";
 import { projectBytes } from "./limits.js";
 import { animationOf, mountStates } from "./states.js";
 import { meshRecord, validateModels, pruneModels, unpack } from "./model-data.js";
@@ -27,9 +28,9 @@ export function applyModel(draft, { model, scale }) {
   };
   project.scenes.find((s) => s.id === project.active_scene).actors = project.actors;
   pruneModels(project);
-  if (new TextEncoder().encode(JSON.stringify(project)).length > projectBytes)
+  if (measure(project).bytes > projectBytes)
     throw new Error(
-      "This model would exceed the 8 MiB project limit. Reduce the triangle count or shorten the animation.",
+      "This model would exceed the 128 MiB project limit. Reduce the triangle count or shorten the animation.",
     );
   validateModels(project);
 }
