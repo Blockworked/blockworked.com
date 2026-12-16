@@ -66,7 +66,7 @@ if (mode === "check-assets" || mode === "create-site") {
     game-room.js game.css game.js gpu.js graph-board.js graph-editor.js graph.css icons.js
     image-codec.js image-deflate.js image-import.js image-worker.js import-review.js index.html
     interface-preview.js joints.js limits.js logo.png lucide-license.txt material-inspector.js
-    materials.js model-data.js models.js multiplayer.js normals.css normals.js online.css online.js
+    materials.js media.js model-data.js models.js multiplayer.js normals.css normals.js online.css online.js
     palette.js playback.js player-frame.html player-frame.js player-worker.js player.js prefab.css
     prefab.js renderer3d.js requirements.js rig.js scene-frame.js scene-tools.js scene.js scenes.js
     script-draft.css script-draft.js shader-graph.js shader-worker.js site.css sprites.js start.js

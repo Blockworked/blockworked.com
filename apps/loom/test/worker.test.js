@@ -263,3 +263,63 @@ test("private matches require an authenticated same-origin handshake and limit r
   await users.prepare("UPDATE users SET banned=1 WHERE id='local:creator'").run();
   await request(path, host, "GET", undefined, 401, handshake);
 });
+
+test("Media uploads are owner-only, atomic, immutable and collected with withdrawn revisions", async (t) => {
+  const { request, db, mf } = await setup(t);
+  const { library, pack } = await import("../public/model-data.js");
+  const { measure, parts, joinMedia } = await import("../public/media.js");
+  const owner = "creator";
+  const project = await request("starter");
+  const data = { title: project.name, kind: "game", project };
+  const { id } = await request("projects", owner, "POST", data, 201);
+  const path = "projects/" + id;
+  const clip = pack(new Int16Array(220500).fill(12));
+  const entries = library(project, true);
+  for (let i = 0; i < 10; i++) entries["audio-" + String(i).repeat(32)] = { name: "Tone " + i, audio: clip };
+  const batch = measure(project);
+  const pages = [...parts(batch.media)];
+  assert.equal(pages.length, 3);
+  await request("uploads", null, "POST", {}, 401);
+  const { upload } = await request("uploads", owner, "POST", {}, 201);
+  const part = "uploads/" + upload + "/";
+  const save = { ...data, revision: 1, project: batch.manifest, parts: pages.length, upload };
+  await request(part + 0, "other", "PUT", { chunks: pages[0] }, 404);
+  await request(part + 0, owner, "PUT", { chunks: pages[0] });
+  await request(part + 0, owner, "PUT", { chunks: pages[0] }, 409);
+  await request(path, owner, "PUT", save, 422);
+  assert.equal((await request(path, owner)).revision, 1);
+  for (let i = 1; i < pages.length; i++) await request(part + i, owner, "PUT", { chunks: pages[i] });
+  await request(path, owner, "PUT", { ...save, parts: 2 }, 422);
+  await request(path, owner, "PUT", save);
+  await request(part + 3, owner, "PUT", { chunks: ["aaaa"] }, 404);
+  await request(path, "other", "GET", undefined, 404);
+  const { id: release } = await request(
+    path + "/publish",
+    owner,
+    "POST",
+    { revision: 2, shareSource: true },
+    201,
+  );
+  const shared = await request("shared/" + release);
+  assert.deepEqual(joinMedia(shared.project, shared.media), project);
+  const worker = await mf.getWorker("loom");
+  const bucket = await mf.getR2Bucket("PROJECTS", "loom");
+  await db.prepare("UPDATE objects SET created_at=0").run();
+  await worker.scheduled();
+  assert.equal((await bucket.list()).objects.length, 4);
+  const update = { title: "Still private", kind: "game", reuse: true, project: batch.manifest, revision: 2 };
+  await request(path, "other", "PUT", update, 404);
+  await request(path, owner, "PUT", update);
+  await request(path, owner, "PUT", update, 409);
+  assert.equal((await request("shared/" + release)).project.name, project.name);
+  assert.equal((await bucket.list()).objects.length, 5);
+  await request("submissions/" + release + "/withdraw", owner, "POST", {});
+  await worker.scheduled();
+  assert.equal((await bucket.list()).objects.length, 4);
+  const copy = await request(path, owner);
+  assert.deepEqual(joinMedia(copy.project, copy.media), { ...project, name: update.title });
+  await request(path, owner, "DELETE", { revision: 3 });
+  await db.prepare("UPDATE objects SET created_at=0").run();
+  await worker.scheduled();
+  assert.equal((await bucket.list()).objects.length, 0);
+});

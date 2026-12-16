@@ -118,7 +118,7 @@ function projectForm(source) {
   const file = Object.assign(el("input"), { type: "file", accept: ".blockloom,.json", required: true });
   async function imported() {
     if (!file.files.length || file.files[0].size > projectBytes)
-      throw new Error("Choose a web project under 8 MiB.");
+      throw new Error("Choose a web project under 128 MiB.");
     try {
       return JSON.parse(await file.files[0].text());
     } catch {

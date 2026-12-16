@@ -1,3 +1,4 @@
+import { measure } from "./media.js";
 import { projectBytes } from "./limits.js";
 import { library } from "./model-data.js";
 import { pruneGraphs, validateGraphs } from "./shader-graph.js";
@@ -32,8 +33,8 @@ export function mountMaterialAssets(group, { getDraft, selected, change }) {
       project.scenes.find((s) => s.id === project.active_scene).actors = project.actors;
       pruneGraphs(project);
       validateGraphs(project);
-      if (new TextEncoder().encode(JSON.stringify(project)).length > projectBytes)
-        throw Error("Project over 8 MiB. Remove unused assets before updating the material.");
+      if (measure(project).bytes > projectBytes)
+        throw Error("Project over 128 MiB. Remove unused assets before updating the material.");
     });
   }
   const select = element("select");

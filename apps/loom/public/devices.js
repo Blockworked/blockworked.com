@@ -1,3 +1,4 @@
+import { copyProject } from "./media.js";
 import { showInterface } from "./interface-preview.js";
 import { icon } from "./icons.js";
 import { prepareViews } from "./playback.js";
@@ -260,7 +261,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     error.hidden = true;
     canvas.focus();
     try {
-      const preview = await startPreview(structuredClone(project), views.tracing);
+      const preview = await startPreview(copyProject(project), views.tracing);
       if (generation !== current) return preview.destroy();
       runtime = preview;
       controls();

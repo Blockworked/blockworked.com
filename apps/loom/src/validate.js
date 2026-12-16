@@ -11,7 +11,8 @@ import { solids, bodyComponent } from "../public/scene.js";
 import { maxPlayers } from "../public/multiplayer.js";
 import starter from "./starter.json" with { type: "json" };
 
-import { projectBytes } from "../public/limits.js";
+import { measure, withinBudget } from "../public/media.js";
+import { projectBytes, documentBytes } from "../public/limits.js";
 export const MAX_PROJECT_BYTES = projectBytes;
 const invalid = "Unsupported project: export a project from the web editor";
 const unsafe = "Private or external data: remove credentials, paths and links before sharing";
@@ -63,7 +64,8 @@ function inspect(value, publish, depth = 0, budget = { left: 100000 }, field = "
   }
   check(typeof value === "object");
   if (Array.isArray(value)) {
-    for (const v of list(value, field === "tiles" ? 4096 : 2048)) inspect(v, publish, depth + 1, budget);
+    for (const v of list(value, field === "tiles" ? 4096 : field === "pixels" ? 12000 : 2048))
+      inspect(v, publish, depth + 1, budget);
   } else {
     check(Object.getPrototypeOf(value) === Object.prototype);
     for (const key of Object.keys(value)) {
@@ -922,13 +924,14 @@ function actor(a, threeD, scene) {
   }
 }
 
-export function validateProject(project, { publish = false, description = "" } = {}) {
+export function validateProject(project, { publish = false, description = "", detached = false } = {}) {
   inspect(project, publish);
   if (publish) inspect(description, true);
-  check(
-    new TextEncoder().encode(JSON.stringify(project)).length <= MAX_PROJECT_BYTES,
-    "Project over 8 MiB: reduce the project size and try again",
-  );
+  if (detached)
+    check(
+      new TextEncoder().encode(JSON.stringify(project)).length <= documentBytes,
+      "Scene and script data exceeds 8 MiB without media.",
+    );
   object(project, Object.keys(starter).join(" "), "multiplayer plugin_resources");
   if (Object.hasOwn(project, "multiplayer")) {
     // Eight guests is the legacy default. New games store one to seven guests.
@@ -979,7 +982,8 @@ export function validateProject(project, { publish = false, description = "" } =
   );
   data(project.globals, project.global_lists, project.global_dicts);
   validatePrefabs(project, actor);
-  validateModels(project);
+  validateModels(project, detached);
+  if (!detached) withinBudget(measure(project));
   validateEnvironmentLinks(project);
 }
 

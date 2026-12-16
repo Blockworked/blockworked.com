@@ -71,7 +71,7 @@ test("4K sprite import and selective file review retain full resolution, scene l
   assert.deepEqual(await read(), saved);
 });
 
-test("high-detail texture over 5 MiB saves and publishes with full-size pixels", async (t) => {
+test("high-detail texture over 16 MiB saves and publishes with full-size pixels", async (t) => {
   const { origin, sessions, page, read, ready, click } = await launch(t);
   page.setDefaultTimeout(30000);
   await page.context().addCookies([{ url: origin, name: "session", value: sessions.creator }]);
@@ -82,12 +82,12 @@ test("high-detail texture over 5 MiB saves and publishes with full-size pixels",
   await ready();
   await click("Game");
   await click("Assets");
-  const file = png("Copper.png", 1280, 1280, red, true);
+  const file = png("Copper.png", 2048, 2048, red, true);
   await page.getByLabel("Asset files").setInputFiles(file);
   await page.locator(".asset-tray").getByRole("button", { name: "Copper", exact: true }).click();
   await click("Apply to actor");
   const project = await read();
-  assert.ok(JSON.stringify(project).length > 5 * 1024 * 1024);
+  assert.ok(JSON.stringify(project).length > 16 * 1024 * 1024);
   const image = Object.values(library(project))[0];
   assert.deepEqual(unpack(image.pixels, Uint8Array), new Uint8Array(decode(file.buffer).data));
   validateProject(project, { publish: true });
@@ -103,14 +103,25 @@ test("high-detail texture over 5 MiB saves and publishes with full-size pixels",
   const href = await page.getByRole("link", { name: "Share", exact: true }).getAttribute("href");
   await page.context().clearCookies();
   await page.goto(origin + href);
+  const [source] = await Promise.all([page.waitForEvent("download"), click("Download source")]);
   await click("Play");
   const canvas = page.getByLabel("Playing project");
   await canvas.waitFor();
   for (let i = 0; i < 16; i++) {
-    if (await visible(canvas, 0)) return;
+    if (await visible(canvas, 0)) break;
     await page.waitForTimeout(150);
   }
-  assert.fail("The isolated player should render the original sprite.");
+  assert.ok(await visible(canvas, 0), "The isolated player should render the original sprite.");
+  await page.context().addCookies([{ url: origin, name: "session", value: sessions.other }]);
+  await page.goto(origin + "/?tab=mine");
+  await click("Upload");
+  await page.locator("dialog input[type=file]").setInputFiles(await source.path());
+  await page.waitForFunction(
+    () => document.querySelector("dialog input:not([type=file])")?.value === "Large artwork",
+  );
+  await page.getByRole("dialog").getByRole("button", { name: "Upload", exact: true }).click();
+  await ready();
+  assert.deepEqual(await read(), project);
 });
 
 test("Oversized strips offer a resized copy and cancel without editing the project", async (t) => {

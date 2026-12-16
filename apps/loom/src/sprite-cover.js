@@ -44,7 +44,7 @@ function gather(image, samples) {
 
 // Share the existing gallery and chat preview drawing path. Cap the whole
 // cover's sample grid, independent of the number of actors or image sizes.
-export function spriteCover(project) {
+export function spriteCover(project, plan, resolved) {
   const images = library(project);
   const sampled = new Map(),
     legacy = new Map();
@@ -55,6 +55,14 @@ export function spriteCover(project) {
   let planning = true;
   function read(path, offset) {
     const image = images[path];
+    if (image.pixels[0] === "media1") {
+      if (plan) {
+        if (!plan.has(path)) plan.set(path, new Map());
+        plan.get(path).set(offset, 0);
+        return 0;
+      }
+      return resolved.get(path).get(offset);
+    }
     if (image.pixels[0] !== "rgba1") {
       if (planning) return 0;
       if (!legacy.has(path)) legacy.set(path, hexPixels(image.pixels));
@@ -119,7 +127,7 @@ export function spriteCover(project) {
     }
   }
 
-  if (Object.values(images).some((item) => item.pixels?.[0] === "rgba1")) {
+  if (plan || Object.values(images).some((item) => item.pixels?.[0] === "rgba1")) {
     for (const actor of project.actors) {
       const get = (key) => actor.components.find((c) => c.component === key);
       const visual = get("Look")?.visual;

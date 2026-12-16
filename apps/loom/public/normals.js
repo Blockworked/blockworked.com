@@ -1,3 +1,4 @@
+import { measure } from "./media.js";
 import { library, imagePixels, unpack } from "./model-data.js";
 import { imageArea, imageEdge, totalArea, projectBytes } from "./limits.js";
 
@@ -18,7 +19,7 @@ export function addNormal(project, sourceId, rgba) {
   const used = files.reduce((sum, [, f]) => sum + (f.pixels ? f.width * f.height : 0), 0);
   if (used + width * height > totalArea)
     throw Error(
-      "This bake exceeds 25,165,824 pixels across the project. Choose a smaller height image or remove another image.",
+      "This bake exceeds 33,554,432 pixels across the project. Choose a smaller height image or remove another image.",
     );
   const pixels = typeof rgba === "function" ? rgba() : rgba;
   if (pixels.length !== width * height * 4)
@@ -33,9 +34,9 @@ export function addNormal(project, sourceId, rgba) {
   const id = "image-" + crypto.randomUUID().replaceAll("-", "");
   entries[id] = { name, width, height, pixels: imagePixels(pixels, width, height) };
   if (folder) entries[id].folder = folder;
-  if (new TextEncoder().encode(JSON.stringify(project)).length > projectBytes) {
+  if (measure(project).bytes > projectBytes) {
     delete entries[id];
-    throw Error("Project exceeds 8 MiB. Choose a smaller height image.");
+    throw Error("Project exceeds 128 MiB. Choose a smaller height image.");
   }
   return id;
 }

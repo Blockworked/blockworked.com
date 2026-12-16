@@ -1,3 +1,15 @@
+import {
+  group,
+  digest,
+  beginUpload,
+  pending,
+  storePart,
+  checkParts,
+  packed,
+  streamProject,
+  discard,
+} from "./media-store.js";
+import { documentBytes, partBytes } from "../public/limits.js";
 import { openingClip } from "../public/sprites.js";
 import { spriteCover } from "./sprite-cover.js";
 import { cover3D } from "./cover3d.js";
@@ -5,7 +17,7 @@ import { start3D } from "../public/scene.js";
 import { playerLimit } from "../public/multiplayer.js";
 import { examples, buildExample, findExample } from "./examples.js";
 import starter from "./starter.json" with { type: "json" };
-import { validateProject, MAX_PROJECT_BYTES } from "./validate.js";
+import { validateProject } from "./validate.js";
 import { usesTracing } from "../public/requirements.js";
 import { previewHtml, coverPng } from "./preview.js";
 import { withdraw } from "./projects.js";
@@ -30,11 +42,6 @@ function conflict() {
   fail(409, "This revision has changed. Download your work before reloading.");
 }
 const uuid = () => crypto.randomUUID();
-async function digest(text) {
-  const hash = await crypto.subtle.digest("SHA-256", utf8.encode(text));
-  return new Uint8Array(hash).toHex();
-}
-
 async function identity(req, env) {
   const cookies = (req.headers.get("cookie") || "")
     .split(";")
@@ -47,19 +54,19 @@ async function identity(req, env) {
   return { user, csrf };
 }
 
-async function body(req) {
+async function body(req, limit = documentBytes + 16384) {
   if (req.headers.get("content-type")?.split(";")[0] !== "application/json" || !req.body) {
     fail(415, "Choose a JSON .blockloom project.");
   }
-  const limit = MAX_PROJECT_BYTES + 16384;
-  if (Number(req.headers.get("content-length")) > limit) fail(413, "Choose a project under 8 MiB.");
+  if (Number(req.headers.get("content-length")) > limit)
+    fail(413, "Request too large. Reload Studio to use multipart uploads.");
   let size = 0,
     text = "";
   const decoder = new TextDecoder("utf-8", { fatal: true });
   try {
     for await (const chunk of req.body) {
       size += chunk.byteLength;
-      if (size > limit) fail(413, "Choose a project under 8 MiB.");
+      if (size > limit) fail(413, "Request too large. Reload Studio to use multipart uploads.");
       text += decoder.decode(chunk, { stream: true });
     }
     const data = JSON.parse(text + decoder.decode());
@@ -71,9 +78,9 @@ async function body(req) {
   }
 }
 
-function validate(project, publish = false, description = "") {
+function validate(project, publish = false, description = "", detached = false) {
   try {
-    validateProject(project, { publish, description });
+    validateProject(project, { publish, description, detached });
   } catch (e) {
     fail(422, e.message);
   }
@@ -90,12 +97,12 @@ function listing({ title, kind, description = "" }) {
 
 // Projects are limited to 128 actors. Keep every visible shape so a saved
 // pixel grid or platformer has the same cover as its starter.
-function cover(project) {
+function cover(project, media) {
   const opening = project.scenes.find((s) => s.id === project.default_scene);
   if (opening) project = { ...project, actors: opening.actors, world: opening.world };
-  if (project.world.mode === "ThreeD") return cover3D(project);
+  if (project.world.mode === "ThreeD") return cover3D(project, media);
   const shapes = [];
-  const sprite = spriteCover(project);
+  const sprite = spriteCover(project, undefined, media?.samples);
   for (const actor of project.actors) {
     const get = (key) => actor.components.find((c) => c.component === key);
     if (get("Render")?.visible === false) continue;
@@ -103,8 +110,14 @@ function cover(project) {
     const { size, color, shape, radius } = get("Look").visual;
     if (shape === "Image" || shape === "Tilemap") {
       const spec = get("Animation")?.animation;
-      sprite(shapes, get("Look").visual, get("Place").placement,
-        spec && openingClip(spec).sheet, get("Render")?.layer ?? 0, spec?.rig);
+      sprite(
+        shapes,
+        get("Look").visual,
+        get("Place").placement,
+        spec && openingClip(spec).sheet,
+        get("Render")?.layer ?? 0,
+        spec?.rig,
+      );
       continue;
     }
     const [w, h] = size ?? [radius * 2, radius * 2];
@@ -143,7 +156,7 @@ const owned = (db, id, user) =>
     .bind(id, user.id)
     .first();
 
-async function read(env, key) {
+async function stored(env, key) {
   const meta = await env.DB.prepare("SELECT sha256 FROM objects WHERE object_key=?").bind(key).first();
   const object = await env.PROJECTS.get(key);
   if (!meta || !object) fail(503, "Project could not be loaded. Try again later.");
@@ -151,30 +164,67 @@ async function read(env, key) {
   if ((await digest(text)) !== meta.sha256) fail(503, "Project integrity check failed. Contact support.");
   return JSON.parse(text);
 }
+async function read(env, key, metadata) {
+  const value = await stored(env, key);
+  if (!packed(key)) return metadata ? json({ ...metadata, project: value }) : value;
+  return metadata ? streamProject(env, key, metadata, value, headers) : value.project;
+}
 
 async function store(env, user, data, id) {
   const db = env.DB;
+  let current;
   if (id) {
-    const current = await owned(db, id, user);
+    current = await owned(db, id, user);
     if (!current) missing();
     if (current.revision !== data.revision) conflict();
   }
   const [title, kind, description] = listing(data);
   const project = data.project;
-  validate(project);
+  const reuse = data.reuse === true;
+  if (reuse && (!current || !packed(current.object_key) || data.upload !== undefined)) conflict();
+  const detached = reuse || data.upload !== undefined;
+  validate(project, false, "", detached);
   project.name = title;
-  const text = JSON.stringify(project);
-  if (utf8.encode(text).length > MAX_PROJECT_BYTES) fail(413, "Reduce the project below 8 MiB.");
-  const key = "projects/" + uuid();
+  if (utf8.encode(JSON.stringify(project)).length > documentBytes)
+    fail(413, "Scene and script data exceeds 8 MiB without media.");
+  const previous = reuse ? await stored(env, current.object_key) : null;
+  const key = reuse
+    ? group(current.object_key) + "~" + uuid()
+    : detached
+      ? await pending(env, user, data.upload, fail)
+      : "projects/" + uuid();
+  let media;
+  if (detached) {
+    try {
+      media = await checkParts(
+        env,
+        key,
+        project,
+        previous?.hashes.length ?? data.parts,
+        fail,
+        previous?.hashes,
+      );
+    } catch (e) {
+      if (e instanceof Response) throw e;
+      fail(422, "Invalid project media. Reimport the original assets.");
+    }
+  }
+  const text = JSON.stringify(detached ? { project, hashes: media.hashes } : project);
   const now = Date.now();
-  const meta = [title, kind, description, cover(project), key, now];
+  const meta = [title, kind, description, cover(project, media), key, now];
   const projectId = id || uuid();
-  await db
-    .prepare("INSERT INTO objects VALUES (?,?,?)")
-    .bind(key, await digest(text), now)
-    .run();
+  const checksum = await digest(text);
+  if (!detached || reuse)
+    await db.prepare("INSERT INTO objects VALUES (?,?,?)").bind(key, checksum, now).run();
   const result = await env.PROJECTS.put(key, text, { onlyIf: { etagDoesNotMatch: "*" } });
-  if (!result) fail(503, "Upload failed. Try again.");
+  if (!result) fail(409, "Upload already used. Save again.");
+  if (detached && !reuse) {
+    const seal = await db
+      .prepare("UPDATE objects SET sha256=?,created_at=? WHERE object_key=? AND sha256=''")
+      .bind(checksum, now, key)
+      .run();
+    if (!seal.meta.changes) fail(409, "Upload expired. Save again.");
+  }
   // A conditional write also protects against concurrent uploads from another tab.
   const saved = id
     ? await db
@@ -192,8 +242,7 @@ async function store(env, user, data, id) {
         .bind(...meta, projectId, user.id, user.id)
         .run();
   if (!saved.meta.changes) {
-    await env.PROJECTS.delete(key);
-    await db.prepare("DELETE FROM objects WHERE object_key=?").bind(key).run();
+    await discard(env, key);
     if (id) conflict();
     fail(409, "Your account has 50 projects. Delete a draft to make room.");
   }
@@ -316,7 +365,7 @@ async function api(req, env, url) {
       .first();
     if (!row) missing();
     const { object_key, ...release } = row;
-    return json({ ...release, project: await read(env, object_key) });
+    return read(env, object_key, release);
   }
   const { user, csrf } = await identity(req, env);
   if (get && path === "session")
@@ -329,6 +378,14 @@ async function api(req, env, url) {
       req.headers.get("x-loom-csrf") !== csrf)
   ) {
     fail(403, "Session changed. Reload before saving.");
+  }
+  if (resource === "uploads") {
+    if (!id && req.method === "POST") return json({ upload: await beginUpload(env, user, fail) }, 201);
+    if (id && action && req.method === "PUT") {
+      await storePart(env, user, id, action, await body(req, partBytes + 32), fail);
+      return json({ saved: true });
+    }
+    missing();
   }
   if (resource === "rooms") return roomRequest(req, env, url, user, csrf, id, action);
   if (resource === "projects") {
@@ -357,7 +414,7 @@ async function api(req, env, url) {
     const draft = await owned(db, id, user);
     if (!draft) missing();
     const { object_key, ...metadata } = draft;
-    if (!action && get) return json({ ...metadata, project: await read(env, object_key) });
+    if (!action && get) return read(env, object_key, metadata);
     if (req.method === "POST" && (action === "publish" || action === "submit")) {
       const data = await body(req);
       if (data.revision !== draft.revision) conflict();
@@ -366,7 +423,7 @@ async function api(req, env, url) {
       if (game !== (action === "publish"))
         fail(409, "Reload My projects to confirm how to share this revision.");
       if (data.shareSource !== true) fail(422, "Confirm sharing the entire project source.");
-      validate(await read(env, object_key), true, draft.description);
+      validate(await read(env, object_key), true, draft.description, packed(object_key));
       const now = Date.now();
       // The existing approved-state constraint requires an actor. Distinguish
       // automatic publication from a human review without changing old rows.
@@ -455,11 +512,12 @@ async function api(req, env, url) {
       .bind(id, user.id)
       .first();
     if (!row) missing();
-    if (get) return json({ project: await read(env, row.object_key) });
+    if (get) return read(env, row.object_key, {});
     if (req.method === "POST") {
       const { state } = await body(req);
       if (!["rejected", "approved"].includes(state)) fail(422, "Choose Approve or Reject.");
-      if (state === "approved") validate(await read(env, row.object_key), true, row.description);
+      if (state === "approved")
+        validate(await read(env, row.object_key), true, row.description, packed(row.object_key));
       if (
         !(
           await db
@@ -559,8 +617,7 @@ export default {
       .bind(Date.now() - 86400000)
       .all();
     for (const { object_key } of stale.results) {
-      await env.PROJECTS.delete(object_key);
-      await env.DB.prepare("DELETE FROM objects WHERE object_key=?").bind(object_key).run();
+      await discard(env, object_key);
     }
   },
 };

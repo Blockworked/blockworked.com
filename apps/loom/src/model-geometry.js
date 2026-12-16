@@ -78,12 +78,19 @@ export function animateModel(mesh, visual, timeMs, pose) {
   for (const [name, seconds, weight] of pose) {
     const clip = state.clips.find((c) => c.name === name);
     if (!clip || !(weight > 0)) continue;
-    if (!frames.has(clip)) frames.set(clip, clip.frames.map(coordinates));
-    const samples = frames.get(clip);
+    const samples = clip.frames;
+    const sample = (index) => {
+      const key = samples[index];
+      if (!frames.has(key)) {
+        if (frames.size >= 8) frames.delete(frames.keys().next().value);
+        frames.set(key, coordinates(key));
+      }
+      return frames.get(key);
+    };
     const t = Math.min(1, Math.max(0, seconds / clip.duration)) * (samples.length - 1);
     const index = Math.min(Math.floor(t), samples.length - 2);
-    const a = samples[index],
-      b = samples[index + 1],
+    const a = sample(index),
+      b = sample(index + 1),
       mix = t - index;
     total += weight;
     const share = weight / total;

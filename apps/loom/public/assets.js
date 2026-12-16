@@ -1,3 +1,4 @@
+import { measure } from "./media.js";
 import { readImage } from "./image-import.js";
 import { projectBytes, totalArea } from "./limits.js";
 import { modePicker, modeLabel, sceneMode } from "./scenes.js";
@@ -468,13 +469,13 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
       { actors: p.actors, world: p.world },
     );
     pruneModels(p);
-    if (new TextEncoder().encode(JSON.stringify(p)).length > projectBytes)
-      throw Error("Project exceeds 8 MiB. Remove assets or use smaller files.");
+    if (measure(p).bytes > projectBytes)
+      throw Error("Project exceeds 128 MiB. Remove assets or use smaller files.");
     const saved = Object.values(library(p));
     if (Object.keys(library(p)).filter((k) => !k.startsWith("folder-")).length > 64)
       throw Error("The tray holds up to 64 imports. Remove unused assets first.");
     if (saved.reduce((sum, item) => sum + (item.pixels ? item.width * item.height : 0), 0) > totalArea)
-      throw Error("Images exceed 24 megapixels. Remove unused images or import smaller files.");
+      throw Error("Images exceed 32 megapixels. Remove unused images or import smaller files.");
     validateModels(p);
     save(next);
   }
@@ -489,7 +490,8 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
       const saved = library(project);
       const bytes = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
       const budget = {
-        bytes: projectBytes - bytes(project) + (saved[replacing] ? bytes(saved[replacing]) : 0) - 4096,
+        bytes:
+          projectBytes - measure(project).bytes + (saved[replacing] ? bytes(saved[replacing]) : 0) - 4096,
         area:
           totalArea -
           Object.entries(saved).reduce(
@@ -903,8 +905,12 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
       audioTypes + ",.png,.jpg,.jpeg,.webp,.gpl," + (three ? ".obj,.glb,.blockmaterial" : ".json");
     tray.inert = playing();
     if (tray.inert) sound.stop();
+    const bytes = measure(project).bytes;
     find(".asset-size").textContent =
-      Math.ceil(new TextEncoder().encode(JSON.stringify(project)).length / 1024) + " / 8192 KiB";
+      (bytes < 1024 * 1024 ? Math.ceil(bytes / 1024) + " KiB" : (bytes / (1024 * 1024)).toFixed(1) + " MiB") +
+      " / " +
+      projectBytes / (1024 * 1024) +
+      " MiB";
     const selected = filter.value;
     filter.replaceChildren(
       new Option("All types", ""),
