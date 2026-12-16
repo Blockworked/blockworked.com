@@ -1,3 +1,4 @@
+import { projectBytes } from "./limits.js";
 import { deviceRequirement } from "./requirements.js";
 import { playerLimit } from "./multiplayer.js";
 import { $, addFullscreen, api, button, element as el, exportFile, link, localKey, notice } from "./ui.js";
@@ -116,8 +117,8 @@ function projectForm(source) {
   if (!editing && !upload) fields.splice(2, 0, mode);
   const file = Object.assign(el("input"), { type: "file", accept: ".blockloom,.json", required: true });
   async function imported() {
-    if (!file.files.length || file.files[0].size > 2 * 1024 * 1024)
-      throw new Error("Choose a web project under 2 MiB.");
+    if (!file.files.length || file.files[0].size > projectBytes)
+      throw new Error("Choose a web project under 8 MiB.");
     try {
       return JSON.parse(await file.files[0].text());
     } catch {

@@ -1,3 +1,10 @@
+import { prepareViews, sceneBounds } from "./playback.js";
+import { mountClouds } from "./clouds.js";
+import { mountPrefabs } from "./prefab.js";
+import { mountComponents } from "./components.js";
+import { markEnvironment } from "./director-links.js";
+import { editorPinch, gameTouches } from "./touch.js";
+import { mountNormals } from "./normals.js";
 import { mountBodies } from "./bodies.js";
 import { validateSceneBodies } from "./body-data.js";
 import { mountTilemap } from "./tilemap.js";
@@ -156,7 +163,8 @@ function editProperty(draft, key, value) {
 }
 
 export async function mountGame(container, { getDraft, commit, startPreview, onPlay, historyEdit, getWasm }) {
-  const threeD = getDraft().project.world.mode === "ThreeD";
+  const world = getDraft().project.world;
+  const threeD = world.mode === "ThreeD";
   const root = document.createElement("section");
   root.className = "game-view";
   root.innerHTML = `
@@ -198,9 +206,11 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
         <label class="game-wide game-background">Background<input name="background" type="color"></label>
       </fieldset>
     </aside>`;
+  root.inert = true;
   container.replaceChildren(root);
   const find = (selector) => root.querySelector(selector);
   const canvas = find("canvas"),
+    stage = find(".game-stage"),
     fields = find("fieldset");
   const numeric = (name, label, min = -1e6, max = 1e6) =>
     `<label>${label}<input name="${name}" type="number" min="${min}" max="${max}" step="any" required></label>`;
@@ -282,14 +292,22 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
   );
   const overlay = find(".interface-layer");
   let lastDocument;
-  const renderer = await createRenderer(canvas, getDraft().project.world);
-  find(".game-status span:last-child").textContent = renderer.backend;
+  const renderer = await createRenderer(canvas, world);
+  let draft = getDraft();
+  // Undo, redo or opening another scene can race a cold renderer import.
+  if (draft.project.world.mode !== world.mode) {
+    renderer.destroy();
+    root.remove();
+    return null;
+  }
+  root.inert = false;
+  const backend = find(".game-status span:last-child");
+  backend.textContent = renderer.backend;
   const events = new AbortController();
   const on = (target, event, fn, options = {}) =>
     target.addEventListener(event, fn, { ...options, signal: events.signal });
   const keys = new Set();
-  let draft = getDraft(),
-    gesture = null,
+  let gesture = null,
     runtime = null,
     running = false,
     disposed = false;
@@ -304,6 +322,15 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     snap = false,
     cameraPreview = false,
     lastFly = 0;
+  const touches = gameTouches(canvas, events.signal, () => !!runtime);
+  const editorView = { canvas, renderer, touches };
+  let view = editorView,
+    views,
+    playEvents,
+    playScene,
+    framing;
+  let playCenter = center,
+    playZoom = zoom;
   const options = {
     threeD,
     root,
@@ -321,6 +348,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     getWasm,
     on,
   };
+  const prefabs = mountPrefabs(options);
   const clips = threeD ? null : mountClips(options);
   const paletteColors = mountPalette(options);
   const tiles = mountTilemap(options);
@@ -329,8 +357,10 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
   const controller = mountController(options);
   const joints = mountJoints(options);
   const bodies = mountBodies(options);
-  const surfaces = threeD ? mountSurfaces(options) : null;
-  const environment = threeD ? installEnvironment(fields, change, renderer.tracing) : null;
+  const surfaces = threeD ? mountSurfaces(options) : mountNormals(fields, options);
+  const environment = threeD ? installEnvironment(fields, change, renderer.tracing, getWasm) : null;
+  const components = mountComponents(options);
+  const clouds = threeD ? mountClouds(options) : null;
   const terrain = threeD ? mountTerrain(options) : null;
   const palette = threeD ? sceneTools(root, chooseMode) : null;
   function cursor() {
@@ -357,12 +387,16 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
   }
 
   function commitDraft(next) {
+    if (disposed) return;
     const { actors, world, scenes } = next.project;
     const active = scenes.find((s) => s.id === next.project.active_scene);
     active.actors = actors;
     active.world = world;
-    if (threeD) pruneModels(next.project);
     try {
+      if (threeD) {
+        markEnvironment(next.project);
+        pruneModels(next.project);
+      }
       reconcileJoints(actors);
       validateSceneBodies(actors, threeD);
       commit(next);
@@ -375,7 +409,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
   }
 
   function change(edit) {
-    if (running || gesture) return;
+    if (disposed || running || gesture) return;
     const next = structuredClone(draft);
     try {
       edit(next);
@@ -394,6 +428,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     }
   }
   function inspect() {
+    if (disposed) return;
     showDocument(draft.project.world.interface);
     const actor = selected(draft),
       place = placement(actor),
@@ -404,10 +439,10 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     fields.disabled = running;
     cursor();
     palette?.update(mode, snap, cameraPreview);
-    if (threeD)
+    if (threeD || draft.project.scenes.some((s) => s.world.mode === "ThreeD"))
       for (const button of root.querySelectorAll(".game-toolbar button, [data-tool=locate-fixed]"))
         button.disabled = running || cameraPreview;
-    find(".game-stage").toggleAttribute("data-playing", running);
+    stage.toggleAttribute("data-playing", running);
     onPlay?.(running);
     hint.textContent = running
       ? "Preview. Press Esc to stop"
@@ -480,6 +515,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       hint.textContent = threeD
         ? "Drag to paint. Right drag erases. F faces the map. Alt orbits."
         : "Drag to paint. Right drag erases. Space + drag pans.";
+    prefabs(actor, running);
     clips?.(actor, running);
     paletteColors(actor, running);
     surfaces?.(actor, running);
@@ -487,8 +523,11 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     joints(actor, running);
     controller(actor, running);
     voxel?.(actor, running);
-    environment?.(draft.project.world, running);
+    environment?.(draft.project.world, running, draft.project);
+
+    clouds?.(running);
     terrain?.inspect(actor, running);
+    components(actor, running);
     schedule();
   }
 
@@ -497,47 +536,19 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       renderer.fit();
       return schedule();
     }
-    let left = Infinity,
-      right = -Infinity,
-      bottom = Infinity,
-      top = -Infinity;
-    for (const actor of draft.project.actors) {
-      if (component(actor, "Render")?.visible === false) continue;
-      const {
-        position: [x, y],
-        rotation,
-        scale,
-        stretch = [1, 1],
-      } = placement(actor);
-      const { size: base, radius, tilemap } = visual(actor);
-      const size = tilemap ? mapSize(tilemap) : base;
-      const angle = (rotation[2] * Math.PI) / 180,
-        c = Math.abs(Math.cos(angle)),
-        s = Math.abs(Math.sin(angle));
-      const sx = Math.abs(stretch[0] * scale) * (size ? size[0] / 2 : radius);
-      const sy = Math.abs(stretch[1] * scale) * (size ? size[1] / 2 : radius);
-      const w = sx * c + sy * s,
-        h = sx * s + sy * c;
-      left = Math.min(left, x - w);
-      right = Math.max(right, x + w);
-      bottom = Math.min(bottom, y - h);
-      top = Math.max(top, y + h);
-    }
-    center = [0, 0];
-    zoom = 1;
-    if (Number.isFinite(left) && canvas.clientWidth && canvas.clientHeight) {
-      center = [(left + right) / 2, (bottom + top) / 2];
-      zoom = clamp(
-        0.84 *
-          Math.min(
-            canvas.clientWidth / Math.max(1, right - left),
-            canvas.clientHeight / Math.max(1, top - bottom),
-          ),
-        0.02,
-        4,
-      );
-    }
+    const bounds = sceneBounds(draft.project.actors);
+    center = bounds.center;
+    zoom = fitZoom(bounds);
     schedule();
+  }
+
+  function fitZoom(bounds) {
+    if (!stage.clientWidth || !stage.clientHeight) return 1;
+    return clamp(
+      0.84 * Math.min(stage.clientWidth / bounds.width, stage.clientHeight / bounds.height),
+      0.02,
+      4,
+    );
   }
 
   function scaleAt(factor, dx = 0, dy = 0) {
@@ -552,13 +563,13 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     schedule();
   }
 
-  function speak(actors) {
+  function speak(actors, { canvas, renderer }, center, zoom) {
     let count = 0;
     for (const actor of actors) {
       if (!actor.say || component(actor, "Render")?.visible === false) continue;
       const bubble = bubbles.children[count++] ?? bubbles.appendChild(document.createElement("span"));
       if (bubble.textContent !== actor.say) bubble.textContent = actor.say;
-      if (threeD) {
+      if (renderer.speech) {
         renderer.speech(bubble, actor.id);
         continue;
       }
@@ -579,15 +590,29 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
 
   function draw(time) {
     frame = 0;
-    if (!canvas.clientWidth || !canvas.clientHeight) return;
+    if (!stage.clientWidth || !stage.clientHeight) return;
     const current = terrain?.draft ?? gesture?.next ?? draft;
     let scene = current.project;
     try {
       if (runtime) {
+        runtime.touches(view.touches.sample(view.renderer, playCenter, playZoom));
         const actors = runtime.step(previous ? Math.min(0.1, (time - previous) / 1000) : 0, [...keys]);
         previous = time;
         scene = { ...runtime.scene, actors };
-        showDocument(scene.world.interface);
+        if (playScene !== scene.id) {
+          if (playScene) view.touches.clear();
+          playScene = scene.id;
+          bubbles.replaceChildren();
+          view = views.select(scene.world);
+          backend.textContent = view.renderer.backend;
+          framing =
+            scene.world.mode === "TwoD" && scene.id !== draft.project.active_scene
+              ? sceneBounds(runtime.scene.actors)
+              : null;
+          showDocument(scene.world.interface);
+        }
+        playCenter = framing?.center ?? center;
+        playZoom = framing ? fitZoom(framing) : zoom;
       }
       if (gesture?.drag?.look) {
         renderer.fly(keys, Math.min(0.1, (time - lastFly) / 1000));
@@ -595,23 +620,29 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       }
       if (!runtime && inspectModel?.preview) scene = inspectModel.preview(scene, time);
       if (!runtime && clips?.preview) scene = clips.preview(scene);
-      renderer.draw(scene, {
+      view.renderer.draw(scene, {
         tool: mode,
         snap,
         cameraPreview,
-        center,
-        zoom,
+        center: runtime ? playCenter : center,
+        zoom: runtime ? playZoom : zoom,
         editing: !running,
-        painting: tiles?.painting,
+        painting: !running && tiles?.painting,
         selected: running || cameraPreview || voxel?.editing ? null : current.selected_actor,
         grid: grid && !running && !cameraPreview,
       });
-      if (runtime) speak(scene.actors);
-      const label =
-        Math.round((threeD ? (running ? scene.world.camera.zoom : renderer.camera().zoom) : zoom) * 100) +
-        "%";
+      if (runtime) speak(scene.actors, view, playCenter, playZoom);
+      const amount =
+        scene.world.mode === "ThreeD"
+          ? running
+            ? scene.world.camera.zoom
+            : renderer.camera().zoom
+          : runtime
+            ? playZoom
+            : zoom;
+      const label = Math.round(amount * 100) + "%";
       if (tools.reset.textContent !== label) tools.reset.textContent = label;
-      if (runtime || renderer.animated || gesture?.drag?.look) schedule();
+      if (runtime || view.renderer.animated || gesture?.drag?.look) schedule();
     } catch (e) {
       if (running) stop();
       report(e);
@@ -620,6 +651,11 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
 
   function cancelDrag() {
     if (!gesture) return;
+    if (gesture.pinch) {
+      gesture.pinch.end();
+      gesture = null;
+      return;
+    }
     gesture.drag?.end?.(true);
     const { pointerId, origin, next } = gesture;
     gesture = null;
@@ -630,6 +666,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
   }
 
   function stop() {
+    touches.clear();
     terrain?.cancel();
     cancelDrag();
     generation++;
@@ -638,6 +675,10 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     running = false;
     runtime?.destroy();
     runtime = null;
+    playEvents.abort();
+    view = editorView;
+    views = playScene = framing = null;
+    backend.textContent = renderer.backend;
     bubbles.replaceChildren();
     inspect();
   }
@@ -646,12 +687,32 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     if (running) return stop();
     cancelDrag();
     const id = ++generation;
+    playEvents = new AbortController();
+    const { signal } = playEvents;
     running = true;
     report();
     inspect();
     canvas.focus();
     try {
-      const player = await startPreview(structuredClone(draft.project), renderer.tracing);
+      const prepared = await prepareViews(canvas, draft.project, signal, renderer);
+      if (signal.aborted) return;
+      views = prepared;
+      for (const item of views.items) {
+        if (item.canvas === canvas) {
+          item.touches = touches;
+          continue;
+        }
+        const target = item.canvas;
+        item.touches = gameTouches(target, signal, () => !!runtime);
+        target.addEventListener("blur", releaseKeys, { signal });
+        target.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
+        target.addEventListener("renderererror", rendererError, { signal });
+        if (item.renderer.pick)
+          target.addEventListener("click", (e) => runtime?.click(item.renderer.pick(e)), { signal });
+      }
+      playCenter = center;
+      playZoom = zoom;
+      const player = await startPreview(structuredClone(draft.project), views.tracing);
       if (generation !== id) return player.destroy();
       runtime = player;
       previous = 0;
@@ -719,10 +780,11 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     if (event.key === "Enter") event.target.blur();
   });
 
-  on(canvas, "renderererror", (event) => {
+  function rendererError(event) {
     stop();
     report(event.detail);
-  });
+  }
+  on(canvas, "renderererror", rendererError);
 
   on(
     canvas,
@@ -751,6 +813,17 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
   on(canvas, "contextmenu", (event) => event.preventDefault());
   on(canvas, "auxclick", (event) => event.preventDefault());
   on(canvas, "pointerdown", (event) => {
+    if (running && event.pointerType === "touch") return;
+    if (event.pointerType === "touch" && gesture?.finger) {
+      event.preventDefault();
+      // Drop any uncommitted actor drag when the second finger takes over.
+      gesture.drag?.end?.(!gesture.drag.navigation);
+      gesture = { pinch: editorPinch(canvas, gesture.finger, event, renderer, center, zoom) };
+      autoFit = false;
+      inspect();
+      schedule();
+      return;
+    }
     if (gesture || event.button > 2 || (threeD && (running || cameraPreview))) return;
     event.preventDefault();
     canvas.focus({ preventScroll: true });
@@ -791,6 +864,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     if (next) next.selected_actor = actor.id;
     gesture = {
       drag,
+      finger: event.pointerType === "touch" ? event : null,
       pointerId: event.pointerId,
       x: event.clientX,
       y: event.clientY,
@@ -802,8 +876,14 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     schedule();
   });
   function movePointer(event) {
+    if (gesture?.pinch?.has(event.pointerId)) {
+      const view = gesture.pinch.move(event);
+      if (view) ({ center, zoom } = view);
+      return schedule();
+    }
     if (!gesture && threeD && !running && !cameraPreview && renderer.hover(event)) schedule();
     if (gesture?.pointerId !== event.pointerId) return;
+    if (gesture.finger) gesture.finger = event;
     if (gesture.paint) {
       const rect = canvas.getBoundingClientRect();
       try {
@@ -848,6 +928,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
   }
   on(canvas, "pointermove", movePointer);
   on(canvas, "pointerup", (event) => {
+    if (gesture?.pinch?.has(event.pointerId)) return cancelDrag();
     if (gesture?.pointerId !== event.pointerId) return;
     movePointer(event);
     if (!gesture) return;
@@ -861,8 +942,11 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     schedule();
     if (next && (moved || next.selected_actor !== draft.selected_actor)) commitDraft(next);
   });
-  on(canvas, "lostpointercapture", cancelDrag);
-  on(canvas, "pointercancel", cancelDrag);
+  for (const type of ["lostpointercapture", "pointercancel"]) {
+    on(canvas, type, (e) => {
+      if (gesture?.pointerId === e.pointerId || gesture?.pinch?.has(e.pointerId)) cancelDrag();
+    });
+  }
   on(window, "blur", () => {
     keys.clear();
     cancelDrag();
@@ -891,7 +975,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     }
     if (
       running &&
-      event.target === canvas &&
+      event.target === view.canvas &&
       !event.metaKey &&
       !event.ctrlKey &&
       !event.altKey &&
@@ -908,17 +992,25 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     keys.delete(event.code);
     cursor();
   });
+  function releaseKeys() {
+    // Portal swaps focus the replacement canvas before the next frame.
+    queueMicrotask(() => {
+      if (document.activeElement === view.canvas) return;
+      keys.clear();
+      cursor();
+    });
+  }
   on(canvas, "blur", () => {
-    keys.clear();
-    cursor();
+    releaseKeys();
     cancelDrag();
   });
   const resize = new ResizeObserver(() => (autoFit ? fit() : schedule()));
-  resize.observe(canvas);
+  resize.observe(stage);
   inspect();
   if (autoFit) fit();
 
   return {
+    mode: world.mode,
     play,
     loadPalette: paletteColors.loadPalette,
     actorAt(event) {
@@ -942,9 +1034,11 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     stop,
     destroy() {
       disposed = true;
+      if (running) onPlay?.(false);
       stop();
       events.abort();
       clips?.dispose();
+      surfaces?.dispose?.();
       resize.disconnect();
       cancelAnimationFrame(frame);
       renderer.destroy();

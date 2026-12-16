@@ -19,12 +19,13 @@ self.onmessage = async ({ data, ports: [port] }) => {
           vm.setTracingAvailable(!!data.tracing);
         }
         if (data.actor) vm.click(data.actor);
+        if (data.touch) vm.setTouches(data.touch);
         const keys = JSON.stringify(data.keys);
         const frame = Object.hasOwn(data, "guestKeys")
           ? vm.stepRoom(data.seconds, keys, JSON.stringify(data.guestKeys))
           : vm.step(data.seconds, keys);
         if (frame.length > 1024 * 1024) return fail();
-        port.postMessage({ frame, scene: vm.sceneIndex(), environment: vm.environment?.() });
+        port.postMessage({ frame, scene: vm.sceneIndex(), environment: vm.environment?.(), audio: vm.audio?.() });
       } catch {
         fail();
       }

@@ -1,27 +1,80 @@
 import { rigFrame } from "../public/rig.js";
-import { mapSize, animatedTiles } from "../public/sprites.js";
-import { library, unpack } from "../public/model-data.js";
+import { mapSize, animatedTiles, openingClip } from "../public/sprites.js";
+import { library } from "../public/model-data.js";
+import { imageBlocks } from "../public/image-codec.js";
+
+// Legacy images and embedded model textures can split an RGBA pixel across chunks.
+export function hexPixels(chunks) {
+  let total = 0;
+  const ends = chunks.map((c) => (total += c.length));
+  return (offset) => {
+    let start = offset * 2;
+    let low = 0,
+      high = ends.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (ends[mid] <= start) low = mid + 1;
+      else high = mid;
+    }
+    start -= ends[low - 1] ?? 0;
+    let hex = chunks[low].slice(start, start + 8);
+    while (hex.length < 8) hex += chunks[++low].slice(0, 8 - hex.length);
+    return parseInt(hex, 16);
+  };
+}
+
+// Decode only one block at a time, gathering exact texels for the whole scene.
+function gather(image, samples) {
+  const offsets = [...samples.keys()].sort((a, b) => a - b);
+  let at = 0,
+    start = 0;
+  const needed = (offset, length) => {
+    start = offset;
+    return offsets[at] < offset + length;
+  };
+  for (const block of imageBlocks(image.pixels, image.width * image.height * 4, needed)) {
+    const bytes = new DataView(block.buffer, block.byteOffset, block.byteLength);
+    while (at < offsets.length && offsets[at] < start + block.byteLength) {
+      const offset = offsets[at++];
+      samples.set(offset, bytes.getUint32(offset - start));
+    }
+    if (at === offsets.length) break;
+  }
+}
 
 // Share the existing gallery and chat preview drawing path. Cap the whole
 // cover's sample grid, independent of the number of actors or image sizes.
 export function spriteCover(project) {
   const images = library(project);
-  const decoded = new Map();
+  const sampled = new Map(),
+    legacy = new Map();
   const count = project.actors.filter((a) =>
     a.components.some((c) => c.visual?.shape === "Image" || c.visual?.tilemap),
   ).length;
   const resolution = Math.floor(Math.sqrt(576 / Math.max(1, count)));
-  const read = (path) => {
-    if (!decoded.has(path)) decoded.set(path, unpack(images[path].pixels, Uint8Array));
-    return decoded.get(path);
-  };
-  return (shapes, visual, place, sheet, layer, rig) => {
+  let planning = true;
+  function read(path, offset) {
+    const image = images[path];
+    if (image.pixels[0] !== "rgba1") {
+      if (planning) return 0;
+      if (!legacy.has(path)) legacy.set(path, hexPixels(image.pixels));
+      return legacy.get(path)(offset);
+    }
+    if (!sampled.has(path)) sampled.set(path, new Map());
+    const points = sampled.get(path);
+    if (planning) {
+      points.set(offset, 0);
+      return 0;
+    }
+    return points.get(offset);
+  }
+  function sprite(shapes, visual, place, sheet, layer, rig) {
     const map = visual.tilemap;
     const path = map?.tileset ?? visual.path;
     const size = map ? mapSize(map) : visual.size;
     const animated = map && animatedTiles(map);
     const item = rig ? { width: resolution, height: resolution } : images[path];
-    const data = rig ? rigPixels(images[rig], images, read, resolution) : read(path);
+    const data = rig ? rigPixels(images[rig], images, read, resolution) : null;
     if (rig) sheet = null;
     const columns = map?.sheet_columns ?? sheet?.columns ?? 1;
     const rows = map?.sheet_rows ?? sheet?.rows ?? 1;
@@ -47,9 +100,9 @@ export function spriteCover(project) {
         const y = Math.floor(first / columns) * height + Math.floor((row % 1) * height);
         const x = (first % columns) * width + Math.floor((col % 1) * width);
         const start = (y * item.width + x) * 4;
-        if (data[start + 3] < 128) continue;
-        const color =
-          "#" + [...data.subarray(start, start + 3)].map((b) => b.toString(16).padStart(2, "0")).join("");
+        const pixel = data ? data.getUint32(start) : read(path, start);
+        if ((pixel & 255) < 128) continue;
+        const color = "#" + (pixel >>> 8).toString(16).padStart(6, "0");
         const u = pitchX * (i + 0.5 - nx / 2),
           v = pitchY * (ny / 2 - j - 0.5);
         shapes.push([
@@ -64,7 +117,20 @@ export function spriteCover(project) {
         ]);
       }
     }
-  };
+  }
+
+  if (Object.values(images).some((item) => item.pixels?.[0] === "rgba1")) {
+    for (const actor of project.actors) {
+      const get = (key) => actor.components.find((c) => c.component === key);
+      const visual = get("Look")?.visual;
+      if (get("Render")?.visible === false || !(visual?.shape === "Image" || visual?.tilemap)) continue;
+      const spec = get("Animation")?.animation;
+      sprite(null, visual, get("Place").placement, spec && openingClip(spec).sheet, 0, spec?.rig);
+    }
+    for (const [id, points] of sampled) gather(images[id], points);
+  }
+  planning = false;
+  return sprite;
 }
 
 // Composite into the cover's fixed sample grid, independent of bone count.
@@ -73,8 +139,7 @@ function rigPixels(rig, images, read, size) {
   const result = new Uint8ClampedArray(size * size * 4);
   for (const [i, x, y, a, b, c, d, tw, th, r, g, blue, alpha] of rig.setup) {
     const id = frame.ids[i],
-      image = images[id],
-      source = read(id);
+      image = images[id];
     const det = a * d - b * c;
     if (Math.abs(det) < 1e-8 || alpha <= 0) continue;
     for (let row = 0; row < size; row++) {
@@ -86,13 +151,14 @@ function rigPixels(rig, images, read, size) {
         if (tx < 0 || tx >= image.width || ty < 0 || ty >= image.height) continue;
         const src = (ty * image.width + tx) * 4,
           dest = (row * size + col) * 4;
-        if (source[src + 3] * alpha < 128) continue;
-        result[dest] = source[src] * r;
-        result[dest + 1] = source[src + 1] * g;
-        result[dest + 2] = source[src + 2] * blue;
+        const pixel = read(id, src);
+        if ((pixel & 255) * alpha < 128) continue;
+        result[dest] = (pixel >>> 24) * r;
+        result[dest + 1] = ((pixel >>> 16) & 255) * g;
+        result[dest + 2] = ((pixel >>> 8) & 255) * blue;
         result[dest + 3] = 255;
       }
     }
   }
-  return result;
+  return new DataView(result.buffer);
 }

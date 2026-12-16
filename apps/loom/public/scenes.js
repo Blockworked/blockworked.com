@@ -1,13 +1,24 @@
 import { $, element as el } from "./ui.js";
 import { icon } from "./icons.js";
 
+export const modeLabel = (mode) => (mode === "ThreeD" ? "3D" : "2D");
+export const sceneMode = (field) => (field.value === "3d" ? "ThreeD" : "TwoD");
+
+export function modePicker() {
+  const field = el("select");
+  field.setAttribute("aria-label", "Scene type");
+  field.append(new Option("2D", "2d"), new Option("3D", "3d"));
+  return field;
+}
+
 export function sceneLabel(project) {
   const scene = project.scenes.find((s) => s.id === project.active_scene);
   const button = $("#scene");
-  if (button.dataset.name !== scene.name) {
+  if (button.dataset.name !== scene.name || button.dataset.mode !== scene.world.mode) {
+    button.dataset.mode = scene.world.mode;
     button.dataset.name = scene.name;
     button.replaceChildren(icon("layout-panel-left"), el("span", "", scene.name), icon("chevron-down"));
-    button.title = "Manage scenes";
+    button.title = "Manage scenes (" + modeLabel(scene.world.mode) + ")";
     button.setAttribute("aria-label", "Manage scenes");
   }
 }
@@ -26,12 +37,14 @@ export function openScenes(read, change) {
   const commands = el("div", "scene-actions");
   const picker = el("label", "", "Scene", scenes);
   const editor = el("label", "", "Scene name", name);
+  const mode = modePicker();
+  const dimension = el("label", "", "Scene type", mode);
   const actions = el("div", "scene-actions");
   const cancel = el("button", "", "Cancel");
   const submit = el("button", "primary", "Open");
   cancel.type = "button";
   actions.append(cancel, submit);
-  form.append(title, picker, controls, commands, editor, error, actions);
+  form.append(title, picker, controls, commands, editor, dimension, error, actions);
   dialog.replaceChildren(form);
   function button(parent, label, handler, style = "") {
     const b = el("button", style, label);
@@ -44,7 +57,12 @@ export function openScenes(read, change) {
   const picked = () => read().scenes.find((s) => s.id === scenes.value);
   function request(kind) {
     try {
-      change({ action: kind, id: scenes.value, name: name.value.trim() });
+      change({
+        action: kind,
+        id: scenes.value,
+        name: name.value.trim(),
+        ...(kind === "create" && { mode: sceneMode(mode) }),
+      });
       if (kind === "default" || kind === "delete") list();
       else dialog.close();
     } catch (e) {
@@ -58,6 +76,8 @@ export function openScenes(read, change) {
     name.required = true;
     error.textContent = "";
     const creating = kind === "create";
+    dimension.hidden = !creating;
+    mode.value = modeLabel(read().world.mode).toLowerCase();
     title.textContent = creating ? "New scene" : "Rename scene";
     submit.textContent = creating ? "Create scene" : "Rename scene";
     let n = read().scenes.length + 1;
@@ -83,7 +103,11 @@ export function openScenes(read, change) {
     const project = read();
     scenes.replaceChildren(
       ...project.scenes.map(
-        (s) => new Option(s.name + (s.id === project.default_scene ? " (start)" : ""), s.id),
+        (s) =>
+          new Option(
+            s.name + " (" + modeLabel(s.world.mode) + (s.id === project.default_scene ? ", start" : "") + ")",
+            s.id,
+          ),
       ),
     );
     scenes.value = project.active_scene;
@@ -94,7 +118,7 @@ export function openScenes(read, change) {
     title.textContent = "Scenes";
     submit.textContent = "Open";
     picker.hidden = controls.hidden = commands.hidden = false;
-    editor.hidden = true;
+    dimension.hidden = editor.hidden = true;
     name.required = false;
     add.disabled = copy.disabled = project.scenes.length >= 16;
     remove.disabled = project.scenes.length === 1;

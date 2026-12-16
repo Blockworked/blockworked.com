@@ -1,3 +1,4 @@
+import { installDirector } from "./director.js";
 // Keys here are native World fields. Keep all editor and import limits identical.
 export const environmentFields = [
   ["sky.kind", "Sky", ["Flat", "Gradient"]],
@@ -59,13 +60,14 @@ export function validSetting(value, field) {
   return Number.isFinite(value) && value >= type && value <= max;
 }
 
-export function installEnvironment(fields, change, tracing) {
+export function installEnvironment(fields, change, tracing, getWasm) {
   const controls = document.createElement("fieldset");
   fields.after(controls);
   const title = document.createElement("strong");
   title.className = "game-wide game-background";
   title.textContent = "Environment";
   controls.append(title);
+  const director = installDirector(controls, change, getWasm);
   const rows = environmentFields.map(([path, text, type, max]) => {
     const label = document.createElement("label");
     const input = document.createElement(Array.isArray(type) ? "select" : "input");
@@ -104,7 +106,8 @@ export function installEnvironment(fields, change, tracing) {
     };
     return { label, input, path };
   });
-  return (world, running) => {
+  return (world, running, project) => {
+    director(project);
     controls.disabled = running;
     for (const { label, input, path } of rows) {
       label.hidden =

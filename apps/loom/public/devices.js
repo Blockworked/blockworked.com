@@ -1,6 +1,7 @@
 import { showInterface } from "./interface-preview.js";
 import { icon } from "./icons.js";
-import { createRenderer } from "./gpu.js";
+import { prepareViews } from "./playback.js";
+import { gameTouches } from "./touch.js";
 
 // Logical screen sizes, in landscape CSS pixels. No device discovery or permissions.
 const profiles = [
@@ -52,7 +53,9 @@ export async function mountDevices(container, { getDraft, startPreview }) {
       <div class="device-status"><span></span><span></span></div>
     </div>`;
   const find = (query) => root.querySelector(query);
-  const canvas = find("canvas");
+  let canvas = find("canvas"),
+    renderer,
+    touches;
   const scene = find(".device-screen");
   const overlay = find(".interface-layer");
   const stage = find(".device-stage");
@@ -68,10 +71,20 @@ export async function mountDevices(container, { getDraft, startPreview }) {
   const list = find(".device-list");
   const events = new AbortController();
   const on = (el, type, fn) => el.addEventListener(type, fn, { signal: events.signal });
-  const renderer = await createRenderer(canvas, getDraft().project.world);
-  if (renderer.speech) {
-    find(".device-framing").hidden = true;
-    find('select[aria-label="Framing"]').hidden = true;
+  let project = getDraft().project;
+  const views = await prepareViews(canvas, project, events.signal);
+  const modeKey = views.items
+    .map((item) => item.mode)
+    .sort()
+    .join("/");
+  function useWorld(world) {
+    ({ canvas, renderer, touches } = views.select(world));
+    touches.clear();
+    bubbles.replaceChildren();
+    find(".device-framing").hidden = framing.hidden = world.mode === "ThreeD";
+    status.lastElementChild.textContent = renderer.backend;
+    showInterface(overlay, world.interface);
+    resize();
   }
   const keys = new Set();
   // Hold short taps through VM startup and at least one 60 Hz simulation tick.
@@ -80,8 +93,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     keys.clear();
     taps.clear();
   }
-  let project,
-    runtime,
+  let runtime,
     previous = 0,
     frame = 0,
     generation = 0;
@@ -92,9 +104,13 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     running = false,
     disposed = false;
 
+  for (const item of views.items) {
+    item.canvas.style.touchAction = "none";
+    item.touches = gameTouches(item.canvas, events.signal, () => !!runtime);
+    on(item.canvas, "renderererror", (e) => report(e.detail));
+  }
   rotate.prepend(icon("rotate-cw"));
   find(".device-bar h2").prepend(icon("monitor"));
-  status.lastElementChild.textContent = renderer.backend;
   profiles.forEach(([name, glyph], index) => {
     const button = document.createElement("button");
     const label = document.createElement("span");
@@ -195,13 +211,13 @@ export async function mountDevices(container, { getDraft, startPreview }) {
           if (dt >= left) taps.delete(code);
           else taps.set(code, left - dt);
         }
+        runtime.touches(touches.sample(renderer, [0, 0], zoom));
         const actors = runtime.step(dt, input);
         previous = time;
         current = { ...runtime.scene, actors };
         if (renderedScene !== runtime.scene.id) {
           renderedScene = runtime.scene.id;
-          showInterface(overlay, current.world.interface);
-          resize();
+          useWorld(current.world);
         }
       }
       renderer.draw(current, { zoom });
@@ -216,21 +232,21 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     play.replaceChildren(icon(running ? "square" : "play"), running ? "Stop" : "Play");
     status.firstElementChild.textContent = running
       ? runtime
-        ? "Keyboard input. Press Esc to stop"
+        ? "Keyboard and touch input. Press Esc to stop"
         : "Starting preview…"
       : "Browser preview";
   }
   function stop() {
     generation++;
     releaseKeys();
+    touches.clear();
     if (!running) return;
     running = false;
     runtime?.destroy();
     runtime = null;
     if (renderedScene !== project.active_scene) {
       renderedScene = project.active_scene;
-      showInterface(overlay, project.world.interface);
-      resize();
+      useWorld(project.world);
     }
     bubbles.replaceChildren();
     controls();
@@ -244,7 +260,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     error.hidden = true;
     canvas.focus();
     try {
-      const preview = await startPreview(structuredClone(project), renderer.tracing);
+      const preview = await startPreview(structuredClone(project), views.tracing);
       if (generation !== current) return preview.destroy();
       runtime = preview;
       controls();
@@ -254,11 +270,10 @@ export async function mountDevices(container, { getDraft, startPreview }) {
       if (generation === current) report(e);
     }
   });
-  on(canvas, "click", (event) => {
-    if (runtime && renderer.pick) runtime.click(renderer.pick(event));
+  on(scene, "click", (event) => {
+    if (event.target === canvas && runtime && renderer.pick) runtime.click(renderer.pick(event));
   });
-  on(canvas, "renderererror", (e) => report(e.detail));
-  on(canvas, "keydown", (e) => {
+  on(scene, "keydown", (e) => {
     if (!running || e.altKey || e.metaKey || e.ctrlKey || e.key === "Tab") return;
     e.preventDefault();
     if (e.key === "Escape") return stop();
@@ -266,22 +281,27 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     keys.add(e.code);
   });
   on(window, "keyup", (e) => keys.delete(e.code));
-  on(canvas, "blur", releaseKeys);
+  on(scene, "focusout", () =>
+    queueMicrotask(() => {
+      if (!scene.contains(document.activeElement)) releaseKeys();
+    }),
+  );
   on(window, "blur", releaseKeys);
   function refresh() {
     stop();
     project = getDraft().project;
     renderedScene = project.active_scene;
-    showInterface(overlay, project.world.interface);
     error.hidden = true;
-    resize();
+    useWorld(project.world);
   }
   const observer = new ResizeObserver(resize);
   container.append(root);
   controls();
-  refresh();
+  renderedScene = project.active_scene;
+  useWorld(project.world);
   observer.observe(stage);
   return {
+    modeKey,
     refresh,
     stop,
     destroy() {
@@ -290,7 +310,6 @@ export async function mountDevices(container, { getDraft, startPreview }) {
       observer.disconnect();
       events.abort();
       cancelAnimationFrame(frame);
-      renderer.destroy();
       root.remove();
     },
   };

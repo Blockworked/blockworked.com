@@ -1,29 +1,55 @@
+import { totalArea } from "./limits.js";
+import { imageBlocks } from "./image-codec.js";
 import { rigFrame } from "./rig.js";
 import { openingClip, mapSize, tileCell, animatedTiles } from "./sprites.js";
 import { library, unpack } from "./model-data.js";
 
 // Pack decoded sprites contiguously. One atlas and one instanced draw preserve
 // actor layering without a texture switch for each image.
-function atlas(scene) {
-  const sprites = Object.entries(library(scene)).filter(([, item]) => item.pixels);
-  const height = Math.max(
-    1,
-    Math.ceil(sprites.reduce((n, [, item]) => n + item.width * item.height, 0) / 512),
-  );
-  if (height > 512) throw Error("Sprite budget exceeded. Remove unused images.");
-  const data = new Uint8Array(512 * height * 4);
-  const offsets = new Map();
-  let offset = 0;
-  for (const [id, item] of sprites) {
-    offsets.set(id, { offset, width: item.width, height: item.height });
-    data.set(unpack(item.pixels, Uint8Array), offset * 4);
-    offset += item.width * item.height;
-  }
-  const rigs = new Map();
+const atlasWidth = 4096;
+// Keep all 24 bits of address precision when a sheet starts past 16 megapixels.
+const address = (n) => (n < 16777216 ? n : 16777215 - n);
+
+function atlas(scene, previous) {
   const assets = library(scene);
-  for (const [id, item] of Object.entries(assets)) {
-    if (item.rig && Object.values(item.images).every(Boolean))
-      rigs.set(id, { ...rigFrame(item, assets), setup: item.setup });
+  const used = new Set();
+  const rigs = new Map();
+  for (const actor of scene.actors) {
+    for (const { visual, animation } of actor.components) {
+      const id = visual?.tilemap?.tileset ?? visual?.path;
+      if (assets[id]?.pixels) used.add(id);
+      const rig = assets[animation?.rig];
+      if (rig && !rigs.has(animation.rig)) {
+        const frame = rigFrame(rig, assets);
+        for (const region of frame.ids) used.add(region);
+        rigs.set(animation.rig, { ...frame, setup: rig.setup });
+      }
+    }
+  }
+  // Reimport assigns a new ID. Ordinary actor edits reuse the GPU texture.
+  if (previous && used.size === previous.offsets.size && [...used].every((id) => previous.offsets.has(id))) {
+    previous.rigs = rigs;
+    return previous;
+  }
+  let area = 0;
+  const offsets = new Map();
+  for (const id of used) {
+    const { width, height } = assets[id];
+    offsets.set(id, { offset: area, width, height });
+    area += width * height;
+  }
+  if (area > totalArea) throw Error("Sprite budget exceeded. Remove unused images.");
+  const height = Math.max(1, Math.ceil(area / atlasWidth));
+  const data = new Uint8Array(atlasWidth * height * 4);
+  for (const [id, { offset, width, height }] of offsets) {
+    const { pixels } = assets[id];
+    if (pixels[0] === "rgba1") {
+      let at = offset * 4;
+      for (const bytes of imageBlocks(pixels, width * height * 4)) {
+        data.set(bytes, at);
+        at += bytes.length;
+      }
+    } else data.set(unpack(pixels, Uint8Array), offset * 4);
   }
   return { offsets, data, height, rigs };
 }
@@ -39,7 +65,7 @@ function coordinates(a, atlas, index, frame = 0) {
   const w = image.width / cols,
     h = image.height / rows;
   return [
-    image.offset + (cell % cols) * w + Math.floor(cell / cols) * h * image.width,
+    address(image.offset + (cell % cols) * w + Math.floor(cell / cols) * h * image.width),
     image.width,
     w * a.flipX,
     h * a.flipY,
@@ -215,7 +241,7 @@ class Batch {
         0,
         [r, g, blue],
         alpha,
-        [image.offset, image.width, image.width, image.height],
+        [address(image.offset), image.width, image.width, image.height],
         [...rotate(c, d), 0, 0],
       );
     }
@@ -240,7 +266,7 @@ class Batch {
       const offset =
         image.offset + (cell % m.sheet_columns) * tw + Math.floor(cell / m.sheet_columns) * th * image.width;
       this.add(...pos(u, v), dx, dy, a.c, a.s, -1, 0, selectedInk, 1, [
-        offset,
+        address(offset),
         image.width,
         tw * a.flipX,
         th * a.flipY,
@@ -259,9 +285,10 @@ class Batch {
 
   fill(scene, { center = [0, 0], zoom = 1, grid, selected, painting }, width, height) {
     if (!(Number.isFinite(zoom) && zoom > 0)) throw new Error("Invalid zoom: reset the view");
-    if (!this.atlas || this.resources !== scene.plugin_resources) {
+    if (!this.atlas || this.resources !== scene.plugin_resources || this.actors !== scene.actors) {
+      this.actors = scene.actors;
       this.resources = scene.plugin_resources;
-      this.atlas = atlas(scene);
+      this.atlas = atlas(scene, this.atlas);
     }
     this.width = width;
     this.height = height;
@@ -334,8 +361,9 @@ struct Vertex {
 fn sampleCell(uv:vec4f, p:vec2f) -> vec4f {
     let dim=abs(uv.zw);
     let texel=clamp(floor(dim*0.5+p*uv.zw*vec2f(0.5,-0.5)),vec2f(0.),dim-1.);
-    let index=u32(uv.x+texel.x+texel.y*uv.y);
-    return textureLoad(sprites,vec2u(index%512u,index/512u),0);
+    let base=i32(uv.x);
+    let index=u32(select(base,16777215-base,base<0)) + u32(texel.x) + u32(texel.y)*u32(uv.y);
+    return textureLoad(sprites,vec2u(index%4096u,index/4096u),0);
 }
 @fragment fn fragment(v: Vertex) -> @location(0) vec4f {
   let edge = abs(v.local) - v.shape.xy;
@@ -404,13 +432,13 @@ async function webGPU(canvas, adapter, fail) {
         if (current !== batch.atlas) {
           current = batch.atlas;
           texture?.destroy();
-          const size = [512, current.height];
+          const size = [atlasWidth, current.height];
           texture = device.createTexture({
             size,
             format: "rgba8unorm",
             usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
           });
-          device.queue.writeTexture({ texture }, current.data, { bytesPerRow: 2048 }, size);
+          device.queue.writeTexture({ texture }, current.data, { bytesPerRow: atlasWidth * 4 }, size);
           group = device.createBindGroup({
             layout: pipeline.getBindGroupLayout(0),
             entries: [{ binding: 0, resource: texture.createView() }],
@@ -482,6 +510,7 @@ void main() {
 
 const glFragment = `#version 300 es
 precision highp float;
+precision highp int;
 uniform highp sampler2D sprites;
 flat in highp vec4 previous;
 flat in highp vec4 uv;
@@ -492,8 +521,9 @@ out vec4 outputColor;
 vec4 sampleCell(vec4 coords, vec2 p) {
     vec2 dim=abs(coords.zw);
     vec2 texel=clamp(floor(dim*0.5 + p*coords.zw*vec2(0.5,-0.5)),vec2(0.),dim-1.);
-    int index=int(coords.x+texel.x+texel.y*coords.y);
-    return texelFetch(sprites,ivec2(index%512,index/512),0);
+    int base=int(coords.x);
+    int index=(base<0 ? 16777215-base : base)+int(texel.x)+int(texel.y)*int(coords.y);
+    return texelFetch(sprites,ivec2(index%4096,index/4096),0);
 }
 void main() {
   vec2 edge = abs(local) - shape.xy;
@@ -569,7 +599,7 @@ function webGL(canvas, fail) {
           gl.TEXTURE_2D,
           0,
           gl.RGBA,
-          512,
+          atlasWidth,
           current.height,
           0,
           gl.RGBA,

@@ -1,6 +1,6 @@
 // Project a bounded opening-frame illustration for the gallery and chat cards.
 // Only math runs in the Worker. No GPU, project scripts or external resources.
-import { spriteCover } from "./sprite-cover.js";
+import { hexPixels, spriteCover } from "./sprite-cover.js";
 import { unpack, positionPrecision } from "../public/model-data.js";
 import { Vector3 } from "three/src/math/Vector3.js";
 import { Euler } from "three/src/math/Euler.js";
@@ -189,27 +189,27 @@ export function cover3D({ actors, world, plugin_resources }) {
       for (let i = 0; i < positions.length; i += 3)
         points.push(transform(new Vector3().fromArray(positions, i).multiply(dimensions)));
       const tx = data.texture;
-      const pixels = tx && unpack(tx.pixels, Uint8Array);
+      const pixels = tx && hexPixels(tx.pixels);
       const uv = tx && unpack(tx.uv, Int16Array);
       const tint = color
         .slice(1)
         .match(/../g)
         .map((c) => parseInt(c, 16));
       function sample(a, b, c) {
-        let index = 0;
+        let pixel = 0xffffffff;
         if (tx) {
           const coord = (axis, size) => {
             const value = (uv[2 * a + axis] + uv[2 * b + axis] + uv[2 * c + axis]) / (3 * 2047);
             return Math.floor((value - Math.floor(value)) * size);
           };
-          index = 4 * (coord(1, tx.height) * tx.width + coord(0, tx.width));
+          pixel = pixels(4 * (coord(1, tx.height) * tx.width + coord(0, tx.width)));
         }
         return (
           "#" +
           tint
             .map((channel, i) => {
               const linear = (colors[3 * a + i] + colors[3 * b + i] + colors[3 * c + i]) / (3 * 255);
-              return Math.round((channel * Math.sqrt(linear) * (pixels?.[index + i] ?? 255)) / 255)
+              return Math.round((channel * Math.sqrt(linear) * ((pixel >>> (24 - i * 8)) & 255)) / 255)
                 .toString(16)
                 .padStart(2, "0");
             })

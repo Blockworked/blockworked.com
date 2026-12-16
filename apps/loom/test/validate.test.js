@@ -123,7 +123,7 @@ test("limits nested structures and UTF-8 bytes before storage", () => {
   });
   assert.throws(() => validateProject(deep), /complex/);
   const large = draft((p, a) => {
-    a.comments = Array.from({ length: 80 }, (_, i) => ({
+    a.comments = Array.from({ length: 300 }, (_, i) => ({
       id: "note" + i,
       x: 0,
       y: 0,
@@ -133,7 +133,7 @@ test("limits nested structures and UTF-8 bytes before storage", () => {
     }));
   });
   assert.ok(JSON.stringify(large).length < MAX_PROJECT_BYTES);
-  assert.throws(() => validateProject(large), /2 MiB/);
+  assert.throws(() => validateProject(large), /8 MiB/);
 });
 
 test("private free text with links and credential markers cannot be shared", () => {
@@ -249,6 +249,9 @@ test("GPUI Interface creation, flow, canvas sizing, duplication, styling and bro
     }),
     interfaceDraft((doc, button) => {
       button.element.parent = "";
+      button.layout.absolute = false;
+      button.layout.width = { Percent: 25 };
+      button.fx = { opacity: 1, offset: [5, 0], rotation: 0 };
       doc.theme = "Light";
     }),
   ]) {
@@ -266,7 +269,9 @@ test(
     skip: !existsSync(bundle) && "Build the browser editor to test the Rust decoder",
   },
   async () => {
-    const project = interfaceDraft((doc) => {
+    const project = interfaceDraft((doc, button) => {
+      button.layout.width = { Percent: 25 };
+      button.fx = { offset: [5, -10], rotation: 45, opacity: 0.75 };
       const kinds =
         "Label RichText Progress RadialProgress Tooltip Toggle Input Tabs Scrollbar List ListView VerticalBox HorizontalBox Grid WrapBox SizeBox Spacer";
       for (const kind of kinds.split(" ")) doc.widgets.push(widget(kind.toLowerCase() + "1", kind));
@@ -304,6 +309,11 @@ test("widget hierarchy, asset paths, scripts and unknown styles stay out of brow
     (doc, b) => (b.actions[0].on = "Change"),
     (doc, b) => (b.element.value = { kind: "Structured", value: {} }),
     (doc, b) => (b.layout.height = { Px: 0 }),
+    (doc, b) => (b.layout.height = { Percent: 101 }),
+    (doc, b) => (b.layout.height = { Percent: 25, Px: 40 }),
+    (doc, b) => (b.fx = { opacity: 2, rotation: 0, offset: [0, 0] }),
+    (doc, b) => (b.fx = { opacity: 1, rotation: "90deg", offset: [0, 0] }),
+    (doc, b) => (b.fx = { opacity: 1, rotation: 0, offset: [0, 0], scale: 2 }),
     (doc, b) => (b.element.kind = "WebView"),
     (doc, b) => (b.element.id = "__tooltip"),
     (doc, b) => (b.element.parent = "missing"),

@@ -1,0 +1,36 @@
+.normal-tools summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 4px;
+}
+.normal-tools summary:hover {
+  color: var(--accent);
+}
+.normal-tools details > :not(summary, [hidden]) {
+  margin-top: 7px;
+}
+.normal-tools div {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.normal-tools button {
+  font-size: 13px;
+  padding: 5px 7px;
+}
+.normal-tools small {
+  display: block;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+.normal-tools small:empty {
+  display: none;
+}
+.normal-tools canvas {
+  display: block;
+  max-width: 100%;
+  margin-inline: auto;
+  border-radius: 4px;
+  cursor: crosshair;
+  touch-action: none;
+}

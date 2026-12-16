@@ -1,6 +1,9 @@
 import { validateSceneBodies } from "../public/body-data.js";
 import { validateJoints } from "./validate-joints.js";
 import { validateController } from "./validate-controller.js";
+import { validateComponent } from "../public/components.js";
+import { validatePrefabs } from "../public/prefab.js";
+import { validateEnvironmentLinks } from "./validate-environment.js";
 import { validateModels } from "../public/model-data.js";
 import { validateSurface, validateEnvironment } from "./surface.js";
 import { validTerrain } from "./validate-terrain.js";
@@ -8,7 +11,8 @@ import { solids, bodyComponent } from "../public/scene.js";
 import { maxPlayers } from "../public/multiplayer.js";
 import starter from "./starter.json" with { type: "json" };
 
-export const MAX_PROJECT_BYTES = 2 * 1024 * 1024;
+import { projectBytes } from "../public/limits.js";
+export const MAX_PROJECT_BYTES = projectBytes;
 const invalid = "Unsupported project: export a project from the web editor";
 const unsafe = "Private or external data: remove credentials, paths and links before sharing";
 
@@ -274,6 +278,12 @@ function components(owner, threeD, scene) {
     check(c && (!seen.has(c.component) || ["Constraint", "Collider"].includes(c.component)));
     seen.add(c.component);
     switch (c.component) {
+      case "Room":
+      case "Hazard":
+      case "Conveyor":
+        validateComponent(c, threeD);
+        break;
+      case "Prefab":
       case "Rigidbody":
       case "Collider":
         break;
@@ -468,11 +478,20 @@ function interfaceStyle(style) {
   check(same(paint, { ...defaultPaint, background, text_color, text_size, radius }));
 }
 
+function widgetLength(length, size) {
+  if (length === "Auto") return "Auto";
+  if (Number.isFinite(length?.Percent)) {
+    check(length.Percent > 0 && length.Percent <= 100);
+    return { Percent: length.Percent };
+  }
+  return { Px: size };
+}
+
 function widget(w) {
   object(
     w,
     "element layout style class bindings items tooltip world_actor scroll_target tab_index transition",
-    "actions",
+    "actions fx",
   );
   const e = w.element;
   object(e, "id kind content anchor offset size parent modal range value");
@@ -487,12 +506,19 @@ function widget(w) {
   check(e.size.every((n) => n > 0));
   point(e.range, 2);
   check(e.range[0] < e.range[1] && same(e.value, { kind: "Text", value: "" }));
+  if (Object.hasOwn(w, "fx")) {
+    object(w.fx, "opacity offset rotation");
+    number(w.fx.opacity, 1);
+    check(w.fx.opacity >= 0);
+    point(w.fx.offset, 2);
+    number(w.fx.rotation);
+  }
   if (w.layout !== null) {
-    // A Canvas child starts at Auto. Resize and Move to scene write exact pixel lengths.
+    check(w.layout?.absolute === true || (!e.parent && w.layout?.absolute === false));
     check(
       same(w.layout, {
-        width: w.layout?.width === "Auto" ? "Auto" : { Px: e.size[0] },
-        height: w.layout?.height === "Auto" ? "Auto" : { Px: e.size[1] },
+        width: widgetLength(w.layout?.width, e.size[0]),
+        height: widgetLength(w.layout?.height, e.size[1]),
         min_size: [0, 0],
         max_size: [0, 0],
         margin: [0, 0, 0, 0],
@@ -501,7 +527,7 @@ function widget(w) {
         columns: 2,
         grow: 0,
         align: "Stretch",
-        absolute: true,
+        absolute: w.layout.absolute,
         row_height: 32,
       }),
     );
@@ -901,7 +927,7 @@ export function validateProject(project, { publish = false, description = "" } =
   if (publish) inspect(description, true);
   check(
     new TextEncoder().encode(JSON.stringify(project)).length <= MAX_PROJECT_BYTES,
-    "Project over 2 MiB: reduce the project size and try again",
+    "Project over 8 MiB: reduce the project size and try again",
   );
   object(project, Object.keys(starter).join(" "), "multiplayer plugin_resources");
   if (Object.hasOwn(project, "multiplayer")) {
@@ -942,7 +968,7 @@ export function validateProject(project, { publish = false, description = "" } =
     ids.add(scene.id);
     names.add(lower);
     paths.add(scene.path);
-    check(scene.world?.mode === project.world?.mode);
+    check(["TwoD", "ThreeD"].includes(scene.world?.mode));
     sceneDocument(scene, actorIds);
   }
   check(ids.has(project.default_scene) && ids.has(project.active_scene));
@@ -952,7 +978,9 @@ export function validateProject(project, { publish = false, description = "" } =
     "Inconsistent scene data: export a fresh copy from the editor",
   );
   data(project.globals, project.global_lists, project.global_dicts);
+  validatePrefabs(project, actor);
   validateModels(project);
+  validateEnvironmentLinks(project);
 }
 
 function sceneDocument(project, ids) {

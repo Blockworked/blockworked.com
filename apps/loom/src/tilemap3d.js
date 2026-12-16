@@ -4,6 +4,8 @@ import {
   BufferGeometry,
   DataTexture,
   DoubleSide,
+  LinearFilter,
+  LinearMipmapLinearFilter,
   LineBasicMaterial,
   LineSegments,
   Matrix4,
@@ -72,34 +74,47 @@ export function animateTiles(geo, map, time) {
 
 export function tileSheets() {
   const cache = new Map();
+  function texture(id, resources, mode) {
+    const key = mode + id;
+    const image = library({ plugin_resources: resources })[id];
+    if (!image?.pixels) throw Error("Missing texture. Choose an image in Assets.");
+    let sheet = cache.get(key);
+    const prev = sheet?.image;
+    if (
+      prev &&
+      prev !== image &&
+      (prev.width !== image.width ||
+        prev.height !== image.height ||
+        prev.pixels.length !== image.pixels.length ||
+        prev.pixels.some((s, i) => s !== image.pixels[i]))
+    ) {
+      sheet.tex.dispose();
+      cache.delete(key);
+      sheet = null;
+    }
+    if (!sheet) {
+      const tex = new DataTexture(unpack(image.pixels, Uint8Array), image.width, image.height);
+      if (mode === "tiles") tex.colorSpace = SRGBColorSpace;
+      else {
+        // Tangent vectors are linear data. Primitives use bottom-up UVs.
+        if (mode === "bottom") {
+          tex.repeat.y = -1;
+          tex.offset.y = 1;
+        }
+        tex.generateMipmaps = true;
+        tex.magFilter = LinearFilter;
+        tex.minFilter = LinearMipmapLinearFilter;
+      }
+      tex.needsUpdate = true;
+      cache.set(key, (sheet = { tex }));
+    }
+    sheet.image = image;
+    sheet.used = true;
+    return sheet.tex;
+  }
   return {
-    texture(map, resources) {
-      const id = map.tileset;
-      const image = library({ plugin_resources: resources })[id];
-      let sheet = cache.get(id);
-      const prev = sheet?.image;
-      if (
-        prev &&
-        prev !== image &&
-        (prev.width !== image.width ||
-          prev.height !== image.height ||
-          prev.pixels.length !== image.pixels.length ||
-          prev.pixels.some((s, i) => s !== image.pixels[i]))
-      ) {
-        sheet.tex.dispose();
-        cache.delete(id);
-        sheet = null;
-      }
-      if (!sheet) {
-        const tex = new DataTexture(unpack(image.pixels, Uint8Array), image.width, image.height);
-        tex.colorSpace = SRGBColorSpace;
-        tex.needsUpdate = true;
-        cache.set(id, (sheet = { tex }));
-      }
-      sheet.image = image;
-      sheet.used = true;
-      return sheet.tex;
-    },
+    texture: (map, resources) => texture(map.tileset, resources, "tiles"),
+    normal: (id, resources, topDown) => texture(id, resources, topDown ? "top" : "bottom"),
     prune(dispose = false) {
       for (const [id, sheet] of cache) {
         if (!sheet.used || dispose) {

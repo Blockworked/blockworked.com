@@ -1,0 +1,57 @@
+.cloud-panel {
+  margin: 0 14px 14px;
+  border-top: 1px solid var(--soft);
+}
+.cloud-panel summary {
+  cursor: pointer;
+  padding-block: 8px;
+  font-weight: 600;
+}
+.cloud-panel summary:hover {
+  color: var(--accent);
+}
+.game-properties .cloud-panel fieldset {
+  padding: 0;
+  gap: 8px;
+}
+.cloud-panel fieldset[hidden],
+.cloud-panel [hidden] {
+  display: none;
+}
+.cloud-panel details[open] {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.cloud-panel details summary,
+.cloud-panel details fieldset {
+  grid-column: 1 / -1;
+}
+.cloud-panel button[name="remove"] {
+  color: var(--danger);
+}
+.cloud-tile {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 5px;
+}
+.cloud-tile canvas {
+  width: 100%;
+  aspect-ratio: 1;
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+.cloud-tile canvas[aria-busy] {
+  cursor: progress;
+}
+.cloud-tile i {
+  position: absolute;
+  aspect-ratio: 1;
+  border: 1px solid white;
+  border-radius: 50%;
+  translate: -50% -50%;
+  pointer-events: none;
+  box-shadow: 0 0 0 1px black;
+}

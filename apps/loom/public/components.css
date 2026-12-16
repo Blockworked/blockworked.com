@@ -1,0 +1,53 @@
+.game-properties:has(> .component-editor:not([hidden])) > :not(.game-heading, .component-editor),
+.game-properties .component-editor[hidden] {
+  display: none;
+}
+.game-properties .component-editor {
+  gap: 6px;
+}
+.component-editor .component-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.component-editor .component-row strong {
+  flex: 1;
+  font-weight: 600;
+}
+.component-editor button {
+  background: transparent;
+  border: 1px solid transparent;
+  color: inherit;
+}
+.component-editor button.component-item {
+  justify-content: space-between;
+}
+.component-editor button[aria-label^="Edit "],
+.component-editor button[aria-label^="Paste "] {
+  background: var(--raised);
+}
+.component-editor button[aria-label^="Edit "] svg {
+  color: var(--accent);
+}
+.component-editor button[aria-label="Move up"] svg {
+  transform: rotate(180deg);
+}
+.component-editor [aria-label="Remove component"]:hover {
+  color: var(--danger);
+}
+.component-editor .component-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.component-editor .component-section,
+.component-editor .component-note {
+  color: var(--dim);
+  margin-top: 6px;
+  line-height: 1.4;
+}
+.component-editor .component-section {
+  border-top: 1px solid var(--soft);
+  padding-top: 10px;
+}

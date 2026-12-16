@@ -4,8 +4,11 @@
   "type": "module",
   "scripts": {
     "build": "npm run build:3d && bash ../../../Blockloom/blockloom-gpui/web/build.sh",
+    "predev": "node scripts/build-3d.mjs --image-only",
     "dev": "wrangler dev --local --ip 127.0.0.1 --port 8796",
+    "pretest": "node scripts/build-3d.mjs --image-only",
     "test": "node --test test/*.test.js",
+    "pretest:browser": "node scripts/build-3d.mjs --image-only",
     "test:browser": "node --test test-browser/*.test.js",
     "build:3d": "node scripts/build-3d.mjs"
   },
@@ -15,6 +18,7 @@
   },
   "dependencies": {
     "fast-png": "8.0.0",
+    "fflate": "0.8.4",
     "three": "0.187.0"
   }
 }

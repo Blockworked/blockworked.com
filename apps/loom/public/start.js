@@ -4,7 +4,13 @@ function fail(message) {
   status.textContent = message;
   if (window.parent !== window) window.parent.loomWorkspace?.fail(message);
 }
-try {
+async function start() {
+  if (window === window.top) {
+    const { isStoredDraft } = await import("./draft-store.js");
+    if (isStoredDraft(localStorage.getItem("blockloom.draft.v1"))) {
+      return location.replace("/studio?view=code");
+    }
+  }
   // The first cold Vulkan adapter request can return null. GPUI probes again at startup.
   const adapter = navigator.gpu?.requestAdapter().catch(() => null);
   const { default: init, studio } = await import("./blockloom_web.js");
@@ -17,11 +23,12 @@ try {
   setTimeout(() => {
     if (status.isConnected) fail("Graphics startup stalled. Enable WebGPU or WebGL2 and reload.");
   }, 30000);
-} catch (error) {
+}
+start().catch((error) => {
   console.error(error);
   fail(
     typeof error === "string"
       ? error
       : "Could not open Blockloom. Check browser graphics support and reload.",
   );
-}
+});

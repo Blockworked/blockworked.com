@@ -1,81 +1,53 @@
+import { projectBytes } from "./limits.js";
 import { mapSize } from "./sprites.js";
-import { playbackScenes } from "./playback.js";
+import { gameTouches } from "./touch.js";
+import { gameAudio } from "./audio.js";
+import { playbackScenes, prepareViews, sceneBounds } from "./playback.js";
 import { showInterface } from "./interface-preview.js";
-import { createRenderer } from "./gpu.js";
 
 const component = (actor, name) => actor.components.find((c) => c.component === name);
-function bounds(actors) {
-  let left = Infinity,
-    right = -Infinity,
-    top = -Infinity,
-    bottom = Infinity;
-  for (const actor of actors) {
-    if (component(actor, "Render")?.visible === false) continue;
-    const {
-      position: [x, y],
-      scale,
-      stretch = [1, 1],
-      rotation,
-    } = component(actor, "Place").placement;
-    const { size: base, radius, tilemap } = component(actor, "Look").visual;
-    const size = tilemap ? mapSize(tilemap) : base;
-    const angle = (rotation[2] * Math.PI) / 180,
-      c = Math.abs(Math.cos(angle)),
-      s = Math.abs(Math.sin(angle));
-    const sx = Math.abs(stretch[0] * scale) * (size ? size[0] / 2 : radius);
-    const sy = Math.abs(stretch[1] * scale) * (size ? size[1] / 2 : radius);
-    const w = sx * c + sy * s,
-      h = sx * s + sy * c;
-    left = Math.min(left, x - w);
-    right = Math.max(right, x + w);
-    bottom = Math.min(bottom, y - h);
-    top = Math.max(top, y + h);
-  }
-  if (!Number.isFinite(left)) return { center: [0, 0], width: 960, height: 720 };
-  return {
-    center: [(left + right) / 2, (bottom + top) / 2],
-    width: Math.max(1, right - left),
-    height: Math.max(1, top - bottom),
-  };
-}
-
 export function playerView(container, project, signal, fail, onClick) {
   signal?.throwIfAborted();
   let previous;
-  let framing;
+  let framing, zoom;
   const root = document.createElement("div");
   root.style.cssText = "position:relative;width:100%;height:100%;overflow:hidden";
-  const canvas = document.createElement("canvas");
+  let canvas = document.createElement("canvas");
   canvas.tabIndex = 0;
   canvas.setAttribute("aria-label", "Playing project");
   canvas.style.cssText = "display:block;width:100%;height:100%";
   const speech = document.createElement("div");
-  let renderer;
-  signal.addEventListener("abort", () => {
-    renderer?.destroy();
-    root.remove();
-  });
-  canvas.addEventListener("renderererror", fail, { signal });
+  let views, renderer, touches;
+  signal.addEventListener("abort", () => root.remove());
   async function init() {
-    renderer = await createRenderer(canvas, project.world);
-    if (signal.aborted) renderer.destroy();
-    if (container.closest("[data-tracing=off]")) renderer.disableTracing?.();
-    if (renderer.pick && onClick)
-      canvas.addEventListener("click", (event) => onClick(renderer.pick(event)), { signal });
-    signal.throwIfAborted();
-    return !!renderer.tracing;
+    views = await prepareViews(canvas, project, signal);
+    for (const item of views.items) {
+      const { canvas, renderer } = item;
+      canvas.addEventListener("renderererror", fail, { signal });
+      if (container.closest("[data-tracing=off]")) renderer.disableTracing?.();
+      if (onClick) {
+        canvas.style.touchAction = "none";
+        item.touches = gameTouches(canvas, signal, () => !!previous);
+        if (renderer.pick)
+          canvas.addEventListener("click", (event) => onClick(renderer.pick(event)), { signal });
+      }
+    }
+    return views.tracing;
   }
   function draw(actors, index, world = project.scenes[index].world) {
     const scene = project.scenes[index];
     if (previous !== scene) {
-      framing = bounds(scene.world.mode === "ThreeD" ? [] : scene.actors);
+      ({ canvas, renderer, touches } = views.select(world));
+      if (previous) touches?.clear();
+      speech.replaceChildren();
+      framing = sceneBounds(scene.world.mode === "ThreeD" ? [] : scene.actors);
       showInterface(overlay, scene.world.interface);
       previous = scene;
     }
     const { center, width, height } = framing;
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
-    const zoom = Math.min(4, Math.max(0.02, 0.84 * Math.min(w / width, h / height)));
+    zoom = Math.min(4, Math.max(0.02, 0.84 * Math.min(w / width, h / height)));
     renderer.draw(
       { actors, world, plugin_resources: project.plugin_resources },
       { center, zoom, selected: null, grid: false },
@@ -107,7 +79,15 @@ export function playerView(container, project, signal, fail, onClick) {
   overlay.style.cssText = "position:absolute;inset:0";
   root.append(canvas, overlay, speech);
   container.replaceChildren(root);
-  return { root, canvas, init, draw };
+  return {
+    root,
+    get canvas() {
+      return canvas;
+    },
+    init,
+    draw,
+    sample: () => touches?.sample(renderer, framing.center, zoom),
+  };
 }
 
 export async function playShared(container, project, signal, online) {
@@ -116,7 +96,7 @@ export async function playShared(container, project, signal, online) {
   // start at the boot scene, even when another scene was last edited.
   const source = JSON.stringify({ ...project, active_scene: project.default_scene });
   const playback = playbackScenes(project);
-  if (new TextEncoder().encode(source).length > 2 * 1024 * 1024 || project.actors.length > 128)
+  if (new TextEncoder().encode(source).length > projectBytes || project.actors.length > 128)
     throw new Error("Project exceeds playback limits.");
   const sandbox = document.createElement("iframe");
   sandbox.sandbox = "allow-scripts";
@@ -125,6 +105,8 @@ export async function playShared(container, project, signal, online) {
   sandbox.setAttribute("credentialless", "");
   const { port1: port, port2 } = new MessageChannel();
   const lifecycle = new AbortController();
+  const audio = gameAudio(project);
+  lifecycle.signal.addEventListener("abort", audio.destroy);
   const keys = new Set();
   let timer,
     frame,
@@ -158,15 +140,17 @@ export async function playShared(container, project, signal, online) {
   }
   const options = { signal: lifecycle.signal };
   let clicked;
-  const { root, canvas, init, draw } = playerView(container, project, lifecycle.signal, fail, (id) => {
+  const view = playerView(container, project, lifecycle.signal, fail, (id) => {
     clicked = id;
   });
+  const { root, init, draw, sample } = view;
   function input(seconds) {
     const actor = clicked;
     clicked = undefined;
+    const touch = sample();
     return online
-      ? { actor, seconds, keys: online.keys(), guestKeys: online.guestKeys() }
-      : { actor, seconds, keys: [...keys] };
+      ? { actor, seconds, touch, keys: online.keys(), guestKeys: online.guestKeys() }
+      : { actor, seconds, touch, keys: [...keys] };
   }
   // A stalled VM cannot queue work. Only one frame is allowed in flight.
   function tick(now) {
@@ -185,12 +169,13 @@ export async function playShared(container, project, signal, online) {
       )
         return fail();
       const actors = playback.actors(data.scene, data.frame, data.environment);
+      audio.sync(data.audio);
       const world = playback.scenes[data.scene].world;
       draw(actors, data.scene, world);
       online?.frame(actors, data.scene, world);
       if (!playing) {
         playing = true;
-        canvas.focus({ preventScroll: true });
+        view.canvas.focus({ preventScroll: true });
         first.resolve(stop);
       }
       frame = requestAnimationFrame(tick);
@@ -200,7 +185,7 @@ export async function playShared(container, project, signal, online) {
   };
   port.onmessageerror = fail;
   if (!online) {
-    canvas.addEventListener(
+    root.addEventListener(
       "keydown",
       (event) => {
         if (event.ctrlKey || event.metaKey || event.altKey || event.code === "Tab" || event.code === "Escape")
@@ -210,8 +195,16 @@ export async function playShared(container, project, signal, online) {
       },
       options,
     );
-    canvas.addEventListener("keyup", (event) => keys.delete(event.code), options);
-    canvas.addEventListener("blur", () => keys.clear(), options);
+    root.addEventListener("keyup", (event) => keys.delete(event.code), options);
+    root.addEventListener(
+      "focusout",
+      () =>
+        queueMicrotask(() => {
+          if (!root.contains(document.activeElement)) keys.clear();
+        }),
+      options,
+    );
+    window.addEventListener("blur", () => keys.clear(), options);
   }
   signal?.addEventListener("abort", stop, { once: true });
   budget(30000);

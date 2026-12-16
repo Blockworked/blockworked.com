@@ -1,3 +1,4 @@
+import { cloudSky } from "./cloud-sky.js";
 import { denoise } from "./ray-filter.js";
 import {
   ACESFilmicToneMapping,
@@ -187,16 +188,21 @@ function pipeline(renderer, scene, camera, glow, byLuminance, filter) {
 
 export function createEnvironment(renderer, scene, camera) {
   const haze = heightFog();
+  const clouds = cloudSky(scene, camera);
   let fx, sky;
   return {
     transmission: haze.transmission,
-    draw(world, filter = false) {
+    draw(world, filter, resources, sun) {
       const {
         post,
         fog: { height },
       } = world;
       if (world.sky.kind === "Gradient") (sky ??= gradientSky(scene)).update(world);
-      else sky?.hide();
+      else {
+        sky?.hide();
+        scene.backgroundNode = null;
+      }
+      const moving = clouds.update(world, resources, sun);
       scene.fogNode = haze.update(height);
       renderer.toneMappingExposure = 2 ** (9.7 - post.exposure_ev);
       renderer.toneMapping =
@@ -214,15 +220,17 @@ export function createEnvironment(renderer, scene, camera) {
         fx?.dispose();
         fx = null;
         renderer.render(scene, camera);
-        return;
+        return moving;
       }
       if (!fx || fx.glow !== glow || fx.byLuminance !== byLuminance || fx.filter !== filter) {
         fx?.dispose();
         fx = pipeline(renderer, scene, camera, glow, byLuminance, filter);
       }
       fx.draw(post);
+      return moving;
     },
     dispose() {
+      clouds.dispose();
       sky?.dispose();
       fx?.dispose();
     },

@@ -58,11 +58,21 @@ assert.equal(rpc.d1_databases[0].database_id, existing.d1_databases[0].database_
 
 // Inspect ignored generated files, too. The compressed module embeds Rust source paths.
 if (mode === "check-assets" || mode === "create-site") {
-  const required = new Set(["_headers", "community.js", "community.html", "studio.js", "studio.html",
-    "code.html", "blockloom_web.bin", "blockloom_web.js", "player-frame.html", "player-frame.js",
-    "voxel.js", "palette.js", "controller.js", "joints.js", "requirements.js",
-    "scene.js", "scenes.js", "scene-frame.js", "playback.js", "environment.js", "scene-tools.js",
-    "surface.js", "shader-graph.js", "graph-editor.js", "surface-defaults.js", "terrain.js", "model-data.js", "models.js", "assets.js", "asset-folders.js", "bodies.js", "body-data.js", "rig.js", "blend.js", "assets.css", "clips.js", "states.js", "states.css", "tilemap.js", "tilemap.css", "sprites.js", "renderer3d.js", "player.js", "player-worker.js", "online.css", "online.js", "game-room.js", "multiplayer.js"]);
+  const required = new Set(`
+    _headers asset-folders.js assets.css assets.js audio.js blend.js blockloom_web.bin blockloom_web.js
+    bodies.js body-data.js browser.js clips.js cloud-data.js cloud-image.js cloud.css clouds.js
+    code.html community.html community.js components.css components.js controller.js devices.css
+    devices.js director-data.js director-links.js director.css director.js draft-store.js environment.js
+    game-room.js game.css game.js gpu.js graph-board.js graph-editor.js graph.css icons.js
+    image-codec.js image-deflate.js image-import.js image-worker.js import-review.js index.html
+    interface-preview.js joints.js limits.js logo.png lucide-license.txt material-inspector.js
+    materials.js model-data.js models.js multiplayer.js normals.css normals.js online.css online.js
+    palette.js playback.js player-frame.html player-frame.js player-worker.js player.js prefab.css
+    prefab.js renderer3d.js requirements.js rig.js scene-frame.js scene-tools.js scene.js scenes.js
+    script-draft.css script-draft.js shader-graph.js shader-worker.js site.css sprites.js start.js
+    states.css states.js studio.css studio.html studio.js surface-defaults.js surface-schema.js
+    surface.js terrain.js theme.js tilemap.css tilemap.js touch.js ui.js voxel.js
+  `.trim().split(/\s+/));
   for (const item of readdirSync("public", { recursive: true, withFileTypes: true })) {
     if (item.isDirectory()) continue;
     const path = join(item.parentPath, item.name);
@@ -72,7 +82,9 @@ if (mode === "check-assets" || mode === "create-site") {
     if (item.parentPath === "public") required.delete(item.name);
     const raw = readFileSync(path);
     const bytes = path === "public/blockloom_web.bin" ? gunzipSync(raw) : raw;
-    if (path === "public/blockloom_web.js") assert(["stepRoom(", "environment(", "sceneIndex(", "setTracingAvailable(", "bake_voxel(", "import_palette(", "apply_tile_brush(", "tile_strip(", "class Skeleton ", "blend_weights(", "model_states("].every(method => raw.includes(method)), "Rebuild the scene editor.");
+    if (path === "public/blockloom_web.js") assert(["stepRoom(", "environment(", "sceneIndex(", "setTracingAvailable(", "bake_voxel(", "import_palette(", "apply_tile_brush(", "tile_strip(", "class Skeleton ", "blend_weights(", "model_states(",
+      "audio(", "setTouches(", "paint_cloud(", "director_presets(", "edit_prefab(",
+      "shader_asset(", "check_shader(", "bakeNormalMap(", "previewNormalMap("].every(method => raw.includes(method)), "Rebuild the scene editor.");
     assert(!bytes.includes("/home/") && !bytes.includes("/Users/"), "Remap local paths in " + path);
   }
   assert(!required.size, "Missing canary assets: " + [...required].join(", "));

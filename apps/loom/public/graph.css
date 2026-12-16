@@ -1,0 +1,177 @@
+.graph-check {
+  font-size: 12px;
+  color: var(--dim);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 160px;
+  overflow: auto;
+}
+.graph-dialog {
+  width: min(1100px, 96vw);
+  padding: 14px;
+  border-radius: 10px;
+}
+.graph-dialog h2 {
+  flex: 1;
+  font-size: 16px;
+}
+.graph-toolbar,
+.graph-guide {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.graph-toolbar [data-zoom] {
+  min-width: 30px;
+  font-variant-numeric: tabular-nums;
+}
+.graph-toolbar [data-zoom="0"] {
+  width: 54px;
+}
+.graph-guide {
+  min-height: 32px;
+  margin-top: 8px;
+  color: var(--dim);
+}
+.graph-guide span {
+  flex: 1;
+}
+.graph-guide [data-error],
+.graph-check[data-error] {
+  color: var(--danger);
+}
+.graph-workspace {
+  display: grid;
+  margin-top: 12px;
+  grid-template-columns: minmax(0, 1fr) 226px;
+  gap: 12px;
+  height: clamp(310px, 60vh, 610px);
+}
+.graph-fields {
+  overflow: auto;
+}
+.graph-fields label {
+  margin: 0;
+}
+.game-properties .graph-fields fieldset {
+  padding: 0;
+}
+.graph-board {
+  border: 1px solid var(--soft);
+  border-radius: 7px;
+  background: var(--bg);
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+.graph-space {
+  overflow: clip;
+}
+.graph-cards {
+  position: relative;
+  transform-origin: top left;
+}
+.graph-cards svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  stroke: var(--dim);
+  fill: none;
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+.graph-cards path.active {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.graph-card {
+  position: absolute;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.graph-card:has(.graph-title[aria-pressed="true"]) {
+  border-color: var(--accent);
+}
+.graph-card > div {
+  font-size: 12px;
+  text-align: center;
+  line-height: 25px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.game-view .graph-card button {
+  display: flex;
+  border: none;
+  border-radius: 0;
+  width: 100%;
+  font-size: 12px;
+  min-height: 0;
+  height: 25px;
+  padding-left: 0;
+  color: var(--text);
+  background: transparent;
+}
+.game-view .graph-card button:focus-visible {
+  outline-offset: -2px;
+}
+.game-view .graph-card .graph-title {
+  height: 32px;
+  font-weight: 600;
+  padding-left: 7px;
+  padding-right: 0;
+  background: var(--raised);
+  cursor: grab;
+}
+.game-view .graph-card button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.graph-card span {
+  color: var(--dim);
+  font-weight: 400;
+  margin-left: auto;
+}
+.graph-card .graph-title span {
+  margin-left: 0;
+}
+.graph-card i {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 100%;
+  cursor: crosshair;
+  color: var(--dim);
+}
+.graph-card i::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.graph-card .graph-title i {
+  margin-left: auto;
+}
+.graph-card :is(.active, [aria-pressed="true"], :hover) i {
+  color: var(--accent);
+}
+.graph-board[data-drag] {
+  cursor: grabbing;
+}
+.graph-board:is([data-drag="in"], [data-drag="out"]) {
+  cursor: crosshair;
+}
+@media (max-width: 710px) {
+  .graph-workspace {
+    grid-template-columns: 1fr;
+    grid-template-rows: 55% minmax(0, 1fr);
+  }
+  .graph-fields {
+    min-width: 0;
+  }
+}

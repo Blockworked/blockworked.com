@@ -1,0 +1,63 @@
+#script-draft {
+  width: min(980px, 96vw);
+  height: min(720px, 92dvh);
+  padding: 14px;
+}
+#script-draft[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#script-draft .script-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#script-draft .script-row input {
+  flex: 1 1 140px;
+}
+#script-draft button {
+  padding-inline: 9px;
+}
+#script-draft small:last-child {
+  margin-left: auto;
+}
+#script-draft [role="alert"]:empty {
+  display: none;
+}
+#script-draft .script-editor {
+  flex: 1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 120px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+#script-draft pre,
+#script-draft textarea {
+  padding: 10px;
+  font:
+    14px/21px ui-monospace,
+    monospace;
+  tab-size: 4;
+  white-space: pre;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+  resize: none;
+}
+#script-draft pre {
+  background: var(--bg);
+  min-width: 4ch;
+  padding-bottom: 36px;
+  overflow: hidden;
+  color: var(--dim);
+  text-align: right;
+  user-select: none;
+}
+#script-draft textarea:focus-visible {
+  outline-offset: -2px;
+}

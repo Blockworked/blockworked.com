@@ -58,6 +58,14 @@ test(
       overlay.style.width = "960px";
       overlay.style.height = "720px";
       const resized = bounds(child);
+      button.layout = { width: { Percent: 50 }, height: { Percent: 25 } };
+      button.fx = { offset: [10, -5], rotation: 90, opacity: 0.5 };
+      showInterface(overlay, doc);
+      const transformed = overlay.firstChild.firstChild.firstChild;
+      const effect = { bounds: bounds(transformed), opacity: getComputedStyle(transformed).opacity };
+      button.layout.absolute = true;
+      showInterface(overlay, doc);
+      const absolute = bounds(overlay.firstChild.firstChild.firstChild);
       const row = widget("HorizontalBox", "row");
       Object.assign(row.element, { anchor: "TopLeft", size: [360, 80] });
       const one = widget("Button", "left", "row", "First");
@@ -94,7 +102,16 @@ test(
         image: controls[2].childElementCount,
       };
       showInterface(overlay, { widgets: [] });
-      return { initial, resized, flow, rotated, shapes, empty: overlay.childElementCount === 0 };
+      return {
+        initial,
+        resized,
+        effect,
+        absolute,
+        flow,
+        rotated,
+        shapes,
+        empty: overlay.childElementCount === 0,
+      };
     }, source);
     assert.deepEqual(result.initial, {
       bounds: [395, 306, 60, 20],
@@ -106,6 +123,8 @@ test(
       unchanged: true,
     });
     assert.deepEqual(result.resized, [790, 612, 120, 40]);
+    assert.deepEqual(result.effect, { bounds: [840, 577, 40, 100], opacity: "0.5" });
+    assert.deepEqual(result.absolute, [790, 517, 40, 100]);
     assert.deepEqual(result.flow, {
       left: [10, 5, 60, 20],
       right: [74, 5, 60, 20],

@@ -1,3 +1,9 @@
+import { imageArea, imageEdge, totalArea } from "./limits.js";
+import { packImage, validateImage, decodeImage } from "./image-codec.js";
+import { validateClouds, pruneClouds } from "./cloud-data.js";
+import { validateMaterialAsset, validateMaterialLinks } from "./materials.js";
+import { prefabScenes } from "./prefab.js";
+import { validateAudio } from "./audio.js";
 import { validateRig } from "./rig.js";
 import { graphRecord, pruneGraphs, validateGraphs } from "./shader-graph.js";
 
@@ -19,7 +25,12 @@ export function pack(array) {
   return chunks;
 }
 
+export function imagePixels(rgba, width, height) {
+  return width * height <= 4096 ? pack(rgba) : packImage(rgba, width, height);
+}
+
 export function unpack(chunks, Type) {
+  if (chunks[0] === "rgba1") return new Type(decodeImage(chunks).buffer);
   const bytes = new Uint8Array(chunks.reduce((n, c) => n + c.length / 2, 0));
   let offset = 0;
   for (const chunk of chunks) {
@@ -127,17 +138,22 @@ export function validateModels(project) {
   const assets = new Map();
   if (Object.hasOwn(project, "plugin_resources")) {
     const records = project.plugin_resources;
-    requireValue(Array.isArray(records) && records.length > 0 && records.length <= 3);
+    requireValue(Array.isArray(records) && records.length > 0 && records.length <= 4);
     const types = records.map((r) => r?.type_id);
     requireValue(
       new Set(types).size === types.length &&
         types.every(
           (t, i) =>
-            (i === 0 && t === meshRecord.type_id) || t === graphRecord.type_id || t === libraryRecord.type_id,
+            (i === 0 && t === meshRecord.type_id) ||
+            t === graphRecord.type_id ||
+            t === libraryRecord.type_id ||
+            t === "CloudCoverage",
         ),
     );
   }
   validateLibrary(project);
+  validateMaterialLinks(project);
+  validateClouds(project);
   validateGraphs(project);
   const record = project.plugin_resources?.[0];
   if (record?.type_id === meshRecord.type_id) {
@@ -150,7 +166,7 @@ export function validateModels(project) {
     }
     requireValue(assets.size > 0 && assets.size <= 64);
   }
-  for (const scene of project.scenes) {
+  for (const scene of [...project.scenes, ...prefabScenes(project)]) {
     let cells = 0,
       triangles = 0,
       vertices = 0;
@@ -180,9 +196,12 @@ export function validateModels(project) {
 
 export function pruneModels(project) {
   pruneGraphs(project);
+  pruneClouds(project);
   const models = project.plugin_resources?.[0];
   if (models?.plugin === meshRecord.plugin && models.type_id === meshRecord.type_id) {
-    const used = new Set(project.scenes.flatMap(references).map((v) => v.path));
+    const used = new Set(
+      [...project.scenes, ...prefabScenes(project)].flatMap(references).map((v) => v.path),
+    );
     for (const key of Object.keys(models.payload))
       if (!used.has(key) && !library(project)[key]) delete models.payload[key];
     if (!Object.keys(models.payload).length) project.plugin_resources.shift();
@@ -214,7 +233,8 @@ export function validateLibrary(project) {
   }
   let pixels = 0,
     folders = 0;
-  const names = new Set();
+  const names = new Set(),
+    soundNames = new Set();
   const mesh = project.plugin_resources?.[0];
   for (const [id, item] of Object.entries(entries)) {
     requireValue(
@@ -253,9 +273,23 @@ export function validateLibrary(project) {
           item.scale.length === 3 &&
           item.scale.every((x) => Number.isFinite(x) && x > 0 && x <= 1e5),
       );
+    } else if (/^surface-[a-f0-9]{32}$/.test(id)) {
+      checkKeys(item, [...base, "material", "color"]);
+      validateMaterialAsset(item);
+      const normal = item.material.material.normal_texture;
+      if (normal) requireValue(!!entries[normal]?.pixels);
+    } else if (/^environment-[a-f0-9]{32}$/.test(id)) {
+      checkKeys(item, [...base, "environment"]);
+      requireValue(item.environment && Object.getPrototypeOf(item.environment) === Object.prototype);
+    } else if (/^prefab-[a-f0-9]{32}$/.test(id)) {
+      checkKeys(item, [...base, "mode", "prefab"]);
+      requireValue(["TwoD", "ThreeD"].includes(item.mode));
+      requireValue(Array.isArray(item.prefab?.components));
+    } else if (/^audio-[a-f0-9]{32}$/.test(id)) {
+      checkKeys(item, [...base, "audio"]);
+      validateAudio(item, soundNames);
     } else if (/^rig-[a-f0-9]{32}$/.test(id)) {
       checkKeys(item, [...base, "rig", "images", "clips", "skins", "setup"]);
-      requireValue(project.world.mode === "TwoD");
       validateRig(item, entries);
     } else if (/^palette-[a-f0-9]{32}$/.test(id)) {
       checkKeys(item, [...base, "colors"]);
@@ -268,16 +302,29 @@ export function validateLibrary(project) {
     } else {
       requireValue(/^image-[a-f0-9]{32}$/.test(id));
       checkKeys(item, [...base, "width", "height", "pixels"]);
-      requireValue([item.width, item.height].every((n) => Number.isInteger(n) && n >= 1 && n <= 1024));
-      pixels += item.width * item.height;
-      requireValue(pixels <= 262144 && length(item.pixels) === item.width * item.height * 4);
+      const area = item.width * item.height;
+      pixels += area;
+      if (
+        ![item.width, item.height].every((n) => Number.isInteger(n) && n >= 1 && n <= imageEdge) ||
+        area > imageArea ||
+        pixels > totalArea
+      )
+        throw Error(
+          "Image dimensions exceed the project budget. Remove unused images or choose smaller files.",
+        );
+      if (item.pixels?.[0] === "rgba1") validateImage(item.pixels, item.width, item.height);
+      else requireValue(length(item.pixels) === area * 4);
     }
   }
   requireValue(Object.keys(entries).length - folders <= 64);
-  for (const scene of project.scenes)
+  for (const scene of [...project.scenes, ...prefabScenes(project)])
     for (const actor of scene.actors) {
       const visual = actor.components.find((c) => c.component === "Look")?.visual;
       const animation = actor.components.find((c) => c.component === "Animation");
+      const material = actor.components.find((c) => c.component === "Material");
+      if (material) requireValue(scene.world.mode === "ThreeD");
+      const normal = material?.material.normal_texture;
+      if (normal) requireValue(!!entries[normal]?.pixels);
       if (visual?.shape === "Tilemap") {
         const map = visual.tilemap;
         const item = entries[map.tileset];
@@ -303,7 +350,7 @@ export function validateLibrary(project) {
         continue;
       }
       const item = entries[visual.path];
-      requireValue(item?.pixels);
+      requireValue(scene.world.mode === "TwoD" && item?.pixels);
       const spec = animation?.animation;
       if (spec?.rig) {
         const rig = entries[spec.rig];
