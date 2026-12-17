@@ -2,7 +2,7 @@ import { assetFiles, measure, withinBudget } from "./media.js";
 import { mapSize } from "./sprites.js";
 import { gameTouches, hasOrbit } from "./touch.js";
 import { gameAudio } from "./audio.js";
-import { padSample } from "./gamepad.js";
+import { padRumble, padSample } from "./gamepad.js";
 import { withLegacySkin, playbackScenes, prepareViews, sceneBounds } from "./playback.js";
 import { showInterface } from "./interface-preview.js";
 import { bubbleStyle, speechSheet } from "./speech.js";
@@ -333,6 +333,7 @@ export async function playShared(container, project, signal, online, onFailure, 
       if (data.meshes !== undefined && !pluginMeshes(data.meshes)) return fail();
       if (data.view !== undefined && !validView(data.view)) return fail();
       if (data.screen !== undefined && !validScreen(data.screen)) return fail();
+      if (data.rumble !== undefined && !padRumble(data.rumble)) return fail();
       if (data.log !== undefined && !(Array.isArray(data.log) && data.log.every((l) => typeof l === "string")))
         return fail();
       for (const line of data.log ?? []) console.warn("Game:", line.slice(0, 500));

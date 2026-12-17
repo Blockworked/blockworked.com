@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { padSample } from "../public/gamepad.js";
+import { padRumble, padSample } from "../public/gamepad.js";
 
 const button = (pressed, value = pressed ? 1 : 0) => ({ pressed, value });
 
@@ -20,4 +20,29 @@ test("No connected standard gamepad reads as none", () => {
   assert.equal(padSample([]), null);
   assert.equal(padSample([{ connected: true, mapping: "", axes: [], buttons: [] }]), null);
   assert.equal(padSample([{ connected: false, mapping: "standard", axes: [], buttons: [] }]), null);
+});
+
+test("Rumble reaches every connected pad and zero stops it", () => {
+  const calls = [];
+  const motor = (name) => ({
+    playEffect: (kind, params) => calls.push([name, kind, params]),
+    reset: () => calls.push([name, "reset"]),
+  });
+  const pads = [
+    { connected: true, vibrationActuator: motor("a") },
+    null,
+    { connected: false, vibrationActuator: motor("off") },
+    { connected: true, vibrationActuator: motor("b") },
+  ];
+  assert.equal(padRumble("[0.5,9]", pads), true);
+  assert.equal(padRumble("[0,0]", pads), true);
+  const effect = { duration: 5000, strongMagnitude: 0.5, weakMagnitude: 0.5 };
+  assert.deepEqual(calls, [
+    ["a", "dual-rumble", effect],
+    ["b", "dual-rumble", effect],
+    ["a", "reset"],
+    ["b", "reset"],
+  ]);
+  assert.equal(padRumble("[2,1]", pads), false);
+  assert.equal(padRumble("[0.5]", pads), false);
 });
