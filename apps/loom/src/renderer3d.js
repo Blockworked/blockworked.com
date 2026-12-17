@@ -186,7 +186,8 @@ export async function createScene(canvas) {
       mesh.visible = component(actor, "Render")?.visible !== false;
       applySurface(mesh, actor, v, terrain);
       if (m && animateTiles(mesh.geometry, m, actor.tileTime)) castersChanged = true;
-      if (model) animateModel(mesh, v, performance.now(), actor.modelPose);
+      if (model) animateModel(mesh, v, performance.now(), actor.modelPose,
+        actor.lookTarget && actors.find(a => a.id === actor.lookTarget), actor);
       mesh.position.fromArray(p.position);
       mesh.rotation.set(...p.rotation.map(degToRad), "XYZ");
       mesh.scale.fromArray(p.stretch ?? [1, 1, 1]).multiplyScalar(p.scale);
@@ -377,3 +378,5 @@ export async function createScene(canvas) {
     },
   };
 }
+
+export { default as legacyHumanSkin } from "./human-skin.json" with { type: "json" };

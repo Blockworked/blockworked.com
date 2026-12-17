@@ -4,7 +4,7 @@ import { mountClouds } from "./clouds.js";
 import { mountPrefabs } from "./prefab.js";
 import { mountComponents } from "./components.js";
 import { markEnvironment } from "./director-links.js";
-import { editorPinch, gameTouches } from "./touch.js";
+import { editorPinch, gameTouches, hasOrbit } from "./touch.js";
 import { mountNormals } from "./normals.js";
 import { mountBodies } from "./bodies.js";
 import { validateSceneBodies } from "./body-data.js";
@@ -324,7 +324,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     snap = false,
     cameraPreview = false,
     lastFly = 0;
-  const touches = gameTouches(canvas, events.signal, () => !!runtime);
+  const touches = gameTouches(canvas, events.signal, () => !!runtime, () => hasOrbit(runtime?.scene));
   const editorView = { canvas, renderer, touches };
   let view = editorView,
     views,
@@ -597,7 +597,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     let scene = current.project;
     try {
       if (runtime) {
-        runtime.touches(view.touches.sample(view.renderer, playCenter, playZoom));
+        runtime.touches(view.touches.sample(view.renderer, playCenter, playZoom), view.touches.orbit());
         const actors = runtime.step(previous ? Math.min(0.1, (time - previous) / 1000) : 0, [...keys]);
         previous = time;
         scene = { ...runtime.scene, actors };
@@ -705,7 +705,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
           continue;
         }
         const target = item.canvas;
-        item.touches = gameTouches(target, signal, () => !!runtime);
+        item.touches = gameTouches(target, signal, () => !!runtime, () => hasOrbit(runtime?.scene));
         target.addEventListener("blur", releaseKeys, { signal });
         target.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
         target.addEventListener("renderererror", rendererError, { signal });

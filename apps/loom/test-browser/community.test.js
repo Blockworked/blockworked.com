@@ -186,7 +186,9 @@ test("Games publish immediately and apps wait for review across separate session
   await click(creator, "Publish now");
   await game.getByText("Published", { exact: true }).waitFor();
   const current = await game.getByRole("link", { name: "Share", exact: true }).getAttribute("href");
-  assert.notEqual(current, next);
+  assert.match(current, /^\/\?game=/);
+  assert.equal(current, next);
+  assert.equal(current, share);
   assert.doesNotMatch(await game.innerText(), /·|\bv\d+\b|Withdraw/);
   if (process.env.LOOM_ROOM_SHOTS)
     await creator.screenshot({ path: process.env.LOOM_ROOM_SHOTS + "/cards.png" });
@@ -198,12 +200,14 @@ test("Games publish immediately and apps wait for review across separate session
     "v3 published",
     "v2 withdrawn",
   ]);
-  assert.deepEqual(
-    await history
-      .getByRole("link", { name: "Share" })
-      .evaluateAll((links) => links.map((a) => a.getAttribute("href"))),
-    [current, next],
-  );
+  const pinned = await history
+    .getByRole("link", { name: "Share" })
+    .evaluateAll((links) => links.map((a) => a.getAttribute("href")));
+  assert.equal(pinned.length, 2);
+  assert.notEqual(pinned[0], pinned[1]);
+  for (const link of pinned) assert.match(link, /^\/\?share=/);
+  await visitor.goto(origin + pinned[1]);
+  await visitor.getByRole("button", { name: "Download source" }).waitFor();
   await click(history.locator(".line").first(), "Withdraw");
   await click(creator.locator("dialog").last(), "Cancel");
   await history.getByText("v3 published").waitFor();

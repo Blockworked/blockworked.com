@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { chromium } from "playwright";
 import { local } from "../scripts/local.js";
 
-export async function launch(t) {
-  const { origin, close, sessions } = await local();
+export async function launch(t, options) {
+  const { origin, close, sessions, db } = await local(0, options);
   t.after(close);
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
@@ -16,7 +17,19 @@ export async function launch(t) {
     ],
   });
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
+  const page = await context.newPage();
+  // Allow a separately staged bundle without replacing the developer's public assets.
+  if (process.env.LOOM_TEST_WEB_DIR) {
+    for (const file of ["blockloom_web.js", "blockloom_web.bin"]) {
+      await context.route(origin + "/" + file, (route) =>
+        route.fulfill({
+          path: join(process.env.LOOM_TEST_WEB_DIR, file),
+          contentType: file.endsWith(".js") ? "text/javascript" : "application/octet-stream",
+        }),
+      );
+    }
+  }
   page.setDefaultTimeout(9000);
   const errors = [];
   page.on("pageerror", (e) => {
@@ -24,11 +37,12 @@ export async function launch(t) {
     errors.push(e.message);
   });
   page.on("console", (m) => {
+    if (options?.expectedConsoleError?.(m)) return;
     if (m.type() === "error" || m.text().includes("valid CSS color")) errors.push(m.text().slice(0, 200));
   });
   t.after(() => assert.deepEqual(errors, []));
   const click = (name) => page.getByRole("button", { name, exact: true }).click();
   const read = () => page.evaluate(() => JSON.parse(window.loomWorkspace.read()).project);
   const ready = () => page.frameLocator("#code-frame").locator("[data-editor=ready] canvas").waitFor();
-  return { origin, sessions, page, click, read, ready };
+  return { origin, sessions, db, page, click, read, ready };
 }

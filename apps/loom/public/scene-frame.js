@@ -120,23 +120,45 @@ export function readMapFrame(data, map) {
   }
   return cells;
 }
+function validPose(pose) {
+  return (
+    Array.isArray(pose) &&
+    pose.length <= 32 &&
+    pose.every(
+      (sample) =>
+        Array.isArray(sample) &&
+        sample.length === 3 &&
+        Number.isInteger(sample[0]) &&
+        number(sample[0], 0, 15) &&
+        number(sample[1], 0, 60) &&
+        number(sample[2], 0, 1),
+    )
+  );
+}
+
 export function validTransformTail(row, threeD) {
-  if (threeD && (row.length === 14 || row.length === 19)) {
-    const pose = row.at(-1);
+  if (threeD && (row.length === 15 || row.length === 20) && Array.isArray(row.at(-1))) {
+    const [blend, pose, links] = row.at(-1);
     if (
-      !Array.isArray(pose) ||
-      pose.length > 32 ||
-      !pose.every(
-        (sample) =>
-          Array.isArray(sample) &&
-          sample.length === 3 &&
-          Number.isInteger(sample[0]) &&
-          number(sample[0], 0, 15) &&
-          number(sample[1], 0, 60) &&
-          number(sample[2], 0, 1),
+      row.at(-1).length !== 3 ||
+      !number(blend, 0, 1) ||
+      !validPose(pose) ||
+      !Array.isArray(links) ||
+      links.length < 2 ||
+      links.length > 96 ||
+      !links.every(
+        (t) =>
+          Array.isArray(t) &&
+          t.length === 7 &&
+          t.every((x, i) => (i < 3 ? number(x, -1e6, 1e6) : number(x, -1, 1))) &&
+          Math.abs(Math.hypot(...t.slice(3)) - 1) < 0.003,
       )
     )
       return false;
+    row = row.slice(0, -1);
+  }
+  if (threeD && (row.length === 14 || row.length === 19)) {
+    if (!validPose(row.at(-1))) return false;
     row = row.slice(0, -1);
   }
   if (

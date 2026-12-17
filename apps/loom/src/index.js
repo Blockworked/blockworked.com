@@ -2,6 +2,9 @@ import {
   group,
   digest,
   beginUpload,
+  cancelUpload,
+  uploadStatus,
+  sealUpload,
   pending,
   storePart,
   checkParts,
@@ -20,8 +23,10 @@ import starter from "./starter.json" with { type: "json" };
 import { validateProject } from "./validate.js";
 import { usesTracing } from "../public/requirements.js";
 import { previewHtml, coverPng } from "./preview.js";
-import { withdraw } from "./projects.js";
+import { approved, insertDraft, replayCreate, withdraw } from "./projects.js";
 import { PenaltyRoom, publishedGame } from "./rooms.js";
+import { agentRoute, agents, cleanAgents } from "./agents.js";
+import { enabled, allowed, desktopRoute, desktopUser, cleanDesktop } from "./desktop.js";
 
 export { PenaltyRoom };
 
@@ -172,7 +177,15 @@ async function read(env, key, metadata) {
 
 async function store(env, user, data, id) {
   const db = env.DB;
-  let current;
+  let current, hash;
+  const request = id ? undefined : data.requestId;
+  if (request !== undefined) {
+    if (typeof request !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(request))
+      fail(400, "Invalid request ID. Use a UUID.");
+    hash = await digest(JSON.stringify(data));
+    const receipt = await replayCreate(db, user.id, request, hash, fail);
+    if (receipt) return json(receipt);
+  }
   if (id) {
     current = await owned(db, id, user);
     if (!current) missing();
@@ -218,13 +231,7 @@ async function store(env, user, data, id) {
     await db.prepare("INSERT INTO objects VALUES (?,?,?)").bind(key, checksum, now).run();
   const result = await env.PROJECTS.put(key, text, { onlyIf: { etagDoesNotMatch: "*" } });
   if (!result) fail(409, "Upload already used. Save again.");
-  if (detached && !reuse) {
-    const seal = await db
-      .prepare("UPDATE objects SET sha256=?,created_at=? WHERE object_key=? AND sha256=''")
-      .bind(checksum, now, key)
-      .run();
-    if (!seal.meta.changes) fail(409, "Upload expired. Save again.");
-  }
+  if (detached && !reuse) await sealUpload(env, key, checksum, now, fail);
   // A conditional write also protects against concurrent uploads from another tab.
   const saved = id
     ? await db
@@ -234,16 +241,14 @@ async function store(env, user, data, id) {
         )
         .bind(...meta, id, user.id, data.revision)
         .run()
-    : await db
-        .prepare(
-          `INSERT INTO drafts(title,kind,description,cover,object_key,updated_at,id,owner_id)
-        SELECT ?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM drafts WHERE owner_id=?) < 50`,
-        )
-        .bind(...meta, projectId, user.id, user.id)
-        .run();
+    : await insertDraft(db, meta, projectId, user.id, request, hash);
   if (!saved.meta.changes) {
     await discard(env, key);
     if (id) conflict();
+    if (request) {
+      const receipt = await replayCreate(db, user.id, request, hash, fail);
+      if (receipt) return json(receipt);
+    }
     fail(409, "Your account has 50 projects. Delete a draft to make room.");
   }
   return json({ id: projectId, revision: id ? data.revision + 1 : 1 }, id ? 200 : 201);
@@ -347,7 +352,7 @@ async function api(req, env, url) {
     const search = (url.searchParams.get("q") || "").trim().slice(0, 100);
     const rows = await db
       .prepare(
-        `SELECT ${publicFields} FROM submissions s WHERE state='approved'
+        `SELECT ${publicFields},s.draft_id AS gameId FROM submissions s WHERE state='approved'
       AND revision=(SELECT MAX(revision) FROM submissions WHERE draft_id=s.draft_id AND state='approved')
       AND (?='' OR kind=?) AND instr(lower(title || ' ' || author || ' ' || description),lower(?))>0
       ORDER BY reviewed_at DESC,id LIMIT 48`,
@@ -358,21 +363,25 @@ async function api(req, env, url) {
   }
   const [resource, id, action, extra] = path.split("/");
   if (extra !== undefined || (id !== undefined && !/^[a-f0-9-]{36}$/.test(id))) missing();
-  if (get && resource === "shared" && id && !action) {
-    const row = await db
-      .prepare(`SELECT ${publicFields},object_key FROM submissions s WHERE id=? AND state='approved'`)
-      .bind(id)
-      .first();
+  if (get && (resource === "shared" || resource === "games") && id && !action) {
+    const row = await approved(db, id, resource === "games", publicFields + ",object_key");
     if (!row) missing();
     const { object_key, ...release } = row;
     return read(env, object_key, release);
   }
-  const { user, csrf } = await identity(req, env);
+  const bearer = req.headers.has("authorization");
+  const { user, csrf } = bearer ? { user: await desktopUser(req, env, url, fail) } : await identity(req, env);
   if (get && path === "session")
-    return json({ user: user && { name: user.name, admin: user.admin }, csrf, community: env.COMMUNITY_URL });
+    return json({
+      user: user && { name: user.name, admin: user.admin },
+      csrf,
+      community: env.COMMUNITY_URL,
+      ...(user && env.LOOM_CONNECTED_AGENTS === "1" ? { connectedAgents: true } : {}),
+    });
   if (!user) fail(401, "Sign in to your Blockworked account.");
   if (
     !get &&
+    !bearer &&
     (req.headers.get("origin") !== env.SITE_URL ||
       url.origin !== env.SITE_URL ||
       req.headers.get("x-loom-csrf") !== csrf)
@@ -380,6 +389,8 @@ async function api(req, env, url) {
     fail(403, "Session changed. Reload before saving.");
   }
   if (resource === "uploads") {
+    if (id && !action && get) return json(await uploadStatus(env, user, id, fail));
+    if (id && !action && req.method === "DELETE") return json(await cancelUpload(env, user, id, fail));
     if (!id && req.method === "POST") return json({ upload: await beginUpload(env, user, fail) }, 201);
     if (id && action && req.method === "PUT") {
       await storePart(env, user, id, action, await body(req, partBytes + 32), fail);
@@ -455,8 +466,15 @@ async function api(req, env, url) {
           draft.kind,
         )
         .first();
-      if (!release) fail(409, "Check pending releases or save a new revision before sharing.");
-      return json(release, 201);
+      const active = release ?? await db
+        .prepare(`SELECT s.id,s.state FROM submissions s JOIN drafts d ON d.id=s.draft_id
+          WHERE d.id=? AND d.owner_id=? AND d.revision=? AND d.object_key=?
+            AND s.revision=d.revision AND s.object_key=d.object_key AND s.kind=d.kind
+            AND (s.state='approved' OR (s.kind='app' AND s.state='pending'))`)
+        .bind(id, user.id, draft.revision, object_key)
+        .first();
+      if (!active) fail(409, "Check pending releases or save a new revision before sharing.");
+      return json({ ...active, gameUrl: env.SITE_URL + "/?game=" + id }, release ? 201 : 200);
     }
     if (req.method === "DELETE" && !action) {
       const data = await body(req);
@@ -541,23 +559,88 @@ async function publicListing(env, source, id) {
     const example = findExample(id);
     if (example) return { ...starterListing(example), author: "Blockworked" };
   }
-  if (source === "share" && /^[a-f0-9-]{36}$/.test(id)) {
-    return env.DB.prepare(
-      "SELECT id,title,kind,description,author,cover FROM submissions WHERE id=? AND state='approved'",
-    )
-      .bind(id)
-      .first();
+  if ((source === "share" || source === "game") && /^[a-f0-9-]{36}$/.test(id)) {
+    const latest = source === "game";
+    return approved(env.DB, id, latest, (latest ? "draft_id AS id" : "id") + ",title,kind,description,author,cover");
   }
   return null;
+}
+
+const providerPaths = [
+  "https://api.anthropic.com/v1/messages",
+  "https://openrouter.ai/api/v1/auth/keys",
+  "https://openrouter.ai/api/v1/key",
+  "https://openrouter.ai/api/v1/chat/completions",
+  "http://127.0.0.1:11434/api/tags",
+  "http://127.0.0.1:11434/api/chat",
+  "http://127.0.0.1:1234/v1/models",
+  "http://127.0.0.1:1234/v1/chat/completions",
+];
+
+function providerDocument(req, env, url) {
+  if (
+    url.pathname !== "/studio" ||
+    req.method !== "GET" ||
+    url.origin !== env.SITE_URL ||
+    req.headers.get("Sec-Fetch-Dest") !== "document"
+  )
+    return false;
+  if (env.LOOM_BROWSER_AI === "1") return url.origin === "https://loom.canary.blockworked.com";
+  return (
+    env.LOOM_BROWSER_AI === "local" &&
+    url.protocol === "http:" &&
+    url.hostname === "127.0.0.1" &&
+    url.port !== ""
+  );
+}
+
+async function providerStudio(req, env) {
+  // A cached strict page cannot supply the opt-in marker on a 304.
+  const request = new Request(req);
+  request.headers.delete("If-None-Match");
+  request.headers.delete("If-Modified-Since");
+  const asset = await env.ASSETS.fetch(request);
+  const csp = asset.headers.get("Content-Security-Policy");
+  if (
+    asset.status !== 200 ||
+    !/^text\/html(?:;|$)/i.test(asset.headers.get("Content-Type")) ||
+    !csp?.includes("; connect-src 'self';")
+  )
+    return asset;
+  const page = new HTMLRewriter()
+    .on("title", {
+      element(tag) {
+        tag.before('<meta name="loom-browser-ai" content="1">', { html: true });
+      },
+    })
+    .transform(asset);
+  page.headers.set(
+    "Content-Security-Policy",
+    csp.replace("; connect-src 'self';", "; connect-src 'self' " + providerPaths.join(" ") + ";"),
+  );
+  page.headers.delete("ETag");
+  page.headers.set("Cache-Control", "no-store");
+  return page;
 }
 
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     try {
+      if (req.headers.has("authorization") && url.pathname !== "/mcp" && !allowed(req, url))
+        fail(401, "Use a browser session for this request.");
+      const helpers = { identity, body, read, json, fail, missing, conflict, headers };
+      if (enabled(env, url)) {
+        const response = await desktopRoute(req, env, url, helpers);
+        if (response) return response;
+      } else if (url.pathname === "/connections" || url.pathname === "/revoke") missing();
+      if (agentRoute(url.pathname)) {
+        if (env.LOOM_CONNECTED_AGENTS !== "1" || url.origin !== env.SITE_URL) missing();
+        return await agents(req, env, url, helpers);
+      }
       if (url.pathname.startsWith("/api/")) return await api(req, env, url);
       if (url.pathname.startsWith("/preview/")) {
-        const match = /^\/preview\/(share|example)\/([a-z0-9-]+)\.png$/.exec(url.pathname);
+        const match = /^\/preview\/(share|game|example)\/([a-z0-9-]+)\.png$/.exec(url.pathname);
         if (!match || !["HEAD", "GET"].includes(req.method)) missing();
         const item = await publicListing(env, match[1], match[2]);
         if (!item) missing();
@@ -572,13 +655,15 @@ export default {
       if (url.pathname === "/") {
         url.pathname = "/community";
         const asset = await env.ASSETS.fetch(new Request(url, req));
-        if (!asset.ok || req.method !== "GET") return asset;
-        const source = ["share", "draft", "example"].find((key) => url.searchParams.has(key));
+        const source = ["share", "game", "draft", "example"].find((key) => url.searchParams.has(key));
+        const gameHead = source === "game" && req.method === "HEAD";
+        if (!asset.ok || (req.method !== "GET" && !gameHead)) return asset;
         const item = await publicListing(env, source, url.searchParams.get(source));
+        if (gameHead) return new Response(null, { status: item ? 200 : 404, headers });
         const page = previewHtml(asset, env.SITE_URL, source, item);
         if (
           (source === "example" && item?.id === "penalty-kicks") ||
-          (source === "share" && item?.kind === "game")
+          ((source === "share" || source === "game") && item?.kind === "game")
         ) {
           // Explicitly name the same-site socket for browsers that don't
           // match wss: against 'self'. The sandbox keeps connect-src 'none'.
@@ -590,8 +675,10 @@ export default {
               csp.replace("connect-src 'self';", "connect-src 'self' " + socket + ";"),
             );
         }
+        if (source === "game" && !item) return new Response(page.body, { status: 404, headers: page.headers });
         return page;
       }
+      if (providerDocument(req, env, url)) return await providerStudio(req, env);
       const asset = await env.ASSETS.fetch(new Request(url, req));
       if (url.pathname === "/player-frame" || url.pathname === "/player-frame.html") {
         const frame = new Response(asset.body, asset);
@@ -608,6 +695,8 @@ export default {
     }
   },
   async scheduled(event, env) {
+    if (env.LOOM_CONNECTED_AGENTS === "1") await cleanAgents(env.DB);
+    if (env.LOOM_DESKTOP_PUBLISH === "1") await cleanDesktop(env.DB);
     const stale = await env.DB.prepare(
       `SELECT object_key FROM objects o WHERE created_at < ?
       AND NOT EXISTS(SELECT 1 FROM drafts WHERE object_key=o.object_key)

@@ -12,6 +12,9 @@ binding = "ASSETS"
 run_worker_first = true
 
 [vars]
+LOOM_CONNECTED_AGENTS = "1"
+LOOM_DESKTOP_PUBLISH = "1"
+LOOM_BROWSER_AI = "1"
 COMMUNITY_URL = "https://community.canary.blockworked.com"
 SITE_URL = "https://loom.canary.blockworked.com"
 

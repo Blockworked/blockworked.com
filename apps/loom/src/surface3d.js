@@ -1,5 +1,5 @@
 import { applyGraph } from "./material-graph.js";
-import { Color, DoubleSide, FrontSide, MeshStandardNodeMaterial, PointLight, SpotLight, Vector3, MathUtils } from "three/webgpu";
+import { Color, DoubleSide, FrontSide, MeshStandardNodeMaterial, PointLight, SpotLight, Raycaster, Vector3, MathUtils } from "three/webgpu";
 import { materialColor, mix, sin, time, uv, uniform, fract, step, vec2, dot } from "three/tsl";
 
 const part=(a,type)=>a.components.find(c=>c.component===type);
@@ -97,14 +97,25 @@ export function gameCamera(actors,meshes,world) {
   let eye=pivot.clone().add(offset), target=pivot;
   if(spec.view!=="Follow"){
     const first=spec.view==="FirstPerson";
-    const yaw=new Vector3(0,0,-1).applyQuaternion(mesh.quaternion);
+    const yaw=new Vector3(0,0,-1);
+    if (Number.isFinite(owner.orbitYaw)) yaw.applyAxisAngle(new Vector3(0,1,0),-degToRad(owner.orbitYaw));
+    else yaw.applyQuaternion(mesh.quaternion);
     const dir=new Vector3(0,0,-1).applyAxisAngle(new Vector3(1,0,0),degToRad(first?spec.pitch:-spec.pitch))
       .applyAxisAngle(new Vector3(0,1,0),Math.atan2(-yaw.x,-yaw.z));
     if(first){
       mesh.visible=false;
       eye=pivot;
       target=pivot.clone().add(dir);
-    } else eye=pivot.clone().addScaledVector(dir,-spec.distance);
+    } else {
+      let distance=spec.distance;
+      const rig=part(owner,"PlayerCamera")?.player_camera;
+      if (rig?.enabled && rig.collision) {
+        const ray=new Raycaster(pivot,dir.clone().negate(),0,distance+rig.collision_radius);
+        const hit=ray.intersectObjects([...meshes.values()].filter(m=>m!==mesh && m.visible),false)[0];
+        if(hit) distance=Math.min(distance,Math.max(rig.min_distance,hit.distance-rig.collision_radius));
+      }
+      eye=pivot.clone().addScaledVector(dir,-distance);
+    }
   }
   return {position:eye.toArray(),look_at:target.toArray(),zoom:1,fov:spec.fov};
 }

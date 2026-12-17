@@ -1,8 +1,8 @@
 import { measure, withinBudget } from "./media.js";
 import { mapSize } from "./sprites.js";
-import { gameTouches } from "./touch.js";
+import { gameTouches, hasOrbit } from "./touch.js";
 import { gameAudio } from "./audio.js";
-import { playbackScenes, prepareViews, sceneBounds } from "./playback.js";
+import { withLegacySkin, playbackScenes, prepareViews, sceneBounds } from "./playback.js";
 import { showInterface } from "./interface-preview.js";
 
 const component = (actor, name) => actor.components.find((c) => c.component === name);
@@ -27,7 +27,7 @@ export function playerView(container, project, signal, fail, onClick) {
       if (container.closest("[data-tracing=off]")) renderer.disableTracing?.();
       if (onClick) {
         canvas.style.touchAction = "none";
-        item.touches = gameTouches(canvas, signal, () => !!previous);
+        item.touches = gameTouches(canvas, signal, () => !!previous, () => hasOrbit(previous));
         if (renderer.pick)
           canvas.addEventListener("click", (event) => onClick(renderer.pick(event)), { signal });
       }
@@ -86,14 +86,16 @@ export function playerView(container, project, signal, fail, onClick) {
     },
     init,
     draw,
+    orbit: () => touches?.orbit(),
     sample: () => touches?.sample(renderer, framing.center, zoom),
   };
 }
 
-export async function playShared(container, project, signal, online) {
+export async function playShared(container, project, signal, online, onFailure) {
   signal?.throwIfAborted();
   // Studio runs the scene being edited. Published and private play pages
   // start at the boot scene, even when another scene was last edited.
+  project=await withLegacySkin(project);
   const pack = measure(project);
   withinBudget(pack);
   const source = JSON.stringify({ ...pack.manifest, active_scene: project.default_scene });
@@ -133,6 +135,7 @@ export async function playShared(container, project, signal, online) {
     if (playing) {
       container.textContent = message;
       online?.fail(message);
+      onFailure?.(message);
     }
   }
   function budget(ms) {
@@ -151,7 +154,7 @@ export async function playShared(container, project, signal, online) {
     const touch = sample();
     return online
       ? { actor, seconds, touch, keys: online.keys(), guestKeys: online.guestKeys() }
-      : { actor, seconds, touch, keys: [...keys] };
+      : { actor, seconds, touch, orbit: view.orbit(), keys: [...keys] };
   }
   // A stalled VM cannot queue work. Only one frame is allowed in flight.
   function tick(now) {

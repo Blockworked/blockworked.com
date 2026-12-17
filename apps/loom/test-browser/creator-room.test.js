@@ -113,7 +113,12 @@ for (const count of [2, 3, 8])
     await host
       .getByText(count === 2 ? "Waiting for the other player" : "Waiting for players", { exact: true })
       .waitFor();
-    assert.ok(host.url().startsWith(origin + link + "#room="));
+    // The public game follows updates. A room pins the version its host opened.
+    const gameId = new URL(link, origin).searchParams.get("game");
+    assert.ok(gameId);
+    const release = await (await fetch(origin + "/api/games/" + gameId)).json();
+    assert.ok(release.id);
+    assert.ok(host.url().startsWith(origin + "/?share=" + release.id + "#room="));
     const guests = [];
     for (let player = 2; player <= count; player++) {
       await host.getByRole("button", { name: "Copy invite link" }).waitFor();

@@ -1,0 +1,18 @@
+# The apps live in apps/*, so these only appear at the repo root when a build
+# or install has been run from here by mistake.
+dist/
+.astro/
+node_modules/
+public/demo/
+qt-demo/build/
+qt-demo/deps/
+qt-demo/build-native/
+
+# Caches and editor state
+__pycache__/
+.DS_Store
+.idea/
+.claude/
+.wrangler/
+
+*.log

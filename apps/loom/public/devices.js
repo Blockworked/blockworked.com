@@ -2,7 +2,7 @@ import { copyProject } from "./media.js";
 import { showInterface } from "./interface-preview.js";
 import { icon } from "./icons.js";
 import { prepareViews } from "./playback.js";
-import { gameTouches } from "./touch.js";
+import { gameTouches, hasOrbit } from "./touch.js";
 
 // Logical screen sizes, in landscape CSS pixels. No device discovery or permissions.
 const profiles = [
@@ -107,7 +107,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
 
   for (const item of views.items) {
     item.canvas.style.touchAction = "none";
-    item.touches = gameTouches(item.canvas, events.signal, () => !!runtime);
+    item.touches = gameTouches(item.canvas, events.signal, () => !!runtime, () => hasOrbit(runtime?.scene));
     on(item.canvas, "renderererror", (e) => report(e.detail));
   }
   rotate.prepend(icon("rotate-cw"));
@@ -212,7 +212,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
           if (dt >= left) taps.delete(code);
           else taps.set(code, left - dt);
         }
-        runtime.touches(touches.sample(renderer, [0, 0], zoom));
+        runtime.touches(touches.sample(renderer, [0, 0], zoom), touches.orbit());
         const actors = runtime.step(dt, input);
         previous = time;
         current = { ...runtime.scene, actors };

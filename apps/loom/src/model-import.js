@@ -81,6 +81,7 @@ function encode(positions, indices, colors, normals, texture, metalness, roughne
     );
   return {
     scale,
+    center,
     frame,
     model: {
       positions: frame(positions),
@@ -220,7 +221,7 @@ function textureData(image, uv) {
   };
 }
 
-function sample({ scene, animations }) {
+function sample({ scene, animations }, poseBudget, animationYaw) {
   const meshes = [],
     indices = [],
     colors = [],
@@ -290,9 +291,55 @@ function sample({ scene, animations }) {
     metalness / count,
     roughness / count,
   );
+  // Preserve the skin in the same normalized coordinate system as baked vertices.
+  // Multiple primitives may share the same skeleton.
+  const bones = meshes[0]?.skeleton?.bones;
+  let sampleBones;
+  if (
+    bones?.length &&
+    bones.length <= 96 &&
+    meshes.every(
+      (m) => m.skeleton?.bones.length === bones.length && bones.every((b, i) => m.skeleton.bones[i] === b),
+    )
+  ) {
+    const names = bones.map((b, i) => b.name || "Bone" + i);
+    if (new Set(names).size === names.length && names.every((n) => /^[a-zA-Z0-9 _.:-]{1,64}$/.test(n))) {
+      const weights = [];
+      for (const mesh of meshes) {
+        const { skinIndex, skinWeight, position } = mesh.geometry.attributes;
+        for (let i = 0; i < position.count; i++)
+          for (let k = 0; k < 4; k++) {
+            const j = skinIndex.getComponent(i, k);
+            requireModel(Number.isInteger(j) && j >= 0 && j < bones.length);
+            weights.push(j, byte(skinWeight.getComponent(i, k)));
+          }
+      }
+      sampleBones = () =>
+        bones.map((b) =>
+          v
+            .setFromMatrixPosition(b.matrixWorld)
+            .toArray()
+            .map((x, k) => Math.round(((x - result.center[k]) / result.scale[k]) * 100000) / 100000),
+        );
+      result.model.skeleton = {
+        names,
+        parents: bones.map((b) => {
+          let p = b.parent;
+          while (p && !bones.includes(p)) p = p.parent;
+          return bones.indexOf(p);
+        }),
+        bind: sampleBones(),
+        weights: pack(Uint8Array.from(weights)),
+        poses: [],
+      };
+    }
+  }
+  scene.rotation.y += animationYaw;
   const mixer = new AnimationMixer(scene);
   const names = new Set();
-  const budget = Math.floor(80000 / (count * animations.length));
+  const budget = Math.floor(
+    Math.min(poseBudget / count, sampleBones ? 10000 / bones.length : Infinity) / animations.length,
+  );
   for (const clip of animations) {
     if (!(clip.duration > 0)) continue;
     requireModel(
@@ -311,19 +358,27 @@ function sample({ scene, animations }) {
     action.clampWhenFinished = true;
     action.play();
     const samples = Math.min(budget, 120, Math.ceil(clip.duration * 15) + 1);
-    const frames = [];
+    const frames = [],
+      joints = [];
     for (let i = 0; i < samples; i++) {
       mixer.setTime((clip.duration * i) / (samples - 1));
       frames.push(result.frame(pose()));
+      if (sampleBones) joints.push(sampleBones());
     }
+    if (sampleBones) result.model.skeleton.poses.push(joints);
     result.model.clips.push({ name: label, duration: clip.duration, frames });
     action.stop();
+  }
+  if (sampleBones && bones.length >= 2 && !result.model.clips.length) {
+    const { positions, skeleton } = result.model;
+    result.model.clips.push({ name: "Bind", duration: 1, frames: [positions, positions] });
+    skeleton.poses.push([skeleton.bind, skeleton.bind]);
   }
   mixer.uncacheRoot(scene);
   return result;
 }
 
-export async function importGeometry(name, bytes) {
+export async function importGeometry(name, bytes, { poseBudget = 80000, yaw = 0, animationYaw = 0 } = {}) {
   requireModel(bytes.byteLength > 0 && bytes.byteLength <= 8 * 1024 * 1024);
   if (/\.obj$/i.test(name)) return parseOBJ(bytes);
   requireModel(/\.glb$/i.test(name));
@@ -342,7 +397,8 @@ export async function importGeometry(name, bytes) {
   });
   const gltf = await loader.parseAsync(bytes, "");
   try {
-    return sample(gltf);
+    gltf.scene.rotation.y += yaw;
+    return sample(gltf, poseBudget, animationYaw);
   } finally {
     gltf.scene.traverse((obj) => {
       obj.material?.map?.image?.close?.();

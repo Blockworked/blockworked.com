@@ -103,6 +103,7 @@ function validateMesh(model, detached) {
     "roughness",
     "texture",
     "clips",
+    ...(model?.skeleton !== undefined ? ["skeleton"] : []),
     ...(model?.voxel !== undefined ? ["voxel"] : []),
   ]);
   const vertices = sizeOf(model.positions) / 6;
@@ -132,6 +133,54 @@ function validateMesh(model, detached) {
     requireValue(Number.isFinite(clip.duration) && clip.duration > 0 && clip.duration <= 3600);
     requireValue(Array.isArray(clip.frames) && clip.frames.length >= 2 && clip.frames.length <= 120);
     for (const frame of clip.frames) requireValue(sizeOf(frame) === 6 * vertices);
+  }
+  if (Object.hasOwn(model, "skeleton")) {
+    const skin = model.skeleton;
+    checkKeys(skin, ["names", "parents", "bind", "weights", "poses"]);
+    const { names, parents, bind, weights, poses } = skin;
+    requireValue(
+      !model.voxel &&
+        Array.isArray(names) &&
+        names.length > 0 &&
+        names.length <= 96 &&
+        new Set(names).size === names.length &&
+        names.every((n) => typeof n === "string" && /^[a-zA-Z0-9 _.:-]{1,64}$/.test(n)),
+    );
+    requireValue(
+      Array.isArray(parents) &&
+        parents.length === names.length &&
+        parents.every((i) => Number.isInteger(i) && i >= -1 && i < names.length),
+    );
+    for (let i = 0; i < names.length; i++) {
+      let j = i;
+      for (let k = 0; k < names.length && j !== -1; k++) j = parents[j];
+      requireValue(j === -1);
+    }
+    requireValue(length(weights) === vertices * 8);
+    const data = unpack(weights, Uint8Array);
+    for (let i = 0; i < data.length; i += 8) {
+      let sum = 0;
+      for (let j = i; j < i + 8; j += 2) {
+        requireValue(data[j] < names.length);
+        sum += data[j + 1];
+      }
+      requireValue(sum >= 253 && sum <= 257);
+    }
+    const frame = (points) =>
+      Array.isArray(points) &&
+      points.length === names.length &&
+      points.every(
+        (p) => Array.isArray(p) && p.length === 3 && p.every((x) => Number.isFinite(x) && Math.abs(x) <= 32),
+      );
+    requireValue(
+      frame(bind) &&
+        Array.isArray(poses) &&
+        poses.length === model.clips.length &&
+        poses.every(
+          (seq, i) => Array.isArray(seq) && seq.length === model.clips[i].frames.length && seq.every(frame),
+        ) &&
+        poses.reduce((n, seq) => n + seq.length * names.length, 0) <= 10000,
+    );
   }
   if (Object.hasOwn(model, "voxel")) {
     validateVoxel(model.voxel);
@@ -352,6 +401,15 @@ export function validateLibrary(project, detached = false) {
       }
       if (visual?.shape === "Model" && animation) {
         const clips = mesh?.payload?.[visual.path]?.clips;
+        const rag = animation.animation.ragdoll;
+        if (rag) {
+          const skin = mesh.payload[visual.path].skeleton;
+          requireValue(
+            skin
+              ? rag.bones.every((n) => skin.names.includes(n))
+              : visual.path === "mesh-2f931d7c703e485885e1116dcc333ce0",
+          );
+        }
         requireValue(!animation.animation.rig && Array.isArray(clips));
         for (const clip of animation.animation.clips) {
           const take = clips.find((c) => c.name === (clip.rig_animation || clip.name));
