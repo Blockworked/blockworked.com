@@ -17,12 +17,21 @@ export function gameTouches(canvas, signal, active, orbiting = () => false) {
     dx = dy = zoomBy = 0;
     return change;
   }
+  // A held pointer lock turns the view with every mouse move, without a drag.
+  const locked = () => canvas.ownerDocument?.pointerLockElement === canvas;
   on(canvas, "pointerdown", (e) => {
-    if (!active() || !orbiting() || !e.isPrimary || e.button !== 0) return;
+    if (!active() || !orbiting() || !e.isPrimary || e.button !== 0 || locked()) return;
     pointer = e;
     canvas.setPointerCapture(e.pointerId);
   });
   on(canvas, "pointermove", (e) => {
+    if (locked() && e.pointerType === "mouse") {
+      if (active() && orbiting()) {
+        dx += e.movementX;
+        dy += e.movementY;
+      }
+      return;
+    }
     if (e.pointerId !== pointer?.pointerId || !active() || !orbiting()) return;
     dx += e.clientX - pointer.clientX;
     dy += e.clientY - pointer.clientY;
