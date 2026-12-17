@@ -1433,6 +1433,21 @@ export function validateProject(project, { publish = false, description = "", de
   validateEnvironmentLinks(project);
 }
 
+// The world's Say bubble style, drawn as the desktop draws it. Custom
+// bubble fonts wait for Loom to load fonts.
+function speechBubble(style) {
+  object(style, "background border text font_size max_width padding offset font_asset");
+  for (const v of [style.background, style.border, style.text]) color(v);
+  check(Number.isFinite(style.font_size) && style.font_size >= 1 && style.font_size <= 200);
+  check(Number.isFinite(style.max_width) && style.max_width >= 40 && style.max_width <= 2000);
+  point(style.padding, 2, 200);
+  check(style.padding.every((v) => v >= 0));
+  point(style.offset, 2, 2000);
+  if (style.font_asset !== null && style.font_asset !== "") {
+    throw new Error("Invalid speech bubble: Loom cannot use a custom bubble font yet.");
+  }
+}
+
 function sceneDocument(project, ids, materials) {
   check(project.world && typeof project.world === "object");
   const { background, gravity, fixed_rate } = project.world;
@@ -1443,9 +1458,17 @@ function sceneDocument(project, ids, materials) {
     throw new Error("Invalid fixed rate: use 10 to 240 steps a second.");
   }
   interfaceDocument(project.world.interface);
+  speechBubble(project.world.speech_bubble);
   const { mode, camera, lighting } = project.world;
   const threeD = mode === "ThreeD";
-  const expected = { ...starter.world, background, gravity, fixed_rate, interface: project.world.interface };
+  const expected = {
+    ...starter.world,
+    background,
+    gravity,
+    fixed_rate,
+    interface: project.world.interface,
+    speech_bubble: project.world.speech_bubble,
+  };
   if (threeD) {
     object(camera, "position look_at zoom");
     point(camera.position, 3);
