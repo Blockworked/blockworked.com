@@ -1,4 +1,4 @@
-import { validateSceneBodies } from "../public/body-data.js";
+import { validateSceneBodies, physicsMaterials } from "../public/body-data.js";
 import { validateJoints } from "./validate-joints.js";
 import { validateController } from "./validate-controller.js";
 import { validateComponent } from "../public/components.js";
@@ -976,6 +976,152 @@ function actor(a, threeD, scene) {
   }
 }
 
+function short(v) {
+  return typeof v === "string" && v.trim().length > 0 && [...v].length <= 64 && !/\p{Cc}/u.test(v);
+}
+function within(v, low, high) {
+  return Number.isFinite(v) && v >= low && v <= high;
+}
+function plain(v, fields) {
+  return (
+    !!v &&
+    Object.getPrototypeOf(v) === Object.prototype &&
+    Object.keys(v).sort().join(" ") === fields.split(" ").sort().join(" ")
+  );
+}
+
+// The names the player knows, as in Blockloom's sense and input modules.
+const keyNames = new Set([
+  ..."space,up arrow,down arrow,left arrow,right arrow,enter,escape,shift,control,alt,tab,backspace,back".split(","),
+  ..."abcdefghijklmnopqrstuvwxyz0123456789",
+]);
+const padButtons = new Set(
+  "south east north west c z lefttrigger lefttrigger2 righttrigger righttrigger2 select start mode leftthumb rightthumb dpadup dpaddown dpadleft dpadright".split(
+    " ",
+  ),
+);
+const padAxes = new Set("leftstickx leftsticky leftz rightstickx rightsticky rightz".split(" "));
+
+function binding(b) {
+  const direction = () => Number.isInteger(b.direction) && within(b.direction, -1, 1);
+  switch (b?.binding) {
+    case "Key":
+      // A single printable character works as itself.
+      return plain(b, "binding key") && (keyNames.has(b.key) || /^[^\s\p{Cc}]$/u.test(b.key));
+    case "Mouse":
+      return plain(b, "binding button") && ["Left", "Right", "Middle"].includes(b.button);
+    case "GamepadButton":
+      return plain(b, "binding button") && padButtons.has(b.button);
+    case "GamepadAxis":
+      return plain(b, "binding axis direction") && padAxes.has(b.axis) && direction();
+    case "MouseDelta":
+      return plain(b, "binding axis direction") && ["x", "y"].includes(b.axis) && direction();
+  }
+  return false;
+}
+
+function processor(p) {
+  switch (p?.processor) {
+    case "DeadZone":
+      return plain(p, "processor min max") && within(p.min, 0, 1) && within(p.max, 0, 1);
+    case "Scale":
+      return plain(p, "processor x y") && within(p.x, -100, 100) && within(p.y, -100, 100);
+    case "Invert":
+      return plain(p, "processor x y") && typeof p.x === "boolean" && typeof p.y === "boolean";
+    case "Normalize":
+      return plain(p, "processor");
+  }
+  return false;
+}
+
+// Custom actions, sounds and the rest the browser plays; it picks its own quality and display.
+function validateSettings(settings) {
+  object(settings, "quality input sound display");
+  check(
+    same(settings.quality, starter.settings.quality) && same(settings.display, starter.settings.display),
+    "Unsupported render settings: export a fresh copy from the editor",
+  );
+  const { sound } = settings;
+  check(
+    plain(sound, "master_volume music_volume sfx_volume") && Object.values(sound).every((v) => within(v, 0, 2)),
+    "Invalid sound settings: keep each volume within 0 to 2",
+  );
+  object(settings.input, "actions");
+  const actions = settings.input.actions;
+  check(Array.isArray(actions) && actions.length <= 64, "Too many input actions: use up to 64");
+  const names = new Set();
+  const bindings = (v) => Array.isArray(v) && v.length <= 16 && v.every(binding);
+  for (const a of actions) {
+    const fine =
+      a &&
+      Object.getPrototypeOf(a) === Object.prototype &&
+      Object.keys(a).every((k) => ["name", "bindings", "kind", "composite", "processors", "map", "player"].includes(k)) &&
+      short(a.name) &&
+      !names.has(a.name.toLowerCase()) &&
+      bindings(a.bindings) &&
+      (!Object.hasOwn(a, "kind") || ["Axis", "Vector2"].includes(a.kind)) &&
+      (!Object.hasOwn(a, "composite") ||
+        (plain(a.composite, "left right up down") && Object.values(a.composite).every(bindings))) &&
+      (!Object.hasOwn(a, "processors") ||
+        (Array.isArray(a.processors) && a.processors.length <= 8 && a.processors.every(processor))) &&
+      (!Object.hasOwn(a, "map") || short(a.map)) &&
+      (!Object.hasOwn(a, "player") || (Number.isInteger(a.player) && within(a.player, 1, 8)));
+    check(
+      fine,
+      "Invalid input action: use a unique name up to 64 characters, known keys and buttons, up to 16 bindings per list and up to 8 processors",
+    );
+    names.add(a.name.toLowerCase());
+  }
+}
+
+// A project's own physics material library and layer matrix.
+function validatePhysics(physics) {
+  const error = "Unsupported physics settings: export a fresh copy from the editor";
+  object(physics, "schema_version profile materials layers");
+  check(Number.isInteger(physics.schema_version) && within(physics.schema_version, 0, 1), error);
+  check(["Legacy", "Unity"].includes(physics.profile), error);
+  object(physics.layers, "", "names disabled_3d disabled_2d");
+  const { names = [], disabled_3d = [], disabled_2d = [] } = physics.layers;
+  check(Array.isArray(names) && names.length <= 32 && names.every((n) => typeof n === "string" && [...n].length <= 64 && !/\p{Cc}/u.test(n)), error);
+  for (const pairs of [disabled_3d, disabled_2d])
+    check(
+      Array.isArray(pairs) &&
+        pairs.length <= 528 &&
+        pairs.every(
+          (p) =>
+            Array.isArray(p) &&
+            p.length === 2 &&
+            p.every((n) => Number.isInteger(n) && within(n, 1, 32)) &&
+            p[0] <= p[1],
+        ),
+      error,
+    );
+  object(physics.materials, "materials");
+  const materials = physics.materials.materials;
+  check(Array.isArray(materials) && materials.length <= 64, "Too many physics materials: use up to 64");
+  const ids = new Set();
+  const combine = ["Average", "Minimum", "Multiply", "Maximum"];
+  for (const m of materials) {
+    const body = m?.material;
+    const fine =
+      plain(m, "id name dimension material") &&
+      typeof m.id === "string" &&
+      /^[a-zA-Z0-9_-]{1,100}$/.test(m.id) &&
+      !ids.has(m.id) &&
+      short(m.name) &&
+      within(body?.bounciness, 0, 1) &&
+      (m.dimension === "Three"
+        ? plain(body, "static_friction dynamic_friction bounciness friction_combine bounce_combine") &&
+          within(body.static_friction, 0, 1000) &&
+          within(body.dynamic_friction, 0, 1000) &&
+          combine.includes(body.friction_combine) &&
+          combine.includes(body.bounce_combine)
+        : m.dimension === "Two" && plain(body, "friction bounciness") && within(body.friction, 0, 1000));
+    check(fine, "Invalid physics material: check its name, friction and bounciness");
+    ids.add(m.id);
+  }
+}
+
 export function validateProject(project, { publish = false, description = "", detached = false } = {}) {
   inspect(project, publish);
   if (publish) inspect(description, true);
@@ -984,7 +1130,8 @@ export function validateProject(project, { publish = false, description = "", de
       new TextEncoder().encode(JSON.stringify(project)).length <= documentBytes,
       "Scene and script data exceeds 8 MiB without media.",
     );
-  object(project, Object.keys(starter).join(" "), "multiplayer plugin_resources");
+  object(project, Object.keys(starter).join(" "), "multiplayer plugin_resources physics");
+  if (Object.hasOwn(project, "physics")) validatePhysics(project.physics);
   if (Object.hasOwn(project, "multiplayer")) {
     // Eight guests is the legacy default. New games store one to seven guests.
     const guests = project.multiplayer?.max_guests;
@@ -998,17 +1145,8 @@ export function validateProject(project, { publish = false, description = "", de
   }
   id(project.id);
   name(project.name);
-  check(
-    project.icon === "" &&
-      same(project.android, starter.android) &&
-      (same(project.settings, starter.settings) ||
-        same(project.settings, {
-          ...starter.settings,
-          input: {
-            actions: [...starter.settings.input.actions, ...thirdPerson.actions],
-          },
-        })),
-  );
+  check(project.icon === "" && same(project.android, starter.android));
+  validateSettings(project.settings);
   const scenes = list(project.scenes, 16);
   const names = new Set();
   const ids = new Set();
@@ -1032,7 +1170,7 @@ export function validateProject(project, { publish = false, description = "", de
     names.add(lower);
     paths.add(scene.path);
     check(["TwoD", "ThreeD"].includes(scene.world?.mode));
-    sceneDocument(scene, actorIds);
+    sceneDocument(scene, actorIds, physicsMaterials(project));
     const links=scene.actors.reduce((sum,a)=>sum+(a.components.find(c=>c.component==="Animation")?.animation.ragdoll?.bones.length??0),0);
     check(links<=256,"Use at most 256 simulated ragdoll bones per scene.");
   }
@@ -1049,7 +1187,7 @@ export function validateProject(project, { publish = false, description = "", de
   validateEnvironmentLinks(project);
 }
 
-function sceneDocument(project, ids) {
+function sceneDocument(project, ids, materials) {
   check(project.world && typeof project.world === "object");
   const { background, gravity } = project.world;
   color(background);
@@ -1097,7 +1235,7 @@ function sceneDocument(project, ids) {
     check(!ids.has(a.id));
     ids.add(a.id);
   }
-  validateSceneBodies(project.actors, threeD);
+  validateSceneBodies(project.actors, threeD, materials);
   validateParents(project.actors);
   check(project.actors.length > 0 && count.Terrain <= 4 && count.Light <= 8 && count.Camera <= 1);
 }
