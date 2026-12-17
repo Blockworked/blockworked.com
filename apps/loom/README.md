@@ -400,6 +400,16 @@ the game. The host can modify the state, so avoid using this for ranked scores.
 Invites work only for the published revision. Edits and local previews never
 open a room. To remove online access to an older release, withdraw it.
 
+## Edit together
+
+Sign in and choose **Share** in Studio. Studio copies a link. Anyone signed in
+with it can edit the project with you, up to eight guests. The link opens a
+separate copy in their browser, so it never replaces their own draft. Choose
+**Share** again to copy the link, or **Stop sharing** to end it. When the host
+stops, guests keep their copy. Undo and Redo affect only your own edits.
+Projects with images, sounds or meshes can't be shared yet. Shared projects
+expire after 30 minutes without edits or 12 hours in total.
+
 ## Local verification
 
 Keep Blockloom and blockworked.com side by side. Cargo uses the pinned

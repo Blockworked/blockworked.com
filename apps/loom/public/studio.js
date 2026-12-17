@@ -13,8 +13,16 @@ import { mountGame } from "./game.js";
 const params = new URLSearchParams(location.search);
 const id = params.get("id");
 const example = id ? null : params.get("example");
-const threeD = !id && !example && params.get("mode") === "3d";
-const key = threeD ? localKey + ".3d" : example ? "blockloom.example.v1." + example : localKey;
+// A share link opens a separate local copy, never the visitor's own draft.
+const edit = id || example ? null : params.get("edit");
+const threeD = !id && !example && !edit && params.get("mode") === "3d";
+const key = edit
+  ? "blockloom.edit.v1." + edit
+  : threeD
+    ? localKey + ".3d"
+    : example
+      ? "blockloom.example.v1." + example
+      : localKey;
 const code = $("#code-frame"),
   stage = $("#stage");
 let saved, raw, info, game, account, active, modulePromise;
@@ -55,7 +63,7 @@ function editScene(next) {
     pendingMedia = undefined;
   }
 }
-let guest;
+let guest, sharing;
 const dirty = () => (id ? raw !== saved : guest?.dirty);
 
 function status() {
@@ -405,6 +413,9 @@ window.loomWorkspace = {
     }
     if (active === "devices") ensureDevices().catch((error) => notice(error.message));
   },
+  sendEdits(bytes) {
+    sharing?.edits(bytes);
+  },
   state(canUndo, canRedo, modal) {
     undo.disabled = !canUndo;
     redo.disabled = !canRedo;
@@ -449,11 +460,31 @@ window.loomWorkspace = {
         stop() { if (playing) game?.stop(); devices?.stop(); },
       })).catch(() => notice("Chat unavailable. Reload Studio to retry."));
     }
+    mountShare();
     $("#scene").disabled = false;
     multiplayer.disabled = false;
     resize();
   },
 };
+
+function mountShare() {
+  if (!account?.user) {
+    if (edit) notice("Sign in to your Blockworked account to edit this shared project.");
+    return;
+  }
+  import("./sharing.js")
+    .then(({ mountSharing }) => {
+      sharing = mountSharing({
+        tool,
+        csrf: account.csrf,
+        room: edit,
+        editor: () => code.contentWindow.sharing,
+        hasMedia: () => media.size > 0 || !mediaFields(draft().project).next().done,
+        status: (text) => ($("#saved").textContent = text),
+      });
+    })
+    .catch((error) => notice(error.message || "Sharing unavailable. Reload Studio to retry."));
+}
 
 const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
 function resize() {
