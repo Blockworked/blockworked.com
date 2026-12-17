@@ -329,6 +329,122 @@ function tilemap(m) {
     }
   }
 }
+// Native ParticleSpec, as Blockloom's exporter checks it: normalized, no ribbon, flipbook, lit or soft.
+const emitterModules = {
+  Force: { force: "vec" },
+  Drag: { amount: [0, 100] },
+  CurlNoise: { strength: [-1e4, 1e4], scale: [1e-4, 100], speed: [0, 100] },
+  Turbulence: { strength: [-1e4, 1e4], scale: [1e-4, 100] },
+  Attractor: { target: "name", strength: [-1e5, 1e5], radius: [0, 1e5], kill_radius: [0, 1e5] },
+  Collide: { bounce: [0, 1], friction: [0, 1], lifetime_loss: [0, 1], kill: "flag" },
+  KillPlane: { point: "vec", normal: "unit" },
+};
+const ribbonDefault = {
+  enabled: false,
+  source: "Particles",
+  points: 16,
+  step: 0.25,
+  tessellation: 2,
+  width: 0.2,
+  width_curve: { keys: [{ t: 0, v: 1 }, { t: 1, v: 0 }] },
+  color: { keys: [] },
+  face_camera: true,
+  intensity: 1,
+  heads: true,
+};
+const flipbookDefault = { image: "", columns: 1, rows: 1, fps: 0, random_start: false, blend: true };
+function sorted(keys) {
+  return Array.isArray(keys) && keys.length <= 16 && keys.every((k, i) => i === 0 || keys[i - 1].t <= k.t);
+}
+function curve(c) {
+  return plain(c, "keys") && sorted(c.keys) && c.keys.every((k) => plain(k, "t v") && within(k.t, 0, 1) && within(k.v, -1e4, 1e4));
+}
+function gradient(g) {
+  const hex = (v) => typeof v === "string" && /^#[\da-f]{6}$/i.test(v);
+  return (
+    plain(g, "keys") &&
+    sorted(g.keys) &&
+    g.keys.every((k) => plain(k, "t color alpha") && within(k.t, 0, 1) && hex(k.color) && within(k.alpha, 0, 1))
+  );
+}
+function emitterSpec(e) {
+  const hex = (v) => typeof v === "string" && /^#[\da-f]{6}$/i.test(v);
+  const whole = (v, low, high) => Number.isInteger(v) && v >= low && v <= high;
+  const vec = (v, low, high) => Array.isArray(v) && v.length === 3 && v.every((x) => within(x, low, high));
+  const shape = e?.shape;
+  const shapeOk =
+    (plain(shape, "shape") && shape.shape === "Point") ||
+    (plain(shape, "shape radius surface") && shape.shape === "Sphere" && within(shape.radius, 0, 1e4) && typeof shape.surface === "boolean") ||
+    (plain(shape, "shape size") && shape.shape === "Box" && vec(shape.size, 0, 1e4)) ||
+    (plain(shape, "shape radius") && shape.shape === "Cone" && within(shape.radius, 0, 1e4));
+  const module = (m) => {
+    const fields = emitterModules[m?.module];
+    if (!fields || !plain(m, ["module", ...Object.keys(fields)].join(" "))) return false;
+    return Object.entries(fields).every(([k, rule]) => {
+      const v = m[k];
+      if (rule === "vec") return vec(v, -1e5, 1e5) || (m.module === "KillPlane" && vec(v, -1e6, 1e6));
+      if (rule === "unit") return vec(v, -1, 1) && Math.abs(Math.hypot(...v) - 1) < 1e-3;
+      if (rule === "flag") return typeof v === "boolean";
+      if (rule === "name") return v === "" || short(v);
+      return within(v, ...rule);
+    });
+  };
+  const r = e?.render;
+  return (
+    plain(
+      e,
+      "rate lifetime speed spread gravity_scale size_start size_end color_start color_end max wind shape direction bursts modules render ribbon sim duration",
+    ) &&
+    within(e.rate, 0, 1e5) &&
+    within(e.lifetime, 0.05, 60) &&
+    within(e.speed, 0, 1e5) &&
+    within(e.spread, 0, 360) &&
+    within(e.gravity_scale, 0, 4) &&
+    within(e.size_start, 0, 1e4) &&
+    within(e.size_end, 0, 1e4) &&
+    hex(e.color_start) &&
+    hex(e.color_end) &&
+    whole(e.max, 1, 65536) &&
+    within(e.wind, 0, 4) &&
+    shapeOk &&
+    ["Facing", "Outward"].includes(e.direction) &&
+    Array.isArray(e.bursts) &&
+    e.bursts.length <= 16 &&
+    e.bursts.every(
+      (b) =>
+        plain(b, "time count cycles interval") &&
+        within(b.time, 0, 3600) &&
+        whole(b.count, 0, 65536) &&
+        whole(b.cycles, 0, 4294967295) &&
+        within(b.interval, 0.01, 3600),
+    ) &&
+    Array.isArray(e.modules) &&
+    e.modules.length <= 8 &&
+    e.modules.every(module) &&
+    plain(
+      r,
+      "blend facing stretch lit soft intensity flipbook size color alpha rotation spin random_rotation size_random translucency",
+    ) &&
+    ["Additive", "Alpha"].includes(r.blend) &&
+    ["Camera", "Velocity", "Flat"].includes(r.facing) &&
+    within(r.stretch, 0, 10) &&
+    r.lit === false &&
+    r.soft === 0 &&
+    within(r.intensity, 0, 1000) &&
+    same(r.flipbook, flipbookDefault) &&
+    curve(r.size) &&
+    gradient(r.color) &&
+    curve(r.alpha) &&
+    curve(r.rotation) &&
+    within(r.spin, -7200, 7200) &&
+    typeof r.random_rotation === "boolean" &&
+    within(r.size_random, 0, 1) &&
+    r.translucency === 0 &&
+    same(e.ribbon, ribbonDefault) &&
+    ["Auto", "Cpu"].includes(e.sim) &&
+    within(e.duration, 0.1, 3600)
+  );
+}
 function components(owner, threeD, scene) {
   const items = owner.components;
   const seen = new Set();
@@ -364,6 +480,13 @@ function components(owner, threeD, scene) {
       case "Camera":
         check(threeD);
         validateSurface(c);
+        break;
+      case "Emitter":
+        object(c, "component emitter");
+        check(
+          threeD && emitterSpec(c.emitter),
+          "Invalid emitter: re-export it from Blockloom, which checks its dials for the web",
+        );
         break;
       case "PlayerCamera":
         object(c, "component player_camera");
@@ -1255,10 +1378,19 @@ function sceneDocument(project, ids, materials) {
       ambient_brightness,
     };
   }
-  if (threeD) validateEnvironment(project.world, expected);
+  if (threeD) {
+    const { vfx } = project.world;
+    object(vfx, "budget cpu_only");
+    check(
+      Number.isInteger(vfx.budget) && vfx.budget >= 1 && vfx.budget <= 4000000 && typeof vfx.cpu_only === "boolean",
+      "Invalid particle budget: use 1 to 4000000 live particles",
+    );
+    expected.vfx = vfx;
+    validateEnvironment(project.world, expected);
+  }
   check(same(project.world, expected));
   let cells = 0;
-  const count = { Terrain: 0, Light: 0, Camera: 0 };
+  const count = { Terrain: 0, Light: 0, Camera: 0, Emitter: 0 };
   for (const a of list(project.actors, 128)) {
     actor(a, threeD, project);
     cells += a.components.find((c) => c.component === "Look").visual.tilemap?.tiles.length ?? 0;
@@ -1269,5 +1401,5 @@ function sceneDocument(project, ids, materials) {
   }
   validateSceneBodies(project.actors, threeD, materials);
   validateParents(project.actors);
-  check(project.actors.length > 0 && count.Terrain <= 4 && count.Light <= 8 && count.Camera <= 1);
+  check(project.actors.length > 0 && count.Terrain <= 4 && count.Light <= 8 && count.Camera <= 1 && count.Emitter <= 32);
 }
