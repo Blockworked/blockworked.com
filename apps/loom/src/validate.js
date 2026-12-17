@@ -1435,13 +1435,17 @@ export function validateProject(project, { publish = false, description = "", de
 
 function sceneDocument(project, ids, materials) {
   check(project.world && typeof project.world === "object");
-  const { background, gravity } = project.world;
+  const { background, gravity, fixed_rate } = project.world;
   color(background);
   point(gravity, 3, 100000);
+  // The player steps the world 10 to 240 times a second, as its project asks.
+  if (typeof fixed_rate !== "number" || !(fixed_rate >= 10 && fixed_rate <= 240)) {
+    throw new Error("Invalid fixed rate: use 10 to 240 steps a second.");
+  }
   interfaceDocument(project.world.interface);
   const { mode, camera, lighting } = project.world;
   const threeD = mode === "ThreeD";
-  const expected = { ...starter.world, background, gravity, interface: project.world.interface };
+  const expected = { ...starter.world, background, gravity, fixed_rate, interface: project.world.interface };
   if (threeD) {
     object(camera, "position look_at zoom");
     point(camera.position, 3);
