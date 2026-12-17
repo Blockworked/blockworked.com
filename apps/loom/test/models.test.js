@@ -199,3 +199,30 @@ test("room ragdolls relay bounded numeric poses and unit rotations only", async 
     assert.equal(validTransformTail(copy, true), false);
   }
 });
+
+test("A model keeps up to 8 base color textures as layers picked per vertex", async () => {
+  const { project, visual } = await create("q.glb", triangleGLB());
+  const model = project.plugin_resources.find((r) => r.type_id === "Meshes").payload[visual.path];
+  const vertices = model.positions.join("").length / 12;
+  const hex = (bytes) => [bytes.map((b) => b.toString(16).padStart(2, "0")).join("")];
+  const layers = (n, pick) => ({
+    width: 1,
+    height: 1,
+    pixels: hex(Array.from({ length: n * 4 }, (_, i) => (i % 4 === 3 ? 255 : i * 20))),
+    uv: hex(Array(vertices * 4).fill(0)),
+    layer: hex(Array.from({ length: vertices }, (_, i) => pick(i))),
+  });
+  model.texture = layers(3, (i) => i % 3);
+  validateModels(project);
+  validateProject(project, { publish: true });
+  const geometry = modelGeometry(visual, project.plugin_resources);
+  assert.equal(geometry.userData.layers.image.depth, 3);
+  assert.deepEqual([...geometry.attributes.layer.array], Array.from({ length: vertices }, (_, i) => i % 3));
+  const mesh = { geometry, material: {} };
+  animateModel(mesh, visual, 0);
+  assert.ok(mesh.material.colorNode);
+  for (const bad of [layers(3, () => 3), layers(1, () => 0), layers(10, () => 0)]) {
+    model.texture = bad;
+    assert.throws(() => validateModels(project), /Unsupported 3D model/);
+  }
+});

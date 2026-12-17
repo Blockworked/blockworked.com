@@ -3,12 +3,14 @@ import {
   Quaternion,
   BufferGeometry,
   BufferAttribute,
+  DataArrayTexture,
   DataTexture,
   RepeatWrapping,
   SRGBColorSpace,
   LinearFilter,
   LinearMipmapLinearFilter,
 } from "three/webgpu";
+import { attribute, materialColor, texture, uv as surfaceUV } from "three/tsl";
 import headWeights from "./human-head.json" with { type: "json" };
 import { unpack, positionPrecision } from "../public/model-data.js";
 
@@ -39,8 +41,11 @@ export function modelGeometry(visual, resources) {
     state.bind = geo.attributes.position.array.slice();
   }
   if (model.texture) {
-    const { width, height, pixels, uv } = model.texture;
-    const tex = new DataTexture(unpack(pixels, Uint8Array), width, height);
+    const { width, height, pixels, uv, layer } = model.texture;
+    const data = unpack(pixels, Uint8Array);
+    // Several base color textures arrive as same-size layers with each vertex's layer.
+    const layers = layer ? data.length / (width * height * 4) : 1;
+    const tex = layer ? new DataArrayTexture(data, width, height, layers) : new DataTexture(data, width, height);
     tex.colorSpace = SRGBColorSpace;
     tex.generateMipmaps = true;
     tex.wrapS = tex.wrapT = RepeatWrapping;
@@ -54,7 +59,10 @@ export function modelGeometry(visual, resources) {
         2,
       ),
     );
-    state.map = tex;
+    if (layer) {
+      geo.setAttribute("layer", new BufferAttribute(Float32Array.from(unpack(layer, Uint8Array)), 1));
+      state.layers = tex;
+    } else state.map = tex;
     geo.addEventListener("dispose", () => tex.dispose());
   }
   return geo;
@@ -66,6 +74,11 @@ export function animateModel(mesh, visual, timeMs, pose, target, actor) {
   if (!state.ready) {
     state.ready = true;
     Object.assign(mesh.material, { vertexColors: true, map: state.map ?? null });
+    if (state.layers) {
+      // Each part samples its own layer; a shader effect's color is textured the same way.
+      const sampled = texture(state.layers, surfaceUV()).depth(attribute("layer").round()).rgb;
+      mesh.material.colorNode = (mesh.material.colorNode ?? materialColor.rgb).mul(sampled);
+    }
     mesh.material.needsUpdate = true;
   }
   const doll = actor?.doll;

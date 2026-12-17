@@ -11,8 +11,8 @@ export function* mediaFields(project) {
         for (const key of ["positions", "indices", "colors", "normals"])
           if (item[key]) yield { item, key, path: id + "/" + key, kind: "geometry", id };
         if (item.texture)
-          for (const key of ["pixels", "uv"])
-            yield { item: item.texture, key, path: id + "/" + key, kind: "geometry", id };
+          for (const key of ["pixels", "uv", "layer"])
+            if (item.texture[key]) yield { item: item.texture, key, path: id + "/" + key, kind: "geometry", id };
         for (const [i, clip] of (item.clips ?? []).entries()) {
           if (!Array.isArray(clip.frames) || clip.frames.length > 120)
             throw Error("Invalid animation frames.");

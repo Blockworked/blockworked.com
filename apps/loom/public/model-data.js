@@ -76,8 +76,17 @@ export function validateVoxel(recipe) {
   }
 }
 
+// Layers stacked in a model texture's pixels: one per base color texture.
+function textureLayers(tex) {
+  const bytes = reference(tex.pixels) ? tex.pixels[2] / 2 : length(tex.pixels);
+  return bytes / (tex.width * tex.height * 4);
+}
+
 export function validateGeometryBuffer(model, key, chunks) {
-  if (key === "indices") {
+  if (key === "layer") {
+    const layers = textureLayers(model.texture);
+    requireValue(unpack(chunks, Uint8Array).every((i) => i < layers));
+  } else if (key === "indices") {
     const vertices = (reference(model.positions) ? model.positions[2] / 2 : length(model.positions)) / 6;
     requireValue(unpack(chunks, Uint16Array).every((i) => i < vertices));
   } else if (key === "positions" && model.voxel) {
@@ -117,10 +126,21 @@ function validateMesh(model, detached) {
     requireValue(Number.isInteger(factor) && factor >= 0 && factor <= 255);
   if (model.texture !== null) {
     const tex = model.texture;
-    checkKeys(tex, ["width", "height", "pixels", "uv"]);
+    const layered = tex?.layer !== undefined;
+    checkKeys(tex, ["width", "height", "pixels", "uv", ...(layered ? ["layer"] : [])]);
     for (const size of [tex.width, tex.height])
       requireValue(Number.isInteger(size) && size >= 1 && size <= 256);
-    requireValue(sizeOf(tex.pixels) === tex.width * tex.height * 4 && sizeOf(tex.uv) === vertices * 4);
+    // Up to 8 textures (and a white layer for untextured parts) share one 256 x 256 budget.
+    const layers = sizeOf(tex.pixels) / (tex.width * tex.height * 4);
+    requireValue(
+      Number.isInteger(layers) &&
+        (layered ? layers >= 2 && layers <= 9 && layers * tex.width * tex.height <= 65536 : layers === 1) &&
+        sizeOf(tex.uv) === vertices * 4,
+    );
+    if (layered) {
+      requireValue(sizeOf(tex.layer) === vertices);
+      if (!detached) validateGeometryBuffer(model, "layer", tex.layer);
+    }
   }
   requireValue(Array.isArray(model.clips) && model.clips.length <= 8);
   const names = new Set();

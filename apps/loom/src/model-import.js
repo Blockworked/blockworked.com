@@ -141,7 +141,7 @@ function inspectGLB(bytes) {
       doc.scenes?.length <= 16 &&
       doc.accessors?.length <= 2048 &&
       (doc.animations?.length ?? 0) <= 8 &&
-      (doc.images?.length ?? 0) <= 4,
+      (doc.images?.length ?? 0) <= 16,
   );
   const seen = new Set();
   function tree(i, depth) {
@@ -201,24 +201,45 @@ function inspectGLB(bytes) {
   }
 }
 
-function textureData(image, uv) {
-  const factor = Math.min(1, 256 / Math.max(image.width, image.height));
-  const width = Math.max(1, Math.round(image.width * factor)),
-    height = Math.max(1, Math.round(image.height * factor));
+// One base color texture, or up to 8 resized to a shared size and stacked as layers with
+// each vertex's layer. A null image is a white layer for untextured parts.
+function textureData(images, uv, layer) {
+  let width = 1,
+    height = 1;
+  for (const image of images) {
+    if (!image) continue;
+    const factor = Math.min(1, 256 / Math.max(image.width, image.height));
+    width = Math.max(width, Math.round(image.width * factor));
+    height = Math.max(height, Math.round(image.height * factor));
+  }
+  // All layers together stay within one 256 x 256 texture.
+  const fit = Math.sqrt(65536 / (images.length * width * height));
+  if (fit < 1) {
+    width = Math.max(1, Math.floor(width * fit));
+    height = Math.max(1, Math.floor(height * fit));
+  }
   const ctx = new OffscreenCanvas(width, height).getContext("2d");
-  ctx.drawImage(image, 0, 0, width, height);
-  const pixels = pack(ctx.getImageData(0, 0, width, height).data);
-  return {
+  const rgba = new Uint8Array(images.length * width * height * 4);
+  images.forEach((image, i) => {
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = "#fff";
+    if (image) ctx.drawImage(image, 0, 0, width, height);
+    else ctx.fillRect(0, 0, width, height);
+    rgba.set(ctx.getImageData(0, 0, width, height).data, i * width * height * 4);
+  });
+  const texture = {
     width,
     height,
-    pixels,
+    pixels: pack(rgba),
     uv: pack(
       Int16Array.from(uv, (x) => {
-        requireModel(Number.isFinite(x) && Math.abs(x) < 16);
+        requireModel(Number.isFinite(x) && Math.abs(x) < 16, "Keep texture coordinates within -16 to 16.");
         return Math.round(x * 2047);
       }),
     ),
   };
+  if (images.length > 1) texture.layer = pack(Uint8Array.from(layer));
+  return texture;
 }
 
 function sample({ scene, animations }, poseBudget, animationYaw) {
@@ -226,9 +247,10 @@ function sample({ scene, animations }, poseBudget, animationYaw) {
     indices = [],
     colors = [],
     normals = [],
-    uv = [];
+    uv = [],
+    layer = [],
+    sources = [];
   let count = 0,
-    source = null,
     metalness = 0,
     roughness = 0;
   scene.updateMatrixWorld(true);
@@ -246,13 +268,11 @@ function sample({ scene, animations }, poseBudget, animationYaw) {
       requireModel(Number.isInteger(index) && index >= 0 && index < position.count);
       indices.push(count + index);
     }
-    if (m.map) {
-      requireModel(
-        tex && (!source || source === m.map.image),
-        "Use one embedded base color texture or a texture atlas.",
-      );
-      source = m.map.image;
-    }
+    const image = m.map?.image ?? null;
+    requireModel(!image || tex, "Give each textured part texture coordinates.");
+    if (!sources.includes(image)) sources.push(image);
+    requireModel(sources.filter(Boolean).length <= 8, "Use up to 8 base color textures per model.");
+    const slot = sources.indexOf(image);
     const normalMatrix = new Matrix3().getNormalMatrix(obj.matrixWorld);
     const n = new Vector3();
     for (let i = 0; i < position.count; i++) {
@@ -262,14 +282,24 @@ function sample({ scene, animations }, poseBudget, animationYaw) {
         byte(m.color.b * (color?.getZ(i) ?? 1)),
       );
       if (normal) normals.push(...n.fromBufferAttribute(normal, i).applyNormalMatrix(normalMatrix).toArray());
-      if (m.map) uv.push(tex.getX(i), tex.getY(i));
+      if (image) uv.push(tex.getX(i), tex.getY(i));
+      else uv.push(0, 0);
+      layer.push(slot);
     }
     count += position.count;
     metalness += (m.metalness ?? 0) * position.count;
     roughness += (m.roughness ?? 0.8) * position.count;
     meshes.push(obj);
   });
-  requireModel(!source || uv.length === 2 * count, "Use one shared texture atlas for all mesh parts.");
+  // Untextured parts keep a white layer, first, only beside textured ones.
+  const textured = sources.some(Boolean);
+  const blank = sources.indexOf(null);
+  if (textured && blank > 0) {
+    sources.splice(blank, 1);
+    sources.unshift(null);
+    for (let i = 0; i < layer.length; i++)
+      layer[i] = layer[i] === blank ? 0 : layer[i] < blank ? layer[i] + 1 : layer[i];
+  }
   const v = new Vector3();
   function pose() {
     scene.updateMatrixWorld(true);
@@ -287,7 +317,7 @@ function sample({ scene, animations }, poseBudget, animationYaw) {
     indices,
     colors,
     normals.length === count * 3 ? normals : null,
-    source ? textureData(source, uv) : null,
+    textured ? textureData(sources, uv, layer) : null,
     metalness / count,
     roughness / count,
   );
