@@ -68,7 +68,7 @@ test("Games publish immediately and apps wait for review across separate session
   await creator.waitForTimeout(350);
   await creator.mouse.click(50, 310);
   await creator.waitForFunction(
-    () => JSON.parse(window.loomWorkspace.read()).project.world.interface.widgets.length === 1,
+    () => JSON.parse(window.loomWorkspace.read()).project.world.interface.nodes.length === 1,
   );
   await click(creator, "Save");
   await creator.getByText("Saved to account").waitFor();
@@ -123,7 +123,7 @@ test("Games publish immediately and apps wait for review across separate session
   const project = JSON.parse(await readFile(file, "utf8"));
   assert.equal(project.actors[0].components[0].placement.position[0], 72);
   assert.equal(project.name, "Blue sky");
-  assert.equal(project.world.interface.widgets[0].element.kind, "Button");
+  assert.equal(project.world.interface.nodes[0].widget.kind, "Button");
   assert.equal(project.actors[0].strands[0].instructions[0].kind.type, "WhenStarted");
   await creator.reload();
   await click(creator, "Details");

@@ -66,7 +66,7 @@ if (mode === "check-assets" || mode === "create-site") {
     devices.js director-data.js director-links.js director.css director.js draft-store.js environment.js
     gamepad.js game-room.js game.css game.js gpu.js graph-board.js graph-editor.js graph.css icons.js
     image-codec.js image-deflate.js image-import.js image-worker.js import-review.js index.html
-    interface-preview.js joints.js limits.js logo.png lucide-license.txt material-inspector.js
+    interface-paint.js joints.js limits.js logo.png lucide-license.txt material-inspector.js
     materials.js media.js model-data.js models.js multiplayer.js normals.css normals.js online.css online.js
     palette.js playback.js player-frame.html player-frame.js player-worker.js player.js prefab.css
     prefab.js renderer3d.js requirements.js rig.js scene-frame.js scene-tools.js scene.js scenes.js
@@ -79,7 +79,7 @@ if (mode === "check-assets" || mode === "create-site") {
     const path = join(item.parentPath, item.name);
     assert(item.isFile() && !item.name.startsWith(".") &&
       (path === "public/_headers" || path === "public/loom-mcp.mjs" || path === "public/blockloom_web.bin" ||
-        /\.(html|js|css|woff2|txt|png)$/.test(item.name)), "Review unexpected asset " + path);
+        /\.(html|js|css|woff2|ttf|txt|png)$/.test(item.name)), "Review unexpected asset " + path);
     if (item.parentPath === "public") required.delete(item.name);
     const raw = readFileSync(path);
     const bytes = path === "public/blockloom_web.bin" ? gunzipSync(raw) : raw;

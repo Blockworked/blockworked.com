@@ -21,7 +21,7 @@ import { mountSurfaces } from "./surface.js";
 import { mountTerrain } from "./terrain.js";
 import { installModels, pruneModels } from "./models.js";
 import { bodyComponent, primitive, solids } from "./scene.js";
-import { showInterface } from "./interface-preview.js";
+import { interfaceLayer } from "./interface-paint.js";
 import { createRenderer, pickActor } from "./gpu.js";
 import { icon } from "./icons.js";
 
@@ -292,8 +292,10 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       return [key, button];
     }),
   );
+  // The game's screens while it runs, as the player's UI core lays them out.
   const overlay = find(".interface-layer");
-  let lastDocument;
+  let ui = null,
+    uiActs = [];
   const renderer = await createRenderer(canvas, world);
   let draft = getDraft();
   // Undo, redo or opening another scene can race a cold renderer import.
@@ -422,16 +424,8 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     }
   }
 
-  function showDocument(doc) {
-    const snapshot = JSON.stringify(doc);
-    if (lastDocument !== snapshot) {
-      showInterface(overlay, doc);
-      lastDocument = snapshot;
-    }
-  }
   function inspect() {
     if (disposed) return;
-    showDocument(draft.project.world.interface);
     const actor = selected(draft),
       place = placement(actor),
       look = visual(actor),
@@ -598,6 +592,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     try {
       if (runtime) {
         runtime.touches(view.touches.sample(view.renderer, playCenter, playZoom), view.touches.orbit());
+        runtime.ui(ui.viewport(), ui.pointer(), uiActs.splice(0));
         const actors = runtime.step(previous ? Math.min(0.1, (time - previous) / 1000) : 0, [...keys]);
         previous = time;
         scene = { ...runtime.scene, actors };
@@ -611,8 +606,9 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
             scene.world.mode === "TwoD" && scene.id !== draft.project.active_scene
               ? sceneBounds(runtime.scene.actors)
               : null;
-          showDocument(scene.world.interface);
         }
+        const paint = runtime.interface();
+        if (paint !== undefined && !ui.draw(paint)) throw new Error("The game's interface could not be drawn.");
         view.renderer.pluginMeshes?.(runtime.pluginMeshes());
         playCenter = framing?.center ?? center;
         playZoom = framing ? fitZoom(framing) : zoom;
@@ -684,6 +680,9 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     runtime?.destroy();
     runtime = null;
     playEvents.abort();
+    ui?.clear();
+    ui = null;
+    uiActs = [];
     view = editorView;
     views = playScene = framing = null;
     backend.textContent = renderer.backend;
@@ -698,6 +697,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     playEvents = new AbortController();
     const { signal } = playEvents;
     running = true;
+    ui = interfaceLayer(overlay, stage, (json) => uiActs.length < 32 && uiActs.push(json), signal);
     report();
     inspect();
     canvas.focus();

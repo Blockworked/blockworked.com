@@ -726,166 +726,67 @@ function components(owner, threeD, scene) {
   check(seen.has("Place") && seen.has("Look"));
 }
 
-// GPUI's Interface designer serializes UiDocument, including the untouched
-// style states. Accept only fields produced by its palette and inspector.
-const containers = new Set([
-  "Panel",
-  "Canvas",
-  "VerticalBox",
-  "HorizontalBox",
-  "Grid",
-  "WrapBox",
-  "SizeBox",
-  "List",
-]);
-const controls = new Set([
-  ...containers,
-  "Label",
-  "RichText",
-  "Image",
-  "Progress",
-  "RadialProgress",
-  "Tooltip",
-  "Button",
-  "Toggle",
-  "Slider",
-  "Input",
-  "Select",
-  "Tabs",
-  "Scrollbar",
-  "ListView",
-  "Spacer",
-]);
-const anchors = new Set([
-  "TopLeft",
-  "Top",
-  "TopRight",
-  "Left",
-  "Center",
-  "Right",
-  "BottomLeft",
-  "Bottom",
-  "BottomRight",
-]);
-const defaultPaint = {
-  background: null,
-  text_color: null,
-  text_size: null,
-  border_color: null,
-  border_width: null,
-  radius: null,
-  shadow: null,
-  fonts: [],
-  image_fit: null,
-};
-function interfaceStyle(style) {
-  object(style, "normal hover pressed disabled focused");
-  for (const key of ["hover", "pressed", "disabled", "focused"]) check(same(style[key], defaultPaint));
-  const paint = style.normal;
-  check(paint && typeof paint === "object");
-  const { background, text_color, text_size, radius } = paint;
-  for (const v of [background, text_color]) {
-    check(v === null || (typeof v === "string" && /^#[\da-f]{6}([\da-f]{2})?$/i.test(v)));
-  }
-  for (const v of [text_size, radius]) {
-    if (v === null) continue;
-    number(v, 4096);
-    check(v >= 0);
-  }
-  check(same(paint, { ...defaultPaint, background, text_color, text_size, radius }));
-}
-
-function widgetLength(length, size) {
-  if (length === "Auto") return "Auto";
-  if (Number.isFinite(length?.Percent)) {
-    check(length.Percent > 0 && length.Percent <= 100);
-    return { Percent: length.Percent };
-  }
-  return { Px: size };
-}
-
-function widget(w) {
-  object(
-    w,
-    "element layout style class bindings items tooltip world_actor scroll_target tab_index transition",
-    "actions fx",
+// Interface screens are Blockloom's tree documents. The player lays them out
+// and refuses what it can't draw, so this bounds their shape and size, and
+// the project-wide check keeps their text free of links and paths.
+const screenKeys =
+  "version nodes theme tokens classes stylesheets scale reference_size safe_area components animations inputs";
+const nodeKeys =
+  "name widget place spacing style class fx transition tooltip world_actor bindings actions variants page instance_of instance legacy children";
+const interfaceMessage = "Invalid interface: export a fresh copy from Blockloom";
+// A packed interface file: a game names its screens and stylesheets by file
+// name, and the file travels in the Library.
+function interfaceFile(v, extension) {
+  check(
+    typeof v === "string" &&
+      v.length <= 120 &&
+      v.endsWith("." + extension) &&
+      !v.startsWith(".") &&
+      !/[/\\\u0000-\u001f]/.test(v),
+    interfaceMessage,
   );
-  const e = w.element;
-  object(e, "id kind content anchor offset size parent modal range value");
-  name(e.id);
-  check(e.id !== "__tooltip" && !e.id.includes("::row:") && !e.id.endsWith("::extent"));
-  check(controls.has(e.kind) && anchors.has(e.anchor));
-  check(typeof e.parent === "string" && typeof e.content === "string" && typeof w.tooltip === "string");
-  check(e.kind !== "Image" || e.content === "", "Clear the Image asset path before uploading a web project");
-  check(e.modal === false || (e.modal === true && e.kind === "Panel"));
-  point(e.offset, 2);
-  point(e.size, 2, 100000);
-  check(e.size.every((n) => n > 0));
-  point(e.range, 2);
-  check(e.range[0] < e.range[1] && same(e.value, { kind: "Text", value: "" }));
-  if (Object.hasOwn(w, "fx")) {
-    object(w.fx, "opacity offset rotation");
-    number(w.fx.opacity, 1);
-    check(w.fx.opacity >= 0);
-    point(w.fx.offset, 2);
-    number(w.fx.rotation);
-  }
-  if (w.layout !== null) {
-    check(w.layout?.absolute === true || (!e.parent && w.layout?.absolute === false));
-    check(
-      same(w.layout, {
-        width: widgetLength(w.layout?.width, e.size[0]),
-        height: widgetLength(w.layout?.height, e.size[1]),
-        min_size: [0, 0],
-        max_size: [0, 0],
-        margin: [0, 0, 0, 0],
-        padding: [0, 0, 0, 0],
-        gap: 8,
-        columns: 2,
-        grow: 0,
-        align: "Stretch",
-        absolute: w.layout.absolute,
-        row_height: 32,
-      }),
-    );
-  }
-  interfaceStyle(w.style);
-  check(w.class === "" && same(w.bindings, []) && w.world_actor === "" && w.scroll_target === "");
-  check(w.tab_index === null && w.transition === 0);
-  for (const item of list(w.items, 256)) check(typeof item === "string");
-  if (Object.hasOwn(w, "actions")) {
-    const events = new Set();
-    for (const action of list(w.actions, 2)) {
-      object(action, "on run");
-      const { on, run } = action;
-      check(["Click", "Change"].includes(on) && !events.has(on));
-      events.add(on);
-      object(run, "Broadcast");
-      object(run.Broadcast, "message");
-      check(typeof run.Broadcast.message === "string" && run.Broadcast.message.trim() !== "");
-    }
-  }
-  return e;
 }
-
-function interfaceDocument(doc) {
-  check(doc && typeof doc === "object");
-  const { widgets, theme, scale } = doc;
-  check(["Dark", "Light", "HighContrast"].includes(theme));
-  check(["ConstantPixel", "ScaleWithSize"].includes(scale));
-  check(same(doc, { ...starter.world.interface, widgets, theme, scale }));
-  const elements = new Map();
-  for (const w of list(widgets, 256)) {
-    const element = widget(w);
-    check(!elements.has(element.id), "Each Interface widget needs its own ID");
-    elements.set(element.id, element);
-  }
-  // Sibling reordering can put children before their parents. Bound both cycles and tree depth.
-  for (let e of elements.values()) {
-    for (let depth = 0; e.parent; depth++) {
-      e = elements.get(e.parent);
-      check(depth < 32 && containers.has(e?.kind), "Check the Interface widget hierarchy and nesting");
+function interfaceNodes(nodes, depth, budget) {
+  for (const node of list(nodes, 256)) {
+    check(depth < 32 && --budget.left >= 0, "Interface too large: use up to 512 widgets nested 32 deep");
+    object(node, "", nodeKeys);
+    name(node.name ?? "widget");
+    check(!Object.hasOwn(node, "widget") || (node.widget && typeof node.widget === "object"), interfaceMessage);
+    if (Object.hasOwn(node, "children")) interfaceNodes(node.children, depth + 1, budget);
+    if (Object.hasOwn(node, "instance")) {
+      object(node.instance, "", "component inputs slots");
+      for (const slot of Object.values(node.instance.slots ?? {})) interfaceNodes(slot, depth + 1, budget);
     }
+  }
+}
+function interfaceDocument(doc) {
+  object(doc, "", screenKeys);
+  const { version = 2, theme = "Dark", scale = "ConstantPixel" } = doc;
+  check(version === 2, "Unsupported interface: save it again in the current Blockloom");
+  check(["Dark", "Light", "HighContrast"].includes(theme), interfaceMessage);
+  check(["ConstantPixel", "ScaleWithSize", "ScaleWithHeight", "ScaleWithWidth"].includes(scale) || typeof scale === "object", interfaceMessage);
+  if (Object.hasOwn(doc, "reference_size")) point(doc.reference_size, 2, 100000);
+  if (Object.hasOwn(doc, "safe_area")) point(doc.safe_area, 4, 100000);
+  for (const sheet of list(doc.stylesheets ?? [], 16)) interfaceFile(sheet, "blockstyle");
+  const budget = { left: 512 };
+  interfaceNodes(doc.nodes ?? [], 0, budget);
+  const parts = doc.components ?? {};
+  check(parts && typeof parts === "object" && Object.keys(parts).length <= 64, interfaceMessage);
+  for (const part of Object.values(parts)) {
+    object(part, "", "nodes exports");
+    interfaceNodes(part.nodes ?? [], 0, budget);
+  }
+}
+// The screens a scene or the game draws over the world.
+function interfaceLayers(layers) {
+  const seen = new Set();
+  for (const layer of list(layers, 16)) {
+    object(layer, "screen", "open inputs");
+    interfaceFile(layer.screen, "blockui");
+    check(!seen.has(layer.screen), "List each interface screen once");
+    seen.add(layer.screen);
+    check(!Object.hasOwn(layer, "open") || typeof layer.open === "boolean", interfaceMessage);
+    check(!Object.hasOwn(layer, "inputs") || (layer.inputs && typeof layer.inputs === "object" && !Array.isArray(layer.inputs)), interfaceMessage);
   }
 }
 
@@ -1332,7 +1233,9 @@ function processor(p) {
 
 // Custom actions, sounds and the rest the browser plays; it picks its own quality and display.
 function validateSettings(settings) {
-  object(settings, "quality input sound display");
+  object(settings, "quality input sound display", "style screens");
+  if (Object.hasOwn(settings, "style")) interfaceFile(settings.style, "blockstyle");
+  if (Object.hasOwn(settings, "screens")) interfaceLayers(settings.screens);
   check(
     same(settings.quality, starter.settings.quality) && same(settings.display, starter.settings.display),
     "Unsupported render settings: export a fresh copy from the editor",
@@ -1559,6 +1462,7 @@ function sceneDocument(project, ids, materials) {
     throw new Error("Invalid fixed rate: use 10 to 240 steps a second.");
   }
   interfaceDocument(project.world.interface);
+  if (Object.hasOwn(project.world, "screens")) interfaceLayers(project.world.screens);
   speechBubble(project.world.speech_bubble);
   navigation(project.world.navigation);
   const { mode, camera, lighting } = project.world;
@@ -1569,6 +1473,7 @@ function sceneDocument(project, ids, materials) {
     gravity,
     fixed_rate,
     interface: project.world.interface,
+    ...(Object.hasOwn(project.world, "screens") && { screens: project.world.screens }),
     speech_bubble: project.world.speech_bubble,
     navigation: project.world.navigation,
   };

@@ -104,7 +104,7 @@ test("rejects unknown payloads even in nested values or the duplicate scene", ()
     { ...exported, android: { ...exported.android, keystore: "/private" } },
     { ...exported, scenes: [{ ...exported.scenes[0], path: "../other.blockscene" }] },
     draft((p) => p.actors.push(p.actors[0])),
-    draft((p) => p.world.interface.widgets.push({ script: "unsupported" })),
+    draft((p) => p.world.interface.nodes.push({ name: "a", script: "unsupported" })),
     draft((p, a) => a.components.push({ component: "Script" })),
     draft((p, a) => (a.components[1].visual = { shape: "Image", path: "../secret.png", size: [32, 32] })),
     draft((p, a, s) => (s[0].kind = { type: "PluginBlock", plugin: "example" })),
@@ -153,47 +153,10 @@ test("private free text with links and credential markers cannot be shared", () 
   }
 });
 
-// UiEdit::Create writes UiWidget::default alongside the populated UiElement.
-// Canvas children acquire a layout, other containers use flow placement.
-function widget(id, kind, parent = "") {
-  const paint = {
-    background: null,
-    text_color: null,
-    text_size: null,
-    border_color: null,
-    border_width: null,
-    radius: null,
-    shadow: null,
-    fonts: [],
-    image_fit: null,
-  };
-  const style = Object.fromEntries(
-    ["normal", "hover", "pressed", "disabled", "focused"].map((k) => [k, structuredClone(paint)]),
-  );
-  return {
-    element: {
-      id,
-      kind,
-      parent,
-      anchor: "TopLeft",
-      content: "",
-      offset: [20, 20],
-      size: [180, 40],
-      modal: false,
-      range: [0, 100],
-      value: { kind: "Text", value: "" },
-    },
-    layout: null,
-    style,
-    class: "",
-    bindings: [],
-    items: [],
-    tooltip: "",
-    world_actor: "",
-    scroll_target: "",
-    tab_index: null,
-    transition: 0,
-  };
+// A screen as Blockloom's designer writes it: a tree of named nodes, each
+// with only the fields its kind uses.
+function node(name, widget, extra = {}) {
+  return { name, widget, place: { mode: "Flow", size: [0, 0] }, ...extra };
 }
 function interfaceDraft(change = () => {}) {
   return draft((p, a) => {
@@ -201,57 +164,33 @@ function interfaceDraft(change = () => {}) {
     const doc = p.world.interface;
     doc.theme = "HighContrast";
     doc.scale = "ScaleWithSize";
-    const canvas = widget("canvas1-copy", "Canvas");
-    const button = widget("canvas1-copy.button1", "Button", canvas.element.id);
-    button.element.anchor = "BottomRight";
-    button.element.offset = [-14.5, -12];
-    button.element.content = "Next level";
-    button.tooltip = "Continue";
-    button.layout = {
-      width: { Px: 180 },
-      height: { Px: 40 },
-      min_size: [0, 0],
-      max_size: [0, 0],
-      margin: [0, 0, 0, 0],
-      padding: [0, 0, 0, 0],
-      gap: 8,
-      columns: 2,
-      grow: 0,
-      align: "Stretch",
-      absolute: true,
-      row_height: 32,
-    };
-    Object.assign(button.style.normal, {
-      background: "#33445580",
-      text_color: "#eeeeee",
-      text_size: 15,
-      radius: 4,
+    const button = node(
+      "play",
+      { kind: "Button", caption: "Next level" },
+      {
+        place: {
+          mode: { Anchored: { anchor_min: [1, 1], anchor_max: [1, 1], pivot: [1, 1], position: [-14.5, -12] } },
+          size: [180, 40],
+        },
+        tooltip: "Continue",
+        actions: [{ on: "Click", run: { Broadcast: { message: "Next" } } }],
+      },
+    );
+    const panel = node("options", { kind: "Panel", title: "Options", modal: true }, {
+      children: [node("label1", { kind: "Label", text: "Volume" }), button],
     });
-    button.actions = [
-      { on: "Click", run: { Broadcast: { message: "Next" } } },
-      { on: "Change", run: { Broadcast: { message: "Updated" } } },
-    ];
-    const panel = widget("Options panel", "Panel");
-    panel.element.modal = true;
-    const options = widget("select1", "Select", panel.element.id);
-    options.items = ["Game", "App"];
-    const slider = widget("slider1", "Slider", panel.element.id);
-    slider.element.range = [-25, 75];
-    doc.widgets.push(button, canvas, panel, options, slider, widget("image1", "Image"));
-    change(doc, button, canvas);
+    doc.nodes.push(panel);
+    p.world.screens = [{ screen: "pause.blockui", open: false }];
+    change(doc, button, panel, p);
   });
 }
-test("GPUI Interface creation, flow, canvas sizing, duplication, styling and broadcasts survive sharing", () => {
+test("Interface screens in the tree format survive saving and sharing", () => {
   for (const project of [
     interfaceDraft(),
-    interfaceDraft((doc, button) => {
-      button.layout.width = button.layout.height = "Auto";
-    }),
-    interfaceDraft((doc, button) => {
-      button.element.parent = "";
-      button.layout.absolute = false;
-      button.layout.width = { Percent: 25 };
-      button.fx = { opacity: 1, offset: [5, 0], rotation: 0 };
+    interfaceDraft((doc) => (doc.stylesheets = ["theme.blockstyle"])),
+    interfaceDraft((doc, b, panel, p) => {
+      p.settings.style = "game.blockstyle";
+      p.settings.screens = [{ screen: "hud.blockui", open: true, inputs: { lives: 3 } }];
       doc.theme = "Light";
     }),
   ]) {
@@ -269,13 +208,7 @@ test(
     skip: !existsSync(bundle) && "Build the browser editor to test the Rust decoder",
   },
   async () => {
-    const project = interfaceDraft((doc, button) => {
-      button.layout.width = { Percent: 25 };
-      button.fx = { offset: [5, -10], rotation: 45, opacity: 0.75 };
-      const kinds =
-        "Label RichText Progress RadialProgress Tooltip Toggle Input Tabs Scrollbar List ListView VerticalBox HorizontalBox Grid WrapBox SizeBox Spacer";
-      for (const kind of kinds.split(" ")) doc.widgets.push(widget(kind.toLowerCase() + "1", kind));
-    });
+    const project = interfaceDraft();
     validateProject(project, publish);
     const { default: init, Preview } = await import("../public/blockloom_web.js");
     globalThis.document = { getElementById: () => null };
@@ -294,39 +227,30 @@ test(
   },
 );
 
-test("widget hierarchy, asset paths, scripts and unknown styles stay out of browser drafts", () => {
+test("bad interface versions, file names, keys and sizes stay out of browser drafts", () => {
+  const deep = (n) => (n ? node("n" + n, { kind: "Panel" }, { children: [deep(n - 1)] }) : node("leaf", { kind: "Label" }));
   for (const change of [
-    (doc) => doc.stylesheets.push("theme.blockstyle"),
-    (doc) => (doc.widgets.at(-1).element.content = "image.png"),
-    (doc, b) => b.style.normal.fonts.push("font.ttf"),
-    (doc, b) => (b.style.normal.background = "url(image.png)"),
-    (doc, b) => (b.style.normal.radius = -1),
-    (doc, b) => (b.style.hover.custom = true),
-    (doc, b) => b.bindings.push({ source: "plugin" }),
-    (doc, b) => (b.actions[0].run = { Script: { path: "script.wasm" } }),
-    (doc, b) => (b.actions[0].run.Broadcast.payload = "binary"),
-    (doc, b) => (b.actions[0] = null),
-    (doc, b) => (b.actions[0].on = "Change"),
-    (doc, b) => (b.element.value = { kind: "Structured", value: {} }),
-    (doc, b) => (b.layout.height = { Px: 0 }),
-    (doc, b) => (b.layout.height = { Percent: 101 }),
-    (doc, b) => (b.layout.height = { Percent: 25, Px: 40 }),
-    (doc, b) => (b.fx = { opacity: 2, rotation: 0, offset: [0, 0] }),
-    (doc, b) => (b.fx = { opacity: 1, rotation: "90deg", offset: [0, 0] }),
-    (doc, b) => (b.fx = { opacity: 1, rotation: 0, offset: [0, 0], scale: 2 }),
-    (doc, b) => (b.element.kind = "WebView"),
-    (doc, b) => (b.element.id = "__tooltip"),
-    (doc, b) => (b.element.parent = "missing"),
-    (doc, b, c) => (c.element.parent = c.element.id),
-    (doc, b, c) => (c.element.id = b.element.id),
-    (doc, b, c) => (c.element.parent = b.element.id),
-    (doc) => (doc.widgets[4].element.range = [1, 0]),
-    (doc) =>
-      (doc.widgets = Array.from({ length: 34 }, (_, i) => widget("p" + i, "Panel", i ? "p" + (i - 1) : ""))),
+    (doc) => (doc.version = 1),
+    (doc) => (doc.widgets = []),
+    (doc) => (doc.stylesheets = ["../theme.blockstyle"]),
+    (doc) => (doc.stylesheets = ["assets/theme.blockstyle"]),
+    (doc) => (doc.stylesheets = ["theme.css"]),
+    (doc) => (doc.theme = "Neon"),
+    (doc, b) => (b.script = "script.wasm"),
+    (doc, b) => (b.widget = "Button"),
+    (doc, b) => (b.children = [null]),
+    (doc) => (doc.nodes = [deep(40)]),
+    (doc) => (doc.nodes = Array.from({ length: 2 }, (_, i) => node("p" + i, { kind: "Panel" }, { children: Array.from({ length: 256 }, (_, j) => node("c" + j, { kind: "Label" })) }))),
+    (doc, b, panel, p) => (p.world.screens = [{ screen: "C:\\pause.blockui" }]),
+    (doc, b, panel, p) => (p.world.screens = [{ screen: "pause.blockui" }, { screen: "pause.blockui" }]),
+    (doc, b, panel, p) => (p.world.screens = [{ screen: "pause.blockui", open: "yes" }]),
+    (doc, b, panel, p) => (p.world.screens = [{ screen: "pause.blockui", extra: 1 }]),
+    (doc, b, panel, p) => (p.world.screens = Array.from({ length: 17 }, (_, i) => ({ screen: i + ".blockui" }))),
+    (doc, b, panel, p) => (p.settings.style = ".hidden.blockstyle"),
   ])
-    assert.throws(() => validateProject(interfaceDraft(change)), /Unsupported|Image|Interface/);
+    assert.throws(() => validateProject(interfaceDraft(change)), /Unsupported|Invalid interface|Interface|interface screen|complex/);
   const mismatch = interfaceDraft();
-  mismatch.scenes[0].world.interface.widgets[0].tooltip = "different";
+  mismatch.scenes[0].world.interface.nodes[0].children[0].widget.text = "different";
   assert.throws(() => validateProject(mismatch), /Inconsistent/);
 });
 test("Interface strings retain publication restrictions and Inspector edits stay bounded", () => {

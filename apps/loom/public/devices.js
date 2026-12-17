@@ -1,5 +1,5 @@
 import { copyProject } from "./media.js";
-import { showInterface } from "./interface-preview.js";
+import { interfaceLayer } from "./interface-paint.js";
 import { icon } from "./icons.js";
 import { prepareViews } from "./playback.js";
 import { gameTouches, hasOrbit } from "./touch.js";
@@ -73,6 +73,9 @@ export async function mountDevices(container, { getDraft, startPreview }) {
   const events = new AbortController();
   const on = (el, type, fn) => el.addEventListener(type, fn, { signal: events.signal });
   let project = getDraft().project;
+  // The game's screens while it plays, as the player's UI core lays them out.
+  let uiActs = [];
+  const ui = interfaceLayer(overlay, scene, (json) => uiActs.length < 32 && uiActs.push(json), events.signal);
   const views = await prepareViews(canvas, project, events.signal);
   const modeKey = views.items
     .map((item) => item.mode)
@@ -84,7 +87,6 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     bubbles.replaceChildren();
     find(".device-framing").hidden = framing.hidden = world.mode === "ThreeD";
     status.lastElementChild.textContent = renderer.backend;
-    showInterface(overlay, world.interface);
     resize();
   }
   const keys = new Set();
@@ -220,6 +222,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
           else taps.set(code, left - dt);
         }
         runtime.touches(touches.sample(renderer, shown.center, shown.zoom), touches.orbit());
+        runtime.ui(ui.viewport(), ui.pointer(), uiActs.splice(0));
         const actors = runtime.step(dt, input);
         previous = time;
         current = { ...runtime.scene, actors };
@@ -228,6 +231,8 @@ export async function mountDevices(container, { getDraft, startPreview }) {
           useWorld(current.world);
         }
         renderer.pluginMeshes?.(runtime.pluginMeshes());
+        const paint = runtime.interface();
+        if (paint !== undefined && !ui.draw(paint)) throw new Error("The game's interface could not be drawn.");
       }
       // Fit stage keeps its zoom and follows the view's centre.
       const eye = runtime && current.world.mode === "TwoD" && runtime.view?.(...device);
@@ -256,6 +261,8 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     running = false;
     runtime?.destroy();
     runtime = null;
+    ui.clear();
+    uiActs = [];
     renderer.pluginMeshes?.([{ op: "clear" }]);
     if (renderedScene !== project.active_scene) {
       renderedScene = project.active_scene;

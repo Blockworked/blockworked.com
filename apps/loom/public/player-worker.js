@@ -58,6 +58,15 @@ self.onmessage = async ({ data, ports: [port] }) => {
             vm.loadSaves("{}");
           }
         }
+        // The interface goes first: a press it takes doesn't reach the world.
+        if (Array.isArray(data.uiViewport)) vm.setUiViewport?.(...data.uiViewport);
+        // A request for a node that just went away is dropped, not fatal.
+        for (const act of Array.isArray(data.uiActs) ? data.uiActs.slice(0, 32) : []) {
+          try {
+            if (typeof act === "string") vm.uiAct?.(act);
+          } catch {}
+        }
+        if (Array.isArray(data.uiPointer)) vm.uiPointer?.(...data.uiPointer);
         if (data.actor) vm.click(data.actor);
         if (data.orbit) vm.orbit(...data.orbit);
         if (data.touch) vm.setTouches(data.touch);
@@ -80,7 +89,7 @@ self.onmessage = async ({ data, ports: [port] }) => {
         const motes = vm.motes?.();
         if (motes) buffers.push(motes.buffer);
         port.postMessage(
-          { frame, scene: vm.sceneIndex(), view: vm.view2d?.(), environment: vm.environment?.(), screen: vm.screen?.(), floaters: vm.floaters?.(), ghosts: vm.ghosts?.(), smoke, smokeAlpha, flash: vm.lightning?.(), thunder, motes, rumble: vm.takeRumble?.(), audio: vm.audio?.(), pointerLock: vm.wantsPointerLock(), saves: vm.takeSaves(), meshes, log: log ? JSON.parse(log).slice(0, 32) : undefined },
+          { frame, scene: vm.sceneIndex(), view: vm.view2d?.(), environment: vm.environment?.(), screen: vm.screen?.(), interface: vm.interface?.(), floaters: vm.floaters?.(), ghosts: vm.ghosts?.(), smoke, smokeAlpha, flash: vm.lightning?.(), thunder, motes, rumble: vm.takeRumble?.(), audio: vm.audio?.(), pointerLock: vm.wantsPointerLock(), saves: vm.takeSaves(), meshes, log: log ? JSON.parse(log).slice(0, 32) : undefined },
           buffers,
         );
       } catch {
