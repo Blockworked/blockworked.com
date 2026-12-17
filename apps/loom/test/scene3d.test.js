@@ -187,3 +187,24 @@ test("3D projects keep custom actions, volumes and a physics library", () => {
     assert.throws(() => validateProject(p));
   }
 });
+
+test("3D players keep a custom first-person or third-person camera", async () => {
+  const { default: preset } = await import("../src/third-person.json", { with: { type: "json" } });
+  const custom = (view, changes) => {
+    const p = project3D();
+    p.actors[0].components.push(
+      { component: "Camera", camera: { view, offset: [0, 0.6, 0], distance: 5, pitch: 10, fov: 80 } },
+      { component: "PlayerCamera", player_camera: { ...structuredClone(preset.camera), ...changes } },
+    );
+    p.scenes[0].actors = p.actors;
+    return p;
+  };
+  validateProject(custom("FirstPerson", { turn_body: true, smoothing: 0.3, zoom: false, sensitivity: 0.2 }), {
+    publish: true,
+  });
+  validateProject(custom("ThirdPerson", { look: false, min_pitch: -30, max_pitch: 60, zoom_max: 20 }), {
+    publish: true,
+  });
+  for (const changes of [{ min_pitch: 50, max_pitch: 10 }, { smoothing: -1 }, { dead_zone: [0] }, { player: 1.5 }])
+    assert.throws(() => validateProject(custom("ThirdPerson", changes)), /player camera/);
+});

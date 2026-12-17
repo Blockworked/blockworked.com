@@ -211,6 +211,7 @@ export async function createScene(canvas) {
     for (const mesh of meshes.values()) if (!used.has(mesh.name)) remove(mesh);
     sheets.prune();
   }
+  const trail = {};
   function draw(
     { actors, world, plugin_resources },
     { selected, grid: showGrid, editing = false, tool, snap, cameraPreview, painting },
@@ -248,7 +249,8 @@ export async function createScene(canvas) {
     outline.visible = !!chosen?.visible && !painting;
     if (outline.visible) outline.box.setFromObject(chosen).expandByScalar(0.025);
     if (!nav.view) nav.reset(world.camera);
-    const current = editing && !cameraPreview ? nav.view : gameCamera(actors, meshes, world);
+    if (editing) trail.eye = null;
+    const current = editing && !cameraPreview ? nav.view : gameCamera(actors, meshes, world, editing ? null : trail);
     nav.attach(
       editing && !cameraPreview && !painting && chosen?.visible
         ? actors.find((a) => a.id === selected)

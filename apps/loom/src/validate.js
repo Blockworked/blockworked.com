@@ -107,6 +107,40 @@ function position(v) {
   }
 }
 
+// Native PlayerCamera fields; the browser turns, zooms, smooths and pulls the view in from walls.
+function playerCamera(rig) {
+  const flags = "enabled look invert_y turn_body collision zoom eye_follows_stance".split(" ");
+  const ranges = {
+    player: [0, 7],
+    sensitivity: [0, 100],
+    stick_speed: [0, 10000],
+    min_pitch: [-89, 89],
+    max_pitch: [-89, 89],
+    smoothing: [0, 10],
+    collision_radius: [0, 100],
+    min_distance: [0, 1000],
+    zoom_min: [0.1, 1000],
+    zoom_max: [0.1, 1000],
+    zoom_speed: [0, 1000],
+    look_ahead: [0, 1000],
+    look_ahead_smoothing: [0, 10],
+  };
+  const inside = (v, [low, high]) => Number.isFinite(v) && v >= low && v <= high;
+  return (
+    !!rig &&
+    Object.getPrototypeOf(rig) === Object.prototype &&
+    Object.keys(rig).length === flags.length + Object.keys(ranges).length + 1 &&
+    flags.every((k) => typeof rig[k] === "boolean") &&
+    Object.entries(ranges).every(([k, range]) => inside(rig[k], range)) &&
+    Number.isInteger(rig.player) &&
+    rig.min_pitch <= rig.max_pitch &&
+    (!rig.zoom || rig.zoom_min <= rig.zoom_max) &&
+    Array.isArray(rig.dead_zone) &&
+    rig.dead_zone.length === 2 &&
+    rig.dead_zone.every((n) => inside(n, [0, 1000]))
+  );
+}
+
 function animationSpec(spec, threeD) {
   const fold = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
   const { clips, states, initial, crossfade, rig, skin } = spec;
@@ -334,10 +368,8 @@ function components(owner, threeD, scene) {
       case "PlayerCamera":
         object(c, "component player_camera");
         check(
-          threeD &&
-            same(c.player_camera, thirdPerson.camera) &&
-            items.some((p) => p?.camera?.view === "ThirdPerson" && p.component === "Camera"),
-          "Use the third-person player camera preset.",
+          threeD && playerCamera(c.player_camera) && items.some((p) => p?.component === "Camera"),
+          "Invalid player camera: give the actor a Camera and keep pitch within -89 to 89 and zoom within 0.1 to 1000",
         );
         break;
       case "Terrain":
