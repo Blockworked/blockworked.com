@@ -74,15 +74,34 @@ function coordinates(a, atlas, index, frame = 0) {
 
 // Blockloom 2D. World and clip space use +Y up, with positive Z rotation counterclockwise.
 // The same geometry drives picking, the editor and play. No project code or paths enter shaders.
+// A Sprite's order adds 0.01 a step, and Y-sort at most 0.004 either way
+// among actors sharing a depth and order, lower on screen in front, as on
+// the desktop.
+function ySort(visible) {
+  const groups = new Map();
+  for (const a of visible) {
+    if (!a.sprite?.y_sort || !Number.isFinite(a.y)) continue;
+    const key = a.depth + 0 + "/" + a.sprite.order;
+    groups.get(key)?.push(a) ?? groups.set(key, [a]);
+  }
+  for (const members of groups.values()) {
+    const heights = [...new Set(members.map((a) => a.y + 0))].sort((p, q) => q - p);
+    if (heights.length < 2) continue;
+    const step = 0.008 / (heights.length - 1);
+    for (const a of members) a.depth += -0.004 + heights.indexOf(a.y + 0) * step;
+  }
+  for (const a of visible) if (a.sprite) a.depth += Math.max(-40, Math.min(40, a.sprite.order)) * 0.01;
+}
 function shapes(scene) {
   const visible = [];
   for (const actor of scene.actors) {
-    let placement, visual, render, rig;
+    let placement, visual, render, rig, sprite;
     for (const c of actor.components) {
       if (c.component === "Animation") rig = c.animation.rig;
       if (c.component === "Place") placement = c.placement;
       if (c.component === "Look") visual = c.visual;
       if (c.component === "Render") render = c;
+      if (c.component === "Sprite") sprite = c.sprite;
     }
     if (!placement || render?.visible === false || !visual) continue;
     const circle = visual.shape === "Circle";
@@ -110,10 +129,12 @@ function shapes(scene) {
       image: visual.path,
       map,
       placement,
-      flipX: map ? 1 : Math.sign(sx * placement.scale),
-      flipY: map ? 1 : Math.sign(sy * placement.scale),
+      flipX: map ? 1 : Math.sign(sx * placement.scale) * (sprite?.flip_x ? -1 : 1),
+      flipY: map ? 1 : Math.sign(sy * placement.scale) * (sprite?.flip_y ? -1 : 1),
+      sprite,
     });
   }
+  ySort(visible);
   return visible.sort((a, b) => a.depth - b.depth);
 }
 
