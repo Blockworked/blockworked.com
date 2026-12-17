@@ -592,7 +592,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     try {
       if (runtime) {
         runtime.touches(view.touches.sample(view.renderer, playCenter, playZoom), view.touches.orbit());
-        runtime.ui(ui.viewport(), ui.pointer(), uiActs.splice(0));
+        runtime.ui(ui.viewport(), ui.pointer(), uiActs.splice(0), ui.wheel(), ui.edits());
         const actors = runtime.step(previous ? Math.min(0.1, (time - previous) / 1000) : 0, [...keys]);
         previous = time;
         scene = { ...runtime.scene, actors };

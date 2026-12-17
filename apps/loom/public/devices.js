@@ -222,7 +222,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
           else taps.set(code, left - dt);
         }
         runtime.touches(touches.sample(renderer, shown.center, shown.zoom), touches.orbit());
-        runtime.ui(ui.viewport(), ui.pointer(), uiActs.splice(0));
+        runtime.ui(ui.viewport(), ui.pointer(), uiActs.splice(0), ui.wheel(), ui.edits());
         const actors = runtime.step(dt, input);
         previous = time;
         current = { ...runtime.scene, actors };
