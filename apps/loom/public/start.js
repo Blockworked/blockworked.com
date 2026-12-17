@@ -13,8 +13,16 @@ async function start() {
   }
   // The first cold Vulkan adapter request can return null. GPUI probes again at startup.
   const adapter = navigator.gpu?.requestAdapter().catch(() => null);
-  const { default: init, studio } = await import("./blockloom_web.js");
+  const wasm = await import("./blockloom_web.js");
+  const { default: init, studio } = wasm;
   window.studio = studio;
+  window.sharing = {
+    share: wasm.shareProject,
+    join: wasm.joinProject,
+    receive: wasm.receiveEdits,
+    snapshot: wasm.shareSnapshot,
+    stop: wasm.stopSharing,
+  };
   const response = await fetch("/blockloom_web.bin");
   if (!response.ok) throw new Error("Missing editor module");
   const body = response.body.pipeThrough(new DecompressionStream("gzip"));
