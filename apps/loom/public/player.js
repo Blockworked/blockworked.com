@@ -5,6 +5,7 @@ import { gameAudio } from "./audio.js";
 import { padSample } from "./gamepad.js";
 import { withLegacySkin, playbackScenes, prepareViews, sceneBounds } from "./playback.js";
 import { showInterface } from "./interface-preview.js";
+import { bubbleStyle, speechSheet } from "./speech.js";
 
 // A game's saved variables stay in this browser, every slot in one entry.
 const SAVE_BYTES = 256 * 1024;
@@ -173,9 +174,11 @@ export function playerView(container, project, signal, fail, onClick) {
         (look.radius ??
           (look.size?.[1] ?? look.scale?.[1] ?? (look.tilemap ? mapSize(look.tilemap)[1] : 0)) / 2) *
         Math.abs(scale);
-      if (!bubble.style.position)
-        bubble.style.cssText =
-          "position:absolute;transform:translate(-50%,calc(-100% - 8px));max-width:min(280px,90%);overflow-wrap:anywhere;padding:6px 10px;border-radius:10px;background:var(--panel);color:var(--text);pointer-events:none";
+      if (bubble.className !== "loom-speech" || bubble.dataset.world !== String(index)) {
+        bubble.className = "loom-speech";
+        bubble.dataset.world = String(index);
+        bubble.style.cssText = bubbleStyle(scene.world.speech_bubble);
+      }
       bubble.style.left = w / 2 + (x - center[0]) * zoom + "px";
       bubble.style.top = h / 2 - (y + rise - center[1]) * zoom + "px";
       if (bubble.textContent !== actor.say) bubble.textContent = actor.say;
@@ -185,7 +188,7 @@ export function playerView(container, project, signal, fail, onClick) {
   }
   const overlay = document.createElement("div");
   overlay.style.cssText = "position:absolute;inset:0";
-  root.append(canvas, overlay, speech);
+  root.append(canvas, overlay, speech, speechSheet());
   container.replaceChildren(root);
   return {
     root,
