@@ -93,7 +93,10 @@ export function gameCamera(actors,meshes,world,trail) {
   if(!owner)return world.camera;
   const spec=part(owner,"Camera").camera;
   const mesh=meshes.get(owner.id);
-  const pivot=new Vector3().fromArray(spec.offset).applyQuaternion(mesh.quaternion).add(mesh.position);
+  const rig=part(owner,"PlayerCamera")?.player_camera;
+  // A first-person eye drops with a crouch when the rig follows the stance, as on desktop.
+  const drop=spec.view==="FirstPerson"&&rig?.enabled&&rig.eye_follows_stance?owner.crouch??0:0;
+  const pivot=new Vector3(spec.offset[0],spec.offset[1]-drop,spec.offset[2]).applyQuaternion(mesh.quaternion).add(mesh.position);
   const offset=new Vector3().fromArray(world.camera.position).sub(new Vector3().fromArray(world.camera.look_at));
   let eye=pivot.clone().add(offset), target=pivot;
   if(spec.view!=="Follow"){
@@ -109,7 +112,6 @@ export function gameCamera(actors,meshes,world,trail) {
       target=pivot.clone().add(dir);
     } else {
       let distance=spec.distance;
-      const rig=part(owner,"PlayerCamera")?.player_camera;
       if (rig?.enabled && rig.collision) {
         const ray=new Raycaster(pivot,dir.clone().negate(),0,distance+rig.collision_radius);
         const hit=ray.intersectObjects([...meshes.values()].filter(m=>m!==mesh && m.visible),false)[0];
@@ -118,7 +120,6 @@ export function gameCamera(actors,meshes,world,trail) {
       eye=pivot.clone().addScaledVector(dir,-distance);
     }
   }
-  const rig=part(owner,"PlayerCamera")?.player_camera;
   if(trail){
     const now=performance.now();
     if(rig?.enabled && rig.smoothing>0 && trail.eye && trail.owner===owner.id){
