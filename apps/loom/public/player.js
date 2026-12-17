@@ -165,6 +165,31 @@ function validGhosts(text) {
     )
   );
 }
+// Blockloom's smoke puffs, `[serial, x, y, z, radius]` each, with 64 by 64
+// alpha bytes a puff after, as desktop's grid writes them.
+export function smokePuffs(text, alpha) {
+  if (typeof text !== "string" || text.length > 4096) return;
+  const list = JSON.parse(text);
+  if (
+    !Array.isArray(list) ||
+    list.length > 16 ||
+    !(alpha instanceof Uint8Array) ||
+    alpha.length !== list.length * 4096 ||
+    !alpha.every((a) => a <= 180) ||
+    !list.every(
+      (p) =>
+        Array.isArray(p) &&
+        p.length === 5 &&
+        Number.isSafeInteger(p[0]) &&
+        p[0] > 0 &&
+        p.every(Number.isFinite) &&
+        p[4] > 0 &&
+        p[4] <= 100,
+    )
+  )
+    return;
+  return list.length ? { list, alpha } : null;
+}
 // Desktop's bars each take a tenth of the height, over the interface.
 function showScreen(chrome, [bar, wash, white]) {
   const [top, bottom, fade] = chrome.children;
@@ -201,7 +226,7 @@ export function playerView(container, project, signal, fail, onClick) {
     return views.tracing;
   }
   // A 2D view the player framed as desktop does: centre and pixels per unit.
-  function draw(actors, index, world = project.scenes[index].world, meshes, view, screen, floaters, ghosts) {
+  function draw(actors, index, world = project.scenes[index].world, meshes, view, screen, floaters, ghosts, smoke) {
     const scene = project.scenes[index];
     if (previous !== scene) {
       ({ canvas, renderer, touches } = views.select(world));
@@ -225,7 +250,7 @@ export function playerView(container, project, signal, fail, onClick) {
       zoom = view[2];
     } else zoom = Math.min(4, Math.max(0.02, 0.84 * Math.min(w / width, h / height)));
     renderer.draw(
-      { actors, world, plugin_resources: project.plugin_resources, ghosts },
+      { actors, world, plugin_resources: project.plugin_resources, ghosts, smoke },
       { center, zoom, selected: null, grid: false, shake: shake?.slice(3) },
     );
     let count = 0;
@@ -324,6 +349,8 @@ export async function playShared(container, project, signal, online, onFailure, 
   let wantLock = false;
   // A trail's ghosts, kept between the worker's updates.
   let ghosts = [];
+  // Its smoke puffs, likewise.
+  let smoke = null;
   const held = () => !!document.pointerLockElement && document.pointerLockElement === view.canvas;
   function release() {
     if (root.contains(document.pointerLockElement)) document.exitPointerLock();
@@ -400,6 +427,10 @@ export async function playShared(container, project, signal, online, onFailure, 
       if (data.floaters !== undefined && !validFloaters(data.floaters)) return fail();
       if (data.ghosts !== undefined && !validGhosts(data.ghosts)) return fail();
       if (data.ghosts !== undefined) ghosts = JSON.parse(data.ghosts);
+      if (data.smoke !== undefined) {
+        smoke = smokePuffs(data.smoke, data.smokeAlpha);
+        if (smoke === undefined) return fail();
+      }
       if (data.rumble !== undefined && !padRumble(data.rumble)) return fail();
       if (data.log !== undefined && !(Array.isArray(data.log) && data.log.every((l) => typeof l === "string")))
         return fail();
@@ -419,6 +450,7 @@ export async function playShared(container, project, signal, online, onFailure, 
         data.screen && JSON.parse(data.screen),
         data.floaters && JSON.parse(data.floaters),
         ghosts,
+        smoke,
       );
       online?.frame(actors, data.scene, world);
       if (!playing) {

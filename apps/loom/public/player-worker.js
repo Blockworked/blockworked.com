@@ -72,8 +72,11 @@ self.onmessage = async ({ data, ports: [port] }) => {
         if (frame.length > 1024 * 1024) return fail();
         const { meshes, buffers } = pluginMeshes(vm.takePluginMeshes?.());
         const log = vm.takeLog?.();
+        const smoke = vm.smoke?.();
+        const smokeAlpha = smoke === undefined ? undefined : vm.smokeAlpha();
+        if (smokeAlpha) buffers.push(smokeAlpha.buffer);
         port.postMessage(
-          { frame, scene: vm.sceneIndex(), view: vm.view2d?.(), environment: vm.environment?.(), screen: vm.screen?.(), floaters: vm.floaters?.(), ghosts: vm.ghosts?.(), rumble: vm.takeRumble?.(), audio: vm.audio?.(), pointerLock: vm.wantsPointerLock(), saves: vm.takeSaves(), meshes, log: log ? JSON.parse(log).slice(0, 32) : undefined },
+          { frame, scene: vm.sceneIndex(), view: vm.view2d?.(), environment: vm.environment?.(), screen: vm.screen?.(), floaters: vm.floaters?.(), ghosts: vm.ghosts?.(), smoke, smokeAlpha, rumble: vm.takeRumble?.(), audio: vm.audio?.(), pointerLock: vm.wantsPointerLock(), saves: vm.takeSaves(), meshes, log: log ? JSON.parse(log).slice(0, 32) : undefined },
           buffers,
         );
       } catch {
