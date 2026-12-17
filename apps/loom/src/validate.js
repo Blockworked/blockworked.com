@@ -540,6 +540,16 @@ function components(owner, threeD, scene) {
         check(Number.isFinite(p.dim) && p.dim >= 0 && p.dim <= 1);
         break;
       }
+      case "Trail": {
+        // A Blockloom 2D trail: fading copies stamped on an interval.
+        check(!threeD);
+        object(c, "component trail");
+        object(c.trail, "interval life color");
+        check(Number.isFinite(c.trail.interval) && c.trail.interval >= 0.016 && c.trail.interval <= 1);
+        check(Number.isFinite(c.trail.life) && c.trail.life >= 0.05 && c.trail.life <= 5);
+        color(c.trail.color);
+        break;
+      }
       case "Parent":
         object(c, "component parent offset");
         id(c.parent);

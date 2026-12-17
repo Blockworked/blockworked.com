@@ -92,53 +92,78 @@ function ySort(visible) {
   }
   for (const a of visible) if (a.sprite) a.depth += Math.max(-40, Math.min(40, a.sprite.order)) * 0.01;
 }
-function shapes(scene) {
+function shape(actor) {
+  let placement, visual, render, rig, sprite, parallax;
+  for (const c of actor.components) {
+    if (c.component === "Animation") rig = c.animation.rig;
+    if (c.component === "Place") placement = c.placement;
+    if (c.component === "Look") visual = c.visual;
+    if (c.component === "Render") render = c;
+    if (c.component === "Sprite") sprite = c.sprite;
+    if (c.component === "Parallax") parallax = c.parallax;
+  }
+  if (!placement || render?.visible === false || !visual) return;
+  const circle = visual.shape === "Circle";
+  const map = visual.tilemap;
+  if (!map && !circle && visual.shape !== "Rect" && visual.shape !== "Image") return;
+  const [x, y, z] = placement.position;
+  const angle = (placement.rotation[2] * Math.PI) / 180;
+  const [sx, sy] = placement.stretch ?? [1, 1];
+  const size = map ? mapSize(map) : visual.size;
+  // A running sprite pop squashes and stretches the drawn size only.
+  const [px, py] = actor.pop ?? [1, 1];
+  const w = (circle ? visual.radius : size[0] / 2) * Math.abs(sx * placement.scale) * px;
+  const h = (circle ? visual.radius : size[1] / 2) * Math.abs(sy * placement.scale) * py;
+  if (!(w > 0 && h > 0)) return;
+  return {
+    actor,
+    rig,
+    x,
+    y,
+    w,
+    h,
+    c: Math.cos(angle),
+    s: Math.sin(angle),
+    circle,
+    depth: z + (render?.layer ?? 0),
+    color: visual.color ?? "#FFFFFF",
+    image: visual.path,
+    map,
+    placement,
+    flipX: map ? 1 : Math.sign(sx * placement.scale) * (sprite?.flip_x ? -1 : 1),
+    flipY: map ? 1 : Math.sign(sy * placement.scale) * (sprite?.flip_y ? -1 : 1),
+    sprite,
+    parallax,
+  };
+}
+
+/** Everything drawn, back to front. A Blockloom trail's ghost copies its
+ * actor where it stood, or the last seen copy of an actor since deleted
+ * (`known`), and draws just behind what it copies. */
+function shapes(scene, known) {
   const visible = [];
   for (const actor of scene.actors) {
-    let placement, visual, render, rig, sprite, parallax;
-    for (const c of actor.components) {
-      if (c.component === "Animation") rig = c.animation.rig;
-      if (c.component === "Place") placement = c.placement;
-      if (c.component === "Look") visual = c.visual;
-      if (c.component === "Render") render = c;
-      if (c.component === "Sprite") sprite = c.sprite;
-      if (c.component === "Parallax") parallax = c.parallax;
-    }
-    if (!placement || render?.visible === false || !visual) continue;
-    const circle = visual.shape === "Circle";
-    const map = visual.tilemap;
-    if (!map && !circle && visual.shape !== "Rect" && visual.shape !== "Image") continue;
-    const [x, y, z] = placement.position;
-    const angle = (placement.rotation[2] * Math.PI) / 180;
-    const [sx, sy] = placement.stretch ?? [1, 1];
-    const size = map ? mapSize(map) : visual.size;
-    // A running sprite pop squashes and stretches the drawn size only.
-    const [px, py] = actor.pop ?? [1, 1];
-    const w = (circle ? visual.radius : size[0] / 2) * Math.abs(sx * placement.scale) * px;
-    const h = (circle ? visual.radius : size[1] / 2) * Math.abs(sy * placement.scale) * py;
-    if (!(w > 0 && h > 0)) continue;
-    visible.push({
-      actor,
-      rig,
-      x,
-      y,
-      w,
-      h,
-      c: Math.cos(angle),
-      s: Math.sin(angle),
-      circle,
-      depth: z + (render?.layer ?? 0),
-      color: visual.color ?? "#FFFFFF",
-      image: visual.path,
-      map,
-      placement,
-      flipX: map ? 1 : Math.sign(sx * placement.scale) * (sprite?.flip_x ? -1 : 1),
-      flipY: map ? 1 : Math.sign(sy * placement.scale) * (sprite?.flip_y ? -1 : 1),
-      sprite,
-      parallax,
-    });
+    const item = shape(actor);
+    if (item) visible.push(item);
   }
   ySort(visible);
+  for (const g of scene.ghosts ?? []) {
+    const [of, x, y, z, angle, scale, sx, sy, frame, clip, alpha, color] = g;
+    const source = known?.get(of) ?? scene.actors.find((a) => a.id === of);
+    if (!source) continue;
+    const placement = { position: [x, y, z], rotation: [0, 0, angle], scale, stretch: [sx, sy, 1] };
+    const item = shape({
+      id: source.id,
+      components: source.components.map((c) => (c.component === "Place" ? { component: "Place", placement } : c)),
+      sprite: frame < 0 ? undefined : frame,
+      spriteClip: clip < 0 ? undefined : clip,
+    });
+    if (!item || item.rig) continue;
+    item.depth -= 1e-4;
+    item.parallax = undefined;
+    item.ghost = { alpha, color };
+    visible.push(item);
+  }
   return visible.sort((a, b) => a.depth - b.depth);
 }
 
@@ -146,6 +171,7 @@ export function pickActor(scene, x, y) {
   const items = shapes(scene);
   for (let i = items.length - 1; i >= 0; i--) {
     const a = items[i];
+    if (a.ghost) continue;
     const dx = x - a.x,
       dy = y - a.y;
     const u = (a.c * dx + a.s * dy) / a.w;
@@ -204,9 +230,10 @@ const axes = [
 ];
 
 const none = [0, 0, 0, 0];
-// A previous cell of [1, 0, 0, 0] multiplies a texture by the color: a parallax dim.
+// A previous cell of [1, 0, 0, 0] multiplies a texture by the color and
+// opacity: a parallax dim or a trail's ghost.
 const tinted = [1, 0, 0, 0];
-class Batch {
+export class Batch {
   data = new Float32Array(stride * 256);
 
   add(x, y, w, h, c, s, circle, line, color, opacity, uv = none, previous = none) {
@@ -302,7 +329,7 @@ class Batch {
     }
   }
 
-  tiles(a, x, y, w, h, editing, tint) {
+  tiles(a, x, y, w, h, editing, tint, opacity = 1) {
     const m = a.map,
       image = this.atlas.offsets.get(m.tileset);
     if (!image) return;
@@ -329,7 +356,7 @@ class Batch {
         -1,
         0,
         tint ?? selectedInk,
-        1,
+        opacity,
         [address(offset), image.width, tw * a.flipX, th * a.flipY],
         tint ? tinted : none,
       );
@@ -358,7 +385,11 @@ class Batch {
     this.background = rgb(scene.world.background);
     if (grid) this.grid(zoom, center);
     let outline;
-    for (const a of shapes(scene)) {
+    // Keep a deleted actor's look while its trail's ghosts fade.
+    const known = new Map(scene.actors.map((a) => [a.id, a]));
+    for (const [of] of scene.ghosts ?? []) if (!known.has(of) && this.seen?.has(of)) known.set(of, this.seen.get(of));
+    this.seen = known;
+    for (const a of shapes(scene, known)) {
       // Desktop's editor shows parallax layers where they stand.
       const layer = a.parallax && !editing ? parallaxLayer(a, center) : undefined;
       const dim = layer?.dim ?? 0;
@@ -375,9 +406,11 @@ class Batch {
           continue;
         const fade = a.actor.spriteFade;
         // Desktop mixes a flat color, or the white a texture multiplies, towards the background.
-        const tint = dim > 0 ? mix([1, 1, 1], this.background, dim) : undefined;
+        // A ghost takes its trail's color at its own fading alpha.
+        const tint = a.ghost ? rgb(a.ghost.color) : dim > 0 ? mix([1, 1, 1], this.background, dim) : undefined;
+        const opacity = a.ghost ? a.ghost.alpha : (fade?.[2] ?? 1);
         if (a.rig) this.skeleton(a, x, y, w, h);
-        else if (a.map) this.tiles(a, x, y, w, h, painting && selected === a.actor.id, tint);
+        else if (a.map) this.tiles(a, x, y, w, h, painting && selected === a.actor.id, tint, opacity);
         else
           this.add(
             x,
@@ -388,8 +421,8 @@ class Batch {
             a.s,
             a.circle,
             0,
-            a.image ? (tint ?? rgb(a.color)) : mix(rgb(a.color), this.background, dim),
-            fade?.[2] ?? 1,
+            a.image ? (tint ?? rgb(a.color)) : a.ghost ? tint : mix(rgb(a.color), this.background, dim),
+            opacity,
             a.image
               ? coordinates(
                   a,
@@ -400,7 +433,7 @@ class Batch {
               : undefined,
             a.image && fade ? coordinates(a, this.atlas, fade[0], fade[1]) : tint && a.image ? tinted : undefined,
           );
-        if (a.actor.id === selected && !index) outline = [x, y, w, h, a.c, a.s, a.circle];
+        if (a.actor.id === selected && !index && !a.ghost) outline = [x, y, w, h, a.c, a.s, a.circle];
       }
     }
     if (outline) this.add(...outline, 1, selectedInk, 1);
@@ -453,7 +486,7 @@ fn sampleCell(uv:vec4f, p:vec2f) -> vec4f {
       let alpha=weights.x+weights.y;
       ink=vec4f((ink.rgb*weights.x+old.rgb*weights.y)/max(alpha,0.000001),alpha);
     }
-    else if(v.previous.x>0.5){ ink=vec4f(ink.rgb*v.color.rgb,ink.a); }
+    else if(v.previous.x>0.5){ ink*=v.color; }
   }
   return vec4f(ink.rgb, ink.a * coverage);
 }
@@ -614,7 +647,7 @@ void main() {
       float alpha=weights.x+weights.y;
       ink=vec4((ink.rgb*weights.x+old.rgb*weights.y)/max(alpha,0.000001),alpha);
     }
-    else if(previous.x>0.5) { ink.rgb *= color.rgb; }
+    else if(previous.x>0.5) { ink *= color; }
   }
   outputColor = vec4(ink.rgb, ink.a * coverage);
 }`;
