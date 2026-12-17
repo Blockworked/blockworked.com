@@ -180,8 +180,8 @@ function parseState(json) {
   const state = JSON.parse(json);
   if (!Array.isArray(state) || state.length > 32) throw Error("Invalid audio frame.");
   for (const row of state) {
-    if (!Array.isArray(row) || row.length !== 6) throw Error("Invalid voice.");
-    const [id, name, gain, pitch, loop, pan] = row;
+    if (!Array.isArray(row) || row.length !== 7) throw Error("Invalid voice.");
+    const [id, name, gain, pitch, loop, pan, wet] = row;
     if (
       !Number.isInteger(id) ||
       typeof name !== "string" ||
@@ -194,11 +194,45 @@ function parseState(json) {
       pitch > 4 ||
       typeof loop !== "boolean" ||
       !Number.isFinite(pan) ||
-      Math.abs(pan) > 1
+      Math.abs(pan) > 1 ||
+      !Number.isFinite(wet) ||
+      wet < 0 ||
+      wet > 1
     )
       throw Error("Invalid voice.");
   }
   return state;
+}
+
+// Blockloom's reverb room: mix, size, decay, damping and wander. Returns
+// null for a dry room and undefined for anything malformed.
+export function reverbRoom(room) {
+  if (!(room instanceof Float32Array) || room.length !== 5) return undefined;
+  const [mix, size, decay, damping, wander] = room;
+  if (![mix, size, damping, wander].every((n) => n >= 0 && n <= 1) || !(decay >= 0.1 && decay <= 20))
+    return undefined;
+  return mix <= 0.001 ? null : [mix, size, decay, damping, wander];
+}
+
+// A stereo tail like Blockloom's: it falls 60 dB in the decay over the room's
+// scale, darkens as it falls by the damping, and wanders by the excursion.
+export function roomImpulse(sampleRate, [, size, decay, damping, wander], random = Math.random) {
+  const tail = Math.min(6, Math.max(0.05, decay / (0.4 + 1.6 * size)));
+  const delay = Math.round(sampleRate * 0.03 * size);
+  const length = delay + Math.ceil(tail * sampleRate);
+  const channels = [0, 1].map((c) => {
+    const out = new Float32Array(length);
+    let low = 0;
+    for (let i = delay; i < length; i++) {
+      const t = (i - delay) / sampleRate;
+      const k = 1 - 0.8 * damping * Math.min(1, t / tail) * 0.95;
+      low += k * (random() * 2 - 1 - low);
+      const sway = 1 + 0.25 * wander * Math.sin(2 * Math.PI * 0.7 * t + c);
+      out[i] = low * 10 ** ((-3 * t) / tail) * sway;
+    }
+    return out;
+  });
+  return { length, channels };
 }
 
 // A snapshot can start only sounds in this project. No URLs or audio bytes cross the port.
@@ -223,24 +257,50 @@ export function gameAudio(project) {
   // Blockloom's built-in thunder: its voices have an empty name, and the
   // worker sends its samples once, before the first frame that plays it.
   let thunder;
-  function sync(json, thunderSamples) {
+  // The reverb room, as the worker last sent it, and whether the tail has it.
+  let room = null,
+    tail,
+    roomBuilt = false;
+  function buildRoom() {
+    if (!context || roomBuilt) return;
+    roomBuilt = true;
+    if (!room) {
+      tail.buffer = null;
+      return;
+    }
+    const { length, channels } = roomImpulse(context.sampleRate, room);
+    const buffer = context.createBuffer(2, length, context.sampleRate);
+    channels.forEach((samples, c) => buffer.copyToChannel(samples, c));
+    tail.buffer = buffer;
+  }
+  function sync(json, thunderSamples, roomUpdate) {
     if (thunderSamples) thunder = thunderSamples;
-    if (json == null || disabled) return;
+    if (roomUpdate !== undefined) {
+      room = roomUpdate;
+      roomBuilt = false;
+    }
+    if (disabled) return;
+    buildRoom();
+    if (json == null) return;
     const state = parseState(json);
     const keep = new Set(state.map(([id]) => id));
     for (const [id, voice] of active) {
       if (keep.has(id)) continue;
       voice.node.stop();
       voice.pan.disconnect();
+      voice.send.disconnect();
       active.delete(id);
     }
-    for (const [id, name, gain, pitch, loop, pan] of state) {
+    for (const [id, name, gain, pitch, loop, pan, wet] of state) {
       if (name === "" ? !thunder : !assets.has(name)) continue;
       if (!context) {
         try {
           context = new AudioContext();
           output = context.createDynamicsCompressor();
           output.connect(context.destination);
+          tail = context.createConvolver();
+          tail.connect(output);
+          buildRoom();
         } catch {
           return destroy();
         }
@@ -252,15 +312,23 @@ export function gameAudio(project) {
           if (buffers.get("")?.samples !== thunder) buffers.set("", pcmBuffer(context, thunder));
         } else if (!buffers.has(name)) buffers.set(name, makeBuffer(context, assets.get(name)));
         const node = context.createBufferSource();
-        voice = { node, gain: context.createGain(), pan: context.createStereoPanner() };
+        voice = {
+          node,
+          gain: context.createGain(),
+          pan: context.createStereoPanner(),
+          send: context.createGain(),
+        };
         node.buffer = name === "" ? buffers.get("").buffer : buffers.get(name);
         node.loop = loop;
         node.connect(voice.gain).connect(voice.pan).connect(output);
+        // Blockloom adds the tail over the dry sound at the room's mix.
+        voice.pan.connect(voice.send).connect(tail);
         active.set(id, voice);
       }
       if (voice.gain.gain.value !== Math.fround(gain)) voice.gain.gain.value = gain;
       if (voice.node.playbackRate.value !== Math.fround(pitch)) voice.node.playbackRate.value = pitch;
       if (voice.pan.pan.value !== Math.fround(pan)) voice.pan.pan.value = pan;
+      if (voice.send.gain.value !== Math.fround(wet)) voice.send.gain.value = wet;
       if (fresh) voice.node.start();
     }
   }

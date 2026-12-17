@@ -79,8 +79,10 @@ self.onmessage = async ({ data, ports: [port] }) => {
         if (thunder) buffers.push(thunder.buffer);
         const motes = vm.motes?.();
         if (motes) buffers.push(motes.buffer);
+        const room = vm.room?.();
+        if (room) buffers.push(room.buffer);
         port.postMessage(
-          { frame, scene: vm.sceneIndex(), view: vm.view2d?.(), environment: vm.environment?.(), screen: vm.screen?.(), floaters: vm.floaters?.(), ghosts: vm.ghosts?.(), smoke, smokeAlpha, flash: vm.lightning?.(), thunder, motes, rumble: vm.takeRumble?.(), audio: vm.audio?.(), pointerLock: vm.wantsPointerLock(), saves: vm.takeSaves(), meshes, log: log ? JSON.parse(log).slice(0, 32) : undefined },
+          { frame, scene: vm.sceneIndex(), view: vm.view2d?.(), environment: vm.environment?.(), screen: vm.screen?.(), floaters: vm.floaters?.(), ghosts: vm.ghosts?.(), smoke, smokeAlpha, flash: vm.lightning?.(), thunder, motes, room, rumble: vm.takeRumble?.(), audio: vm.audio?.(), pointerLock: vm.wantsPointerLock(), saves: vm.takeSaves(), meshes, log: log ? JSON.parse(log).slice(0, 32) : undefined },
           buffers,
         );
       } catch {

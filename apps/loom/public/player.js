@@ -1,7 +1,7 @@
 import { assetFiles, measure, withinBudget } from "./media.js";
 import { mapSize } from "./sprites.js";
 import { gameTouches, hasOrbit } from "./touch.js";
-import { gameAudio } from "./audio.js";
+import { gameAudio, reverbRoom } from "./audio.js";
 import { padRumble, padSample } from "./gamepad.js";
 import { withLegacySkin, playbackScenes, prepareViews, sceneBounds } from "./playback.js";
 import { showInterface } from "./interface-preview.js";
@@ -514,6 +514,11 @@ export async function playShared(container, project, signal, online, onFailure, 
       }
       if (data.thunder !== undefined && !(data.thunder instanceof Int16Array && data.thunder.length <= 220500))
         return fail();
+      let room;
+      if (data.room !== undefined) {
+        room = reverbRoom(data.room);
+        if (room === undefined) return fail();
+      }
       if (data.rumble !== undefined && !padRumble(data.rumble)) return fail();
       if (data.log !== undefined && !(Array.isArray(data.log) && data.log.every((l) => typeof l === "string")))
         return fail();
@@ -522,7 +527,7 @@ export async function playShared(container, project, signal, online, onFailure, 
       wantLock = !online && data.pointerLock === true;
       if (!wantLock || (document.pointerLockElement && !held())) release();
       const actors = playback.actors(data.scene, data.frame, data.environment);
-      audio.sync(data.audio, data.thunder);
+      audio.sync(data.audio, data.thunder, room);
       const world = playback.scenes[data.scene].world;
       draw(
         actors,

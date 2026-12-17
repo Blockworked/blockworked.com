@@ -53,14 +53,16 @@ test("Audio assets are bounded PCM, and literal sound slots track renames", () =
 test("The player rejects malformed voice commands and ignores absent sounds", () => {
   const { project } = sample();
   const mixer = gameAudio(project);
-  const unknown = [1, "https://example.invalid/sound.wav", 1, 1, false, 0];
+  const unknown = [1, "https://example.invalid/sound.wav", 1, 1, false, 0, 0];
   mixer.sync(JSON.stringify([unknown]));
   for (const data of [
     {},
     [[]],
     Array(33).fill(unknown),
-    [[1, "Ping", 1000, 1, false, 0]],
-    [[1, "Ping", 0, 0, false, 0]],
+    [[1, "Ping", 1000, 1, false, 0, 0]],
+    [[1, "Ping", 0, 0, false, 0, 0]],
+    [[1, "Ping", 1, 1, false, 0]],
+    [[1, "Ping", 1, 1, false, 0, 2]],
   ])
     assert.throws(() => mixer.sync(JSON.stringify(data)));
   mixer.destroy();
@@ -110,7 +112,7 @@ test(
       },
     );
     const step = preview(project);
-    assert.deepEqual(step().voices, [[1, "Ping", 0.25, 2, false, 0]]);
+    assert.deepEqual(step().voices, [[1, "Ping", 0.25, 2, false, 0, 0]]);
     assert.equal(step().said, "true");
     const ended = step(6);
     assert.equal(ended.said, "false");

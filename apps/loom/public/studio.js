@@ -2,7 +2,7 @@ import { assetFiles, measure, withinBudget, separate, restore, mediaFields, byte
 import { openDraft } from "./draft-store.js";
 import { mountAssets } from "./assets.js";
 import { sceneLabel, openScenes } from "./scenes.js";
-import { gameAudio } from "./audio.js";
+import { gameAudio, reverbRoom } from "./audio.js";
 import { withLegacySkin, playbackScenes } from "./playback.js";
 import { maxPlayers, playerLimit } from "./multiplayer.js";
 import { meshOps } from "./plugin-data.js";
@@ -186,14 +186,14 @@ async function startPreview(project, tracing) {
     step(seconds, keys) {
       if (!simulate) {
         const frame = vm.step(seconds, JSON.stringify(keys));
-        audio.sync(vm.audio?.());
+        audio.sync(vm.audio?.(), undefined, reverbRoom(vm.room?.()));
         return playback.actors(vm.sceneIndex(), frame, vm.environment?.());
       }
       const guest = keys.map((key) => guestKeys[key]).filter(Boolean);
       const host = keys.filter((key) => !guestKeys[key]);
       const guests = Array.from({ length: count - 1 }, (_, i) => (i + 2 === guestPlayer ? guest : []));
       const frame = vm.stepRoom(seconds, JSON.stringify(host), JSON.stringify(guests));
-      audio.sync(vm.audio?.());
+      audio.sync(vm.audio?.(), undefined, reverbRoom(vm.room?.()));
       return playback.actors(vm.sceneIndex(), frame, vm.environment?.());
     },
     touches(data, orbit) {
