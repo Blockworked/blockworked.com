@@ -34,6 +34,38 @@ export function gameSaves(key) {
   };
 }
 
+// Mouse buttons held over the game by the desktop's names. A press lasts
+// until one sample has seen it, so a quick click between frames still counts.
+const MOUSE_BUTTONS = ["left", "middle", "right"];
+export function mouseButtons(root, signal) {
+  const held = new Set(),
+    seen = new Set();
+  const options = { signal };
+  root.addEventListener(
+    "pointerdown",
+    (event) => {
+      const name = event.pointerType === "mouse" && MOUSE_BUTTONS[event.button];
+      if (name) held.add(name), seen.add(name);
+    },
+    options,
+  );
+  const up = (event) => {
+    if (event.pointerType === "mouse") held.delete(MOUSE_BUTTONS[event.button]);
+  };
+  window.addEventListener("pointerup", up, options);
+  window.addEventListener("pointercancel", up, options);
+  window.addEventListener("blur", () => held.clear(), options);
+  // The right button belongs to the game, not the page's menu.
+  root.addEventListener("contextmenu", (event) => event.preventDefault(), options);
+  return {
+    sample() {
+      const names = [...new Set([...held, ...seen])];
+      seen.clear();
+      return JSON.stringify(names);
+    },
+  };
+}
+
 const component = (actor, name) => actor.components.find((c) => c.component === name);
 export function playerView(container, project, signal, fail, onClick) {
   signal?.throwIfAborted();
@@ -186,13 +218,14 @@ export async function playShared(container, project, signal, online, onFailure, 
     clicked = id;
   });
   const { root, init, draw, sample } = view;
+  const mouse = online ? null : mouseButtons(root, lifecycle.signal);
   function input(seconds) {
     const actor = clicked;
     clicked = undefined;
     const touch = sample();
     return online
       ? { actor, seconds, touch, keys: online.keys(), guestKeys: online.guestKeys() }
-      : { actor, seconds, touch, orbit: view.orbit(), keys: [...keys], locked: held(), pad: JSON.stringify(padSample()) };
+      : { actor, seconds, touch, orbit: view.orbit(), keys: [...keys], locked: held(), pad: JSON.stringify(padSample()), mouse: mouse.sample() };
   }
   // A stalled VM cannot queue work. Only one frame is allowed in flight.
   function tick(now) {
