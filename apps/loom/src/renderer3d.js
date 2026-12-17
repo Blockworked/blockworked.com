@@ -7,6 +7,7 @@ import { navigation } from "./navigation.js";
 import { terrainGeometry, terrainPoint, updateGrass, syncGrass } from "./terrain3d.js";
 import { modelGeometry, animateModel } from "./model-geometry.js";
 import { particles } from "./particles3d.js";
+import { pluginMeshes } from "./plugin-meshes3d.js";
 export { importGeometry } from "./model-import.js";
 // Loaded only for a 3D scene. The VM supplies data, never shader or asset URLs.
 import {
@@ -89,6 +90,7 @@ export async function createScene(canvas) {
   const env = createEnvironment(renderer, scene, camera);
   const syncLights = lights(scene);
   const sparks = particles(scene);
+  const plugins = pluginMeshes(scene);
   let animated = false;
   // Camera navigation, selection and color edits need no new shadow passes.
   // A shadow belongs to a light, so also track its pose and projection.
@@ -327,6 +329,9 @@ export async function createScene(canvas) {
     },
     backend: renderer.backend.isWebGPUBackend ? "WebGPU" : "WebGL2",
     draw,
+    pluginMeshes(ops) {
+      castersChanged = plugins.apply(ops) || castersChanged;
+    },
     gesture: nav.gesture,
     camera: nav.camera,
     fly: nav.fly,
@@ -393,6 +398,7 @@ export async function createScene(canvas) {
       syncLights([], meshes);
       sheets.prune(true);
       sparks.dispose();
+      plugins.dispose();
       tracer?.dispose();
       env.dispose();
       nav.dispose();

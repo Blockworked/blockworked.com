@@ -613,6 +613,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
               : null;
           showDocument(scene.world.interface);
         }
+        view.renderer.pluginMeshes?.(runtime.pluginMeshes());
         playCenter = framing?.center ?? center;
         playZoom = framing ? fitZoom(framing) : zoom;
       }

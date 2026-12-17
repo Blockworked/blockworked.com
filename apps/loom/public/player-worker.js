@@ -1,4 +1,37 @@
 // Only the private port carries project data. Imports and Wasm come from the trusted host.
+
+// The player's plugins hand meshes over as JSON; the page gets typed arrays
+// it can draw. Kept in step with meshOps in plugin-data.js.
+function pluginMeshes(json) {
+  if (!json) return { buffers: [] };
+  const buffers = [];
+  const typed = (Kind, values) => {
+    const array = Kind.from(values);
+    buffers.push(array.buffer);
+    return array;
+  };
+  const meshes = JSON.parse(json).map((op) => {
+    const key = op.plugin + "/" + (op.mesh?.name ?? op.name);
+    if (op.op === "put") {
+      const m = op.mesh;
+      return {
+        op: "put",
+        key,
+        positions: typed(Float32Array, m.positions),
+        normals: typed(Float32Array, m.normals),
+        colors: typed(Float32Array, m.colors),
+        indices: typed(Uint32Array, m.indices),
+        origin: m.origin,
+        emission: m.emission,
+        roughness: m.roughness,
+      };
+    }
+    if (op.op === "visibility") return { op: "visibility", key, visible: op.visible };
+    return op.op === "remove" ? { op: "remove", key } : { op: "clear" };
+  });
+  return { meshes, buffers };
+}
+
 self.onmessage = async ({ data, ports: [port] }) => {
   self.onmessage = null;
   function fail() {
@@ -35,7 +68,12 @@ self.onmessage = async ({ data, ports: [port] }) => {
           ? vm.stepRoom(data.seconds, keys, JSON.stringify(data.guestKeys))
           : vm.step(data.seconds, keys);
         if (frame.length > 1024 * 1024) return fail();
-        port.postMessage({ frame, scene: vm.sceneIndex(), environment: vm.environment?.(), audio: vm.audio?.(), pointerLock: vm.wantsPointerLock(), saves: vm.takeSaves() });
+        const { meshes, buffers } = pluginMeshes(vm.takePluginMeshes?.());
+        const log = vm.takeLog?.();
+        port.postMessage(
+          { frame, scene: vm.sceneIndex(), environment: vm.environment?.(), audio: vm.audio?.(), pointerLock: vm.wantsPointerLock(), saves: vm.takeSaves(), meshes, log: log ? JSON.parse(log).slice(0, 32) : undefined },
+          buffers,
+        );
       } catch {
         fail();
       }

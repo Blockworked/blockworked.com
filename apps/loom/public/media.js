@@ -20,6 +20,7 @@ export function* mediaFields(project) {
             yield { item: clip.frames, key: j, path: id + "/" + i + "/" + j, kind: "frame", id, clip: i };
         }
       } else if (id.startsWith("audio-")) yield { item, key: "audio", path: id, kind: "audio" };
+      else if (id.startsWith("asset-")) yield { item, key: "data", path: id, kind: "asset" };
       else if (id.startsWith("image-") && ["rgba1", "media1"].includes(item.pixels?.[0]))
         yield { item, key: "pixels", path: id, kind: "pixels" };
     }
