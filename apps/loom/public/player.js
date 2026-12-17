@@ -122,6 +122,26 @@ function validScreen(text) {
     screen.slice(3).every((n) => Math.abs(n) <= 1)
   );
 }
+// Floating numbers: JSON [[x, y, rise px, alpha, label, tone]], at most 64.
+function validFloaters(text) {
+  if (typeof text !== "string" || text.length > 16384) return false;
+  const list = JSON.parse(text);
+  return (
+    Array.isArray(list) &&
+    list.length <= 64 &&
+    list.every(
+      (f) =>
+        Array.isArray(f) &&
+        f.length === 6 &&
+        f.slice(0, 4).every(Number.isFinite) &&
+        f[3] >= 0 &&
+        f[3] <= 1 &&
+        typeof f[4] === "string" &&
+        f[4].length <= 32 &&
+        [-1, 0, 1].includes(f[5]),
+    )
+  );
+}
 // Desktop's bars each take a tenth of the height, over the interface.
 function showScreen(chrome, [bar, wash, white]) {
   const [top, bottom, fade] = chrome.children;
@@ -158,7 +178,7 @@ export function playerView(container, project, signal, fail, onClick) {
     return views.tracing;
   }
   // A 2D view the player framed as desktop does: centre and pixels per unit.
-  function draw(actors, index, world = project.scenes[index].world, meshes, view, screen) {
+  function draw(actors, index, world = project.scenes[index].world, meshes, view, screen, floaters) {
     const scene = project.scenes[index];
     if (previous !== scene) {
       ({ canvas, renderer, touches } = views.select(world));
@@ -209,6 +229,23 @@ export function playerView(container, project, signal, fail, onClick) {
       renderer.speech?.(bubble, actor.id);
     }
     while (speech.childElementCount > count) speech.lastChild.remove();
+    // Floating numbers rise from where they started, red below zero and
+    // green above, as on the desktop.
+    if (floaters) {
+      floating.replaceChildren(
+        ...floaters.map(([x, y, rise, alpha, label, tone]) => {
+          const number = document.createElement("span");
+          number.textContent = label;
+          number.style.cssText =
+            "position:absolute;transform:translate(-50%,-100%);font:22px system-ui,sans-serif;white-space:nowrap";
+          number.style.color = tone < 0 ? "rgb(255,77,64)" : tone > 0 ? "rgb(115,255,128)" : "#fff";
+          number.style.opacity = String(alpha);
+          number.style.left = w / 2 + (x - center[0]) * zoom + "px";
+          number.style.top = h / 2 - (y - center[1]) * zoom - rise + "px";
+          return number;
+        }),
+      );
+    }
   }
   const overlay = document.createElement("div");
   overlay.style.cssText = "position:absolute;inset:0";
@@ -221,7 +258,9 @@ export function playerView(container, project, signal, fail, onClick) {
         ? "position:absolute;inset:0;opacity:0"
         : `position:absolute;left:0;right:0;${edge}:0;height:0;background:#000`;
   }
-  root.append(canvas, overlay, speech, chrome, speechSheet());
+  const floating = document.createElement("div");
+  floating.style.cssText = "position:absolute;inset:0;pointer-events:none;overflow:hidden";
+  root.append(canvas, overlay, speech, floating, chrome, speechSheet());
   container.replaceChildren(root);
   return {
     root,
@@ -333,6 +372,7 @@ export async function playShared(container, project, signal, online, onFailure, 
       if (data.meshes !== undefined && !pluginMeshes(data.meshes)) return fail();
       if (data.view !== undefined && !validView(data.view)) return fail();
       if (data.screen !== undefined && !validScreen(data.screen)) return fail();
+      if (data.floaters !== undefined && !validFloaters(data.floaters)) return fail();
       if (data.rumble !== undefined && !padRumble(data.rumble)) return fail();
       if (data.log !== undefined && !(Array.isArray(data.log) && data.log.every((l) => typeof l === "string")))
         return fail();
@@ -350,6 +390,7 @@ export async function playShared(container, project, signal, online, onFailure, 
         data.meshes,
         data.view && JSON.parse(data.view),
         data.screen && JSON.parse(data.screen),
+        data.floaters && JSON.parse(data.floaters),
       );
       online?.frame(actors, data.scene, world);
       if (!playing) {
