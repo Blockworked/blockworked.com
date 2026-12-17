@@ -235,3 +235,76 @@ test("idle rooms expire through the alarm", async (t) => {
   assert.equal(guest.closed, 4000);
   assert.equal(r.store.kv.size, 0);
 });
+
+test("the site creates rooms only for signed-in pages and joins them over the edit protocol", async (t) => {
+  const { local } = await import("../scripts/local.js");
+  const { origin, mf, sessions, close } = await local();
+  t.after(close);
+  const auth = {};
+  for (const name of ["creator", "other"]) {
+    const Cookie = "session=" + sessions[name];
+    const { csrf } = await (
+      await mf.dispatchFetch(origin + "/api/session", { headers: { Cookie, Origin: origin } })
+    ).json();
+    auth[name] = { Cookie, csrf };
+  }
+  const create = (body, name = "creator", type = "application/octet-stream") =>
+    mf.dispatchFetch(origin + "/api/edits", {
+      method: "POST",
+      headers: { Origin: origin, Cookie: auth[name].Cookie, "X-Loom-CSRF": auth[name].csrf, "Content-Type": type },
+      body,
+    });
+  assert.equal((await create(new Uint8Array([1, 2, 3, 4]))).status, 415);
+  assert.equal((await create(loro(10), "creator", "application/json")).status, 415);
+  const missing = await mf.dispatchFetch(origin + "/api/edits", {
+    method: "POST",
+    headers: { Origin: origin, Cookie: auth.creator.Cookie, "Content-Type": "application/octet-stream" },
+    body: loro(10),
+  });
+  assert.equal(missing.status, 403);
+  const created = await create(loro(10, 4));
+  assert.equal(created.status, 201);
+  const { room } = await created.json();
+
+  const open = async (name, protocol = "loom.edit.v1") => {
+    const response = await mf.dispatchFetch(origin + "/api/edits/" + room + "/socket", {
+      headers: {
+        Cookie: auth[name].Cookie,
+        Origin: origin,
+        Upgrade: "websocket",
+        "Sec-WebSocket-Protocol": protocol + ", csrf." + auth[name].csrf,
+      },
+    });
+    if (response.status !== 101) return response.status;
+    assert.equal(response.headers.get("Sec-WebSocket-Protocol"), "loom.edit.v1");
+    const socket = response.webSocket;
+    const received = [];
+    let wake;
+    socket.addEventListener("message", ({ data }) => {
+      received.push(typeof data === "string" ? JSON.parse(data) : new Uint8Array(data));
+      wake?.();
+    });
+    socket.accept();
+    return {
+      socket,
+      async next(until) {
+        for (;;) {
+          const index = received.findIndex(until);
+          if (index >= 0) return received.splice(index, 1)[0];
+          await new Promise((resolve) => (wake = resolve));
+        }
+      },
+    };
+  };
+  assert.equal(await open("other", "loom.v1"), 403);
+  const host = await open("creator");
+  const guest = await open("other");
+  assert.equal((await guest.next((m) => m.type === "welcome")).role, "guest");
+  const snapshot = await guest.next((m) => m instanceof Uint8Array && m[0] === 2);
+  assert.deepEqual([...snapshot.subarray(5)], [...loro(10, 4)]);
+  guest.socket.send(new Uint8Array([0, ...loro(10, 8)]));
+  const update = await host.next((m) => m instanceof Uint8Array && m[0] === 0);
+  assert.deepEqual([...update.subarray(5)], [...loro(10, 8)]);
+  host.socket.send(JSON.stringify({ type: "end" }));
+  assert.equal((await guest.next((m) => m.type === "closed")).code, 4000);
+});
