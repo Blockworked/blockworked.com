@@ -5,6 +5,34 @@ import { gameAudio } from "./audio.js";
 import { withLegacySkin, playbackScenes, prepareViews, sceneBounds } from "./playback.js";
 import { showInterface } from "./interface-preview.js";
 
+// A game's saved variables stay in this browser, every slot in one entry.
+const SAVE_BYTES = 256 * 1024;
+export function gameSaves(key) {
+  const name = key ? "loom-saves:" + key : null;
+  let kept = "{}";
+  if (name) {
+    try {
+      const text = localStorage.getItem(name);
+      const parsed = text && text.length <= SAVE_BYTES ? JSON.parse(text) : null;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) kept = text;
+    } catch {
+      // Storage may be blocked or hold something unreadable. The game starts fresh.
+    }
+  }
+  return {
+    read: () => kept,
+    write(text) {
+      kept = text;
+      if (!name) return;
+      try {
+        localStorage.setItem(name, text);
+      } catch {
+        // A full or blocked storage keeps this run's saves in memory only.
+      }
+    },
+  };
+}
+
 const component = (actor, name) => actor.components.find((c) => c.component === name);
 export function playerView(container, project, signal, fail, onClick) {
   signal?.throwIfAborted();
@@ -91,7 +119,7 @@ export function playerView(container, project, signal, fail, onClick) {
   };
 }
 
-export async function playShared(container, project, signal, online, onFailure) {
+export async function playShared(container, project, signal, online, onFailure, saveKey) {
   signal?.throwIfAborted();
   // Studio runs the scene being edited. Published and private play pages
   // start at the boot scene, even when another scene was last edited.
@@ -109,6 +137,8 @@ export async function playShared(container, project, signal, online, onFailure) 
   const { port1: port, port2 } = new MessageChannel();
   const lifecycle = new AbortController();
   const audio = gameAudio(project);
+  // Online play keeps saves for the run only, as the desktop server does.
+  const saves = gameSaves(online ? null : saveKey);
   lifecycle.signal.addEventListener("abort", audio.destroy);
   const keys = new Set();
   // The game asks for the pointer; a browser grants it only inside a click.
@@ -180,6 +210,9 @@ export async function playShared(container, project, signal, online, onFailure) 
       )
         return fail();
       if (data.pointerLock !== undefined && typeof data.pointerLock !== "boolean") return fail();
+      if (data.saves !== undefined && (typeof data.saves !== "string" || data.saves.length > SAVE_BYTES))
+        return fail();
+      if (data.saves !== undefined) saves.write(data.saves);
       wantLock = !online && data.pointerLock === true;
       if (!wantLock || (document.pointerLockElement && !held())) release();
       const actors = playback.actors(data.scene, data.frame, data.environment);
@@ -256,7 +289,7 @@ export async function playShared(container, project, signal, online, onFailure) 
         booted = true;
         // Opaque destinations require '*'. Only this specific frame receives the capability.
         sandbox.contentWindow.postMessage({ glue, workerCode, bytes }, "*", [port2, bytes]);
-        port.postMessage({ project: source, tracing, ...input(1 / 60) });
+        port.postMessage({ project: source, tracing, saves: saves.read(), ...input(1 / 60) });
       },
       options,
     );

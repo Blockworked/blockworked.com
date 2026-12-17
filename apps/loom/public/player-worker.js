@@ -17,6 +17,12 @@ self.onmessage = async ({ data, ports: [port] }) => {
         if (!vm) {
           vm = new Preview(data.project);
           vm.setTracingAvailable(!!data.tracing);
+          // A save the VM refuses starts the game fresh rather than failing it.
+          try {
+            vm.loadSaves(typeof data.saves === "string" ? data.saves : "{}");
+          } catch {
+            vm.loadSaves("{}");
+          }
         }
         if (data.actor) vm.click(data.actor);
         if (data.orbit) vm.orbit(...data.orbit);
@@ -27,7 +33,7 @@ self.onmessage = async ({ data, ports: [port] }) => {
           ? vm.stepRoom(data.seconds, keys, JSON.stringify(data.guestKeys))
           : vm.step(data.seconds, keys);
         if (frame.length > 1024 * 1024) return fail();
-        port.postMessage({ frame, scene: vm.sceneIndex(), environment: vm.environment?.(), audio: vm.audio?.(), pointerLock: vm.wantsPointerLock() });
+        port.postMessage({ frame, scene: vm.sceneIndex(), environment: vm.environment?.(), audio: vm.audio?.(), pointerLock: vm.wantsPointerLock(), saves: vm.takeSaves() });
       } catch {
         fail();
       }
