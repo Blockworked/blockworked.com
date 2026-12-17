@@ -1308,6 +1308,34 @@ function validatePhysics(physics) {
   }
 }
 
+// Game systems run in the player like scripts: each names its packed
+// WebAssembly build. Disabled ones stay out of the export.
+function validateSystems(systems, sceneIds) {
+  const seen = new Set();
+  for (const system of list(systems, 16)) {
+    object(system, "id path", "scenes");
+    check(
+      typeof system.id === "string" &&
+        system.id.trim() === system.id &&
+        system.id.length >= 1 &&
+        system.id.length <= 100 &&
+        !/[\u0000-\u001f]/.test(system.id) &&
+        !seen.has(system.id) &&
+        typeof system.path === "string" &&
+        /^asset-[a-f0-9]{32}$/.test(system.path),
+      "Invalid game system: export a fresh copy from the editor",
+    );
+    seen.add(system.id);
+    if (Object.hasOwn(system, "scenes")) {
+      const scenes = list(system.scenes, 16);
+      check(
+        scenes.length > 0 && scenes.every((id) => sceneIds.has(id)) && new Set(scenes).size === scenes.length,
+        "Invalid game system scenes: export a fresh copy from the editor",
+      );
+    }
+  }
+}
+
 export function validateProject(project, { publish = false, description = "", detached = false } = {}) {
   inspect(project, publish);
   if (publish) inspect(description, true);
@@ -1316,7 +1344,7 @@ export function validateProject(project, { publish = false, description = "", de
       new TextEncoder().encode(JSON.stringify(project)).length <= documentBytes,
       "Scene and script data exceeds 8 MiB without media.",
     );
-  object(project, Object.keys(starter).join(" "), "multiplayer plugin_resources physics");
+  object(project, Object.keys(starter).join(" "), "multiplayer plugin_resources physics systems");
   if (Object.hasOwn(project, "physics")) validatePhysics(project.physics);
   if (Object.hasOwn(project, "multiplayer")) {
     // Eight guests is the legacy default. New games store one to seven guests.
@@ -1361,6 +1389,7 @@ export function validateProject(project, { publish = false, description = "", de
     check(links<=256,"Use at most 256 simulated ragdoll bones per scene.");
   }
   check(ids.has(project.default_scene) && ids.has(project.active_scene));
+  if (Object.hasOwn(project, "systems")) validateSystems(project.systems, ids);
   const active = scenes.find((s) => s.id === project.active_scene);
   check(
     same(active.actors, project.actors) && same(active.world, project.world),
