@@ -211,7 +211,7 @@ async function startPreview(project, tracing) {
     },
     // The game's screens: the view and pointer before a step, the mirror's
     // requests, and after it the paint as JSON when anything changed.
-    ui(viewport, pointer, acts = []) {
+    ui(viewport, pointer, acts = [], wheel = 0, edits = null) {
       vm.setUiViewport?.(...viewport);
       for (const act of acts.slice(0, 32)) {
         try {
@@ -219,6 +219,12 @@ async function startPreview(project, tracing) {
         } catch {}
       }
       vm.uiPointer?.(...pointer);
+      if (wheel) vm.uiWheel?.(pointer[0], pointer[1], wheel);
+      if (typeof edits === "string") {
+        try {
+          vm.uiEdit?.(edits);
+        } catch {}
+      }
     },
     interface() {
       return vm.interface?.();

@@ -67,6 +67,14 @@ self.onmessage = async ({ data, ports: [port] }) => {
           } catch {}
         }
         if (Array.isArray(data.uiPointer)) vm.uiPointer?.(...data.uiPointer);
+        if (Array.isArray(data.uiPointer) && typeof data.uiWheel === "number" && data.uiWheel)
+          vm.uiWheel?.(data.uiPointer[0], data.uiPointer[1], data.uiWheel);
+        // Typing that no longer fits the screen is dropped, not fatal.
+        if (typeof data.uiEdits === "string" && data.uiEdits.length <= 1 << 20) {
+          try {
+            vm.uiEdit?.(data.uiEdits);
+          } catch {}
+        }
         if (data.actor) vm.click(data.actor);
         if (data.orbit) vm.orbit(...data.orbit);
         if (data.touch) vm.setTouches(data.touch);

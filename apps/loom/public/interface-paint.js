@@ -1,7 +1,9 @@
 // Draws a game's interface from what Blockloom's UI core laid out: the
-// player's paint list on a canvas over the game, and a hidden copy of its
-// accessibility tree in the page for screen readers. The core decides
-// everything; this page only paints and reports the pointer.
+// player's paint list on a canvas over the game, and, once someone turns
+// it on, a hidden copy of its accessibility tree in the page for screen
+// readers. A hidden text field over the focused input takes typing and
+// input methods. The core decides everything; this page only paints and
+// reports the pointer, the wheel and the keys.
 
 const FONT = "Blockloom UI";
 let font,
@@ -43,6 +45,14 @@ const ROLES = {
 const finite = (n) => typeof n === "number" && Number.isFinite(n);
 const numbers = (v, n) => Array.isArray(v) && v.length === n && v.every(finite);
 const text = (v, max = 4096) => (typeof v === "string" ? v.slice(0, max) : "");
+const READER = "loom-screen-reader";
+function readerWanted() {
+  try {
+    return localStorage.getItem(READER) === "on";
+  } catch {
+    return false;
+  }
+}
 
 // `layer` covers the game view; the pointer is read where `area` takes it.
 // `act` gets each request the screen reader mirror makes, as JSON.
@@ -53,7 +63,41 @@ export function interfaceLayer(layer, area, act, signal) {
   canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none";
   const mirror = document.createElement("div");
   mirror.style.cssText = "position:absolute;inset:0;overflow:hidden;opacity:0;pointer-events:none";
-  layer.replaceChildren(canvas, mirror);
+  // The mirror costs a page of elements every frame, so, as Flutter does,
+  // it waits for someone to ask: a button only a keyboard or a screen
+  // reader finds, kept on for later games once pressed.
+  let reading = readerWanted(),
+    lastTree = null;
+  const enable = document.createElement("button");
+  enable.type = "button";
+  enable.textContent = "Turn on screen reader support";
+  enable.style.cssText =
+    "position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0;padding:0;margin:-1px";
+  enable.addEventListener(
+    "click",
+    () => {
+      reading = true;
+      try {
+        localStorage.setItem(READER, "on");
+      } catch {}
+      enable.remove();
+      access(lastTree);
+      mirror.querySelector("button,input,[tabindex]")?.focus({ preventScroll: true });
+    },
+    { signal },
+  );
+  // Typing goes through a text field the page keeps over the focused input,
+  // so phones show their keyboard and input methods compose in place.
+  const field = document.createElement("textarea");
+  field.setAttribute("aria-hidden", "true");
+  field.tabIndex = -1;
+  field.autocomplete = "off";
+  field.spellcheck = false;
+  field.setAttribute("autocapitalize", "off");
+  field.style.cssText =
+    "position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;padding:0;border:0;margin:0;resize:none;overflow:hidden;color:transparent;background:transparent;caret-color:transparent;pointer-events:none";
+  layer.replaceChildren(canvas, mirror, field);
+  if (!reading) layer.append(enable);
   const context = canvas.getContext("2d");
 
   // A press between two frames still reaches the core as one frame held.
@@ -76,6 +120,22 @@ export function interfaceLayer(layer, area, act, signal) {
     (event) => {
       move(event);
       if (event.button === 0 && inside) down = pressed = true;
+      // A phone opens its keyboard only for a focus inside the tap itself,
+      // so a tap on an input takes the field now, before the core agrees.
+      const input = inputs.find(([ix, iy, iw, ih]) => x >= ix && y >= iy && x <= ix + iw && y <= iy + ih);
+      if (input && event.button === 0) place(input, true);
+    },
+    options,
+  );
+  // Wheel turns in CSS pixels down, however the device counts them.
+  let wheel = 0;
+  area.addEventListener(
+    "wheel",
+    (event) => {
+      move(event);
+      if (!inside || !finite(event.deltaY)) return;
+      const unit = event.deltaMode === 1 ? 24 : event.deltaMode === 2 ? layer.clientHeight || 1 : 1;
+      wheel = Math.max(-10000, Math.min(10000, wheel + event.deltaY * unit));
     },
     options,
   );
@@ -93,6 +153,93 @@ export function interfaceLayer(layer, area, act, signal) {
       if (event.pointerType !== "mouse" || !down) inside = false;
     },
     options,
+  );
+
+  // Edits for the focused input since the last frame, as the core reads them.
+  let edits = [],
+    typing = null,
+    composing = false,
+    before = null;
+  // Where the screen's text inputs are, in CSS pixels, for a tap's focus.
+  let inputs = [];
+  const edit = (...e) => edits.length < 256 && edits.push(e);
+  function place([ix, iy, iw, ih], take) {
+    field.style.left = `${ix}px`;
+    field.style.top = `${iy}px`;
+    field.style.width = `${Math.max(1, iw)}px`;
+    field.style.height = `${Math.max(1, ih)}px`;
+    field.style.fontSize = `${Math.max(1, ih * 0.5)}px`;
+    if (take && document.activeElement !== field && !mirror.contains(document.activeElement)) {
+      before ??= document.activeElement;
+      field.focus({ preventScroll: true });
+    }
+  }
+  function letGo() {
+    if (document.activeElement !== field) return;
+    const back = before;
+    before = null;
+    if (back?.isConnected && back !== document.body) back.focus({ preventScroll: true });
+    else field.blur();
+  }
+  field.addEventListener(
+    "keydown",
+    (event) => {
+      // The game hears none of what is typed into its interface.
+      event.stopPropagation();
+      if (composing || event.isComposing) return;
+      const shift = event.shiftKey;
+      const command = event.ctrlKey || event.metaKey;
+      let handled = true;
+      if (event.key === "Escape" || event.key === "Enter") edit("release");
+      else if (event.key === "Backspace") edit("backspace");
+      else if (event.key === "Delete") edit("delete");
+      else if (event.key === "ArrowLeft") edit("step", -1, shift);
+      else if (event.key === "ArrowRight") edit("step", 1, shift);
+      else if (event.key === "Home") edit("home", shift);
+      else if (event.key === "End") edit("end", shift);
+      else if (command && event.key.toLowerCase() === "a") edit("selectAll");
+      else if (event.key === "Tab") edit("release");
+      else handled = false;
+      if (handled) event.preventDefault();
+    },
+    { signal },
+  );
+  field.addEventListener(
+    "beforeinput",
+    (event) => {
+      if (event.isComposing || event.inputType === "insertCompositionText") return;
+      if ((event.inputType === "insertText" || event.inputType === "insertFromPaste" || event.inputType === "insertReplacementText") && typeof event.data === "string") {
+        edit("insert", event.data.slice(0, 4096));
+      } else if (event.inputType === "insertFromPaste" || event.inputType === "insertFromDrop") {
+        const pasted = event.dataTransfer?.getData("text/plain");
+        if (pasted) edit("insert", pasted.slice(0, 4096));
+      } else if (event.inputType === "deleteContentBackward") edit("backspace");
+      else if (event.inputType === "deleteContentForward") edit("delete");
+      else if (event.inputType === "insertLineBreak" || event.inputType === "insertParagraph") edit("release");
+      event.preventDefault();
+    },
+    { signal },
+  );
+  field.addEventListener("compositionstart", () => (composing = true), { signal });
+  field.addEventListener("compositionupdate", (event) => edit("preedit", text(event.data)), { signal });
+  field.addEventListener(
+    "compositionend",
+    (event) => {
+      composing = false;
+      edit("commit", text(event.data));
+      field.value = "";
+    },
+    { signal },
+  );
+  // Leaving the field some other way hands the keyboard back too.
+  field.addEventListener(
+    "blur",
+    () => {
+      if (typing) edit("release");
+      composing = false;
+      field.value = "";
+    },
+    { signal },
   );
 
   const nodes = new Map();
@@ -122,11 +269,18 @@ export function interfaceLayer(layer, area, act, signal) {
   }
   function access(tree) {
     if (!tree || !Array.isArray(tree.nodes) || tree.nodes.length > 4096) return;
+    lastTree = tree;
     const parsed = new Map();
+    const found = [];
     for (const pair of tree.nodes) {
       if (!Array.isArray(pair) || typeof pair[0] !== "string" || !pair[1] || typeof pair[1] !== "object") continue;
       parsed.set(pair[0], pair[1]);
+      const b = pair[1].properties?.bounds;
+      if (pair[1].role === "textInput" && !(pair[1].flags & DISABLED) && b && [b.x0, b.y0, b.x1, b.y1].every(finite) && found.length < 64)
+        found.push([b.x0 / scale, b.y0 / scale, (b.x1 - b.x0) / scale, (b.y1 - b.y0) / scale]);
     }
+    inputs = found;
+    if (!reading) return;
     const seen = new Set();
     function build(id, parent, depth) {
       const node = parsed.get(id);
@@ -274,7 +428,20 @@ export function interfaceLayer(layer, area, act, signal) {
       pressed = false;
       return [x, y, held, inside];
     },
-    // A frame's `{scale, items, access}` from the core, as JSON. Answers
+    // CSS pixels of wheel down since the last frame.
+    wheel() {
+      const dy = wheel;
+      wheel = 0;
+      return dy;
+    },
+    // The focused input's edits since the last frame, as JSON, or null.
+    edits() {
+      if (!edits.length) return null;
+      const out = JSON.stringify(edits);
+      edits = [];
+      return out;
+    },
+    // A frame's `{scale, items, access, typing}` from the core, as JSON. Answers
     // false for anything that isn't one.
     draw(json) {
       if (typeof json !== "string" || json.length > 1024 * 1024) return false;
@@ -293,6 +460,9 @@ export function interfaceLayer(layer, area, act, signal) {
       }
       paint(frame.items ?? []);
       access(frame.access);
+      typing = numbers(frame.typing, 4) ? frame.typing : null;
+      if (typing) place(typing, true);
+      else letGo();
       // The first frames may beat the font; draw the latest again once it loads.
       if (!fontReady) {
         latest = frame.items ?? [];
@@ -309,6 +479,12 @@ export function interfaceLayer(layer, area, act, signal) {
       context.clearRect(0, 0, canvas.width, canvas.height);
       nodes.clear();
       mirror.replaceChildren();
+      lastTree = null;
+      inputs = [];
+      edits = [];
+      wheel = 0;
+      typing = null;
+      letGo();
     },
   };
 }

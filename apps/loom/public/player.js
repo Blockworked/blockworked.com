@@ -476,7 +476,13 @@ export async function playShared(container, project, signal, online, onFailure, 
     const actor = clicked;
     clicked = undefined;
     const touch = sample();
-    const ui = { uiViewport: view.ui.viewport(), uiPointer: view.ui.pointer(), uiActs: view.takeActs() };
+    const ui = {
+      uiViewport: view.ui.viewport(),
+      uiPointer: view.ui.pointer(),
+      uiActs: view.takeActs(),
+      uiWheel: view.ui.wheel(),
+      uiEdits: view.ui.edits(),
+    };
     return online
       ? { actor, seconds, touch, keys: online.keys(), guestKeys: online.guestKeys(), viewport: view.viewport(), ...ui }
       : { actor, seconds, touch, orbit: view.orbit(), keys: [...keys], locked: held(), pad: JSON.stringify(padSample()), mouse: mouse.sample(), viewport: view.viewport(), ...ui };
