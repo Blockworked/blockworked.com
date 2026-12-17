@@ -200,6 +200,12 @@ async function startPreview(project, tracing) {
       if (orbit) vm.orbit(...orbit);
       if (data) vm.setTouches(data);
     },
+    // The 2D view the player framed as desktop does, as [x, y, pixels per unit].
+    view(width, height) {
+      vm.setViewport?.(width, height);
+      const view = vm.view2d?.();
+      return view ? JSON.parse(view) : null;
+    },
     click(id) {
       if (id) vm.click(id);
     },

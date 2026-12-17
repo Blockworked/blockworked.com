@@ -96,10 +96,22 @@ function pluginMeshes(ops) {
     )
   );
 }
+// The player's 2D view: JSON [x, y, pixels per world unit].
+function validView(text) {
+  if (typeof text !== "string" || text.length > 200) return false;
+  const view = JSON.parse(text);
+  return (
+    Array.isArray(view) &&
+    view.length === 3 &&
+    view.every(Number.isFinite) &&
+    view[2] > 0 &&
+    view[2] <= 200
+  );
+}
 export function playerView(container, project, signal, fail, onClick) {
   signal?.throwIfAborted();
   let previous;
-  let framing, zoom;
+  let framing, zoom, center;
   const root = document.createElement("div");
   root.style.cssText = "position:relative;width:100%;height:100%;overflow:hidden";
   let canvas = document.createElement("canvas");
@@ -124,7 +136,8 @@ export function playerView(container, project, signal, fail, onClick) {
     }
     return views.tracing;
   }
-  function draw(actors, index, world = project.scenes[index].world, meshes) {
+  // A 2D view the player framed as desktop does: centre and pixels per unit.
+  function draw(actors, index, world = project.scenes[index].world, meshes, view) {
     const scene = project.scenes[index];
     if (previous !== scene) {
       ({ canvas, renderer, touches } = views.select(world));
@@ -135,10 +148,14 @@ export function playerView(container, project, signal, fail, onClick) {
       previous = scene;
     }
     if (meshes?.length) renderer.pluginMeshes?.(meshes);
-    const { center, width, height } = framing;
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
-    zoom = Math.min(4, Math.max(0.02, 0.84 * Math.min(w / width, h / height)));
+    const { width, height } = framing;
+    center = framing.center;
+    if (view && world.mode !== "ThreeD") {
+      center = [view[0], view[1]];
+      zoom = view[2];
+    } else zoom = Math.min(4, Math.max(0.02, 0.84 * Math.min(w / width, h / height)));
     renderer.draw(
       { actors, world, plugin_resources: project.plugin_resources },
       { center, zoom, selected: null, grid: false },
@@ -178,7 +195,8 @@ export function playerView(container, project, signal, fail, onClick) {
     init,
     draw,
     orbit: () => touches?.orbit(),
-    sample: () => touches?.sample(renderer, framing.center, zoom),
+    sample: () => touches?.sample(renderer, center, zoom),
+    viewport: () => [canvas.clientWidth, canvas.clientHeight],
   };
 }
 
@@ -254,8 +272,8 @@ export async function playShared(container, project, signal, online, onFailure, 
     clicked = undefined;
     const touch = sample();
     return online
-      ? { actor, seconds, touch, keys: online.keys(), guestKeys: online.guestKeys() }
-      : { actor, seconds, touch, orbit: view.orbit(), keys: [...keys], locked: held(), pad: JSON.stringify(padSample()), mouse: mouse.sample() };
+      ? { actor, seconds, touch, keys: online.keys(), guestKeys: online.guestKeys(), viewport: view.viewport() }
+      : { actor, seconds, touch, orbit: view.orbit(), keys: [...keys], locked: held(), pad: JSON.stringify(padSample()), mouse: mouse.sample(), viewport: view.viewport() };
   }
   // A stalled VM cannot queue work. Only one frame is allowed in flight.
   function tick(now) {
@@ -277,6 +295,7 @@ export async function playShared(container, project, signal, online, onFailure, 
       if (data.saves !== undefined && (typeof data.saves !== "string" || data.saves.length > SAVE_BYTES))
         return fail();
       if (data.meshes !== undefined && !pluginMeshes(data.meshes)) return fail();
+      if (data.view !== undefined && !validView(data.view)) return fail();
       if (data.log !== undefined && !(Array.isArray(data.log) && data.log.every((l) => typeof l === "string")))
         return fail();
       for (const line of data.log ?? []) console.warn("Game:", line.slice(0, 500));
@@ -286,7 +305,7 @@ export async function playShared(container, project, signal, online, onFailure, 
       const actors = playback.actors(data.scene, data.frame, data.environment);
       audio.sync(data.audio);
       const world = playback.scenes[data.scene].world;
-      draw(actors, data.scene, world, data.meshes);
+      draw(actors, data.scene, world, data.meshes, data.view && JSON.parse(data.view));
       online?.frame(actors, data.scene, world);
       if (!playing) {
         playing = true;
