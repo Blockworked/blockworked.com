@@ -1448,6 +1448,28 @@ function speechBubble(style) {
   }
 }
 
+// Navigation areas and links the player's navmesh routes "navigate to" by.
+function navigation(settings) {
+  object(settings, "areas links");
+  const cost = (c) => check(Number.isFinite(c) && c >= 0 && c <= 1000);
+  for (const area of list(settings.areas, 256)) {
+    object(area, "center size cost layers");
+    point(area.center, 2, 1000000);
+    point(area.size, 2, 1000000);
+    check(area.size.every((v) => v >= 0));
+    cost(area.cost);
+    check(Number.isInteger(area.layers) && area.layers >= 0 && area.layers <= 0xffffffff);
+  }
+  for (const link of list(settings.links, 256)) {
+    object(link, "from to bidirectional cost layers");
+    point(link.from, 2, 1000000);
+    point(link.to, 2, 1000000);
+    check(typeof link.bidirectional === "boolean");
+    cost(link.cost);
+    check(Number.isInteger(link.layers) && link.layers >= 0 && link.layers <= 0xffffffff);
+  }
+}
+
 function sceneDocument(project, ids, materials) {
   check(project.world && typeof project.world === "object");
   const { background, gravity, fixed_rate } = project.world;
@@ -1459,6 +1481,7 @@ function sceneDocument(project, ids, materials) {
   }
   interfaceDocument(project.world.interface);
   speechBubble(project.world.speech_bubble);
+  navigation(project.world.navigation);
   const { mode, camera, lighting } = project.world;
   const threeD = mode === "ThreeD";
   const expected = {
@@ -1468,6 +1491,7 @@ function sceneDocument(project, ids, materials) {
     fixed_rate,
     interface: project.world.interface,
     speech_bubble: project.world.speech_bubble,
+    navigation: project.world.navigation,
   };
   if (threeD) {
     object(camera, "position look_at zoom");
