@@ -427,6 +427,9 @@ export function validateLibrary(project, detached = false) {
     }
   }
   requireValue(Object.keys(entries).length - folders <= 64);
+  // Game systems are packed the same way.
+  for (const system of project.systems ?? [])
+    requireValue(/^asset-[a-f0-9]{32}$/.test(system.path) && !!entries[system.path]);
   for (const scene of [...project.scenes, ...prefabScenes(project)])
     for (const actor of scene.actors) {
       // A script is its WebAssembly build, packed as a file like a plugin's.
