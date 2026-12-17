@@ -87,7 +87,8 @@ export function lights(scene) {
   };
 }
 
-export function gameCamera(actors,meshes,world) {
+// `trail` keeps a smoothed eye between frames while the game plays; pass none when editing.
+export function gameCamera(actors,meshes,world,trail) {
   const owner=actors.find(a=>part(a,"Camera"));
   if(!owner)return world.camera;
   const spec=part(owner,"Camera").camera;
@@ -116,6 +117,18 @@ export function gameCamera(actors,meshes,world) {
       }
       eye=pivot.clone().addScaledVector(dir,-distance);
     }
+  }
+  const rig=part(owner,"PlayerCamera")?.player_camera;
+  if(trail){
+    const now=performance.now();
+    if(rig?.enabled && rig.smoothing>0 && trail.eye && trail.owner===owner.id){
+      // Smoothing trails the position; the view direction stays exact, as on desktop.
+      const dt=Math.min(0.25,Math.max(0,(now-trail.at)/1000));
+      const ahead=target.clone().sub(eye);
+      eye=trail.eye.clone().lerp(eye,1-Math.exp(-dt/rig.smoothing));
+      target=eye.clone().add(ahead);
+    }
+    Object.assign(trail,{eye:eye.clone(),at:now,owner:owner.id});
   }
   return {position:eye.toArray(),look_at:target.toArray(),zoom:1,fov:spec.fov};
 }
