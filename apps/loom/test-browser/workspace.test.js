@@ -107,26 +107,27 @@ test("Code and Game share native panels, history and scene interface without a f
   await paint();
   await page.mouse.click(47, top + 217);
   await page.waitForFunction(
-    () => JSON.parse(window.loomWorkspace.read()).project.world.interface.widgets.length === 1,
+    () => JSON.parse(window.loomWorkspace.read()).project.world.interface.nodes.length === 1,
   );
   const edited = await read();
-  assert.equal(edited.project.world.interface.widgets[0].element.kind, "Button");
+  assert.equal(edited.project.world.interface.nodes[0].widget.kind, "Button");
   validateProject(edited.project, { publish: true });
   await button("Split Code and Game").waitFor({ state: "hidden" });
   await button("Code").click();
   await button("Split Code and Game").click();
-  await page.locator("#stage .interface-layer").getByText("Button", { exact: true }).waitFor();
+  // The Game panel draws the interface only while the game runs, so these
+  // read the project instead.
+  const nodes = (n) =>
+    page.waitForFunction((n) => JSON.parse(window.loomWorkspace.read()).project.world.interface.nodes.length === n, n);
+  await nodes(1);
   assert.ok(await original.evaluate((element) => element.isConnected));
   await button("Undo").click();
-  await page
-    .locator("#stage .interface-layer")
-    .getByText("Button", { exact: true })
-    .waitFor({ state: "hidden" });
+  await nodes(0);
   await button("Redo").click();
   assert.deepEqual((await read()).project, edited.project);
   await page.reload();
   await code.waitFor();
-  await page.locator("#stage .interface-layer").getByText("Button", { exact: true }).waitFor();
+  await nodes(1);
   await page.setViewportSize({ width: 600, height: 820 });
   await paint();
   const upper = await code.boundingBox(),

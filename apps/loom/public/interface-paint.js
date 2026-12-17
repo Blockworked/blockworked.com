@@ -1,0 +1,314 @@
+// Draws a game's interface from what Blockloom's UI core laid out: the
+// player's paint list on a canvas over the game, and a hidden copy of its
+// accessibility tree in the page for screen readers. The core decides
+// everything; this page only paints and reports the pointer.
+
+const FONT = "Blockloom UI";
+let font,
+  fontReady = false;
+function loadFont() {
+  font ??= new FontFace(FONT, 'url("/fonts/FiraMono-subset.ttf")')
+    .load()
+    .then((face) => document.fonts.add(face))
+    .catch(() => {})
+    .finally(() => (fontReady = true));
+  return font;
+}
+
+// AccessKit's action bits, as the core sets them.
+const CLICK = 1,
+  DECREMENT = 1 << 6,
+  INCREMENT = 1 << 7;
+const DISABLED = 1 << 9,
+  MODAL = 1 << 6;
+const ROLES = {
+  button: "button",
+  canvas: "img",
+  comboBox: "combobox",
+  dialog: "dialog",
+  group: "group",
+  image: "img",
+  list: "list",
+  listBox: "listbox",
+  listBoxOption: "option",
+  progressIndicator: "progressbar",
+  scrollBar: "scrollbar",
+  slider: "slider",
+  switch: "switch",
+  tabList: "tablist",
+  textInput: "textbox",
+  tooltip: "tooltip",
+  window: "region",
+};
+const finite = (n) => typeof n === "number" && Number.isFinite(n);
+const numbers = (v, n) => Array.isArray(v) && v.length === n && v.every(finite);
+const text = (v, max = 4096) => (typeof v === "string" ? v.slice(0, max) : "");
+
+// `layer` covers the game view; the pointer is read where `area` takes it.
+// `act` gets each request the screen reader mirror makes, as JSON.
+export function interfaceLayer(layer, area, act, signal) {
+  loadFont();
+  const canvas = document.createElement("canvas");
+  canvas.setAttribute("aria-hidden", "true");
+  canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none";
+  const mirror = document.createElement("div");
+  mirror.style.cssText = "position:absolute;inset:0;overflow:hidden;opacity:0;pointer-events:none";
+  layer.replaceChildren(canvas, mirror);
+  const context = canvas.getContext("2d");
+
+  // A press between two frames still reaches the core as one frame held.
+  let x = 0,
+    y = 0,
+    inside = false,
+    down = false,
+    pressed = false;
+  function move(event) {
+    // In the layer's own CSS pixels, should a page scale it.
+    const box = layer.getBoundingClientRect();
+    x = ((event.clientX - box.left) * layer.clientWidth) / (box.width || 1);
+    y = ((event.clientY - box.top) * layer.clientHeight) / (box.height || 1);
+    inside = x >= 0 && y >= 0 && x < layer.clientWidth && y < layer.clientHeight;
+  }
+  const options = { signal, passive: true };
+  area.addEventListener("pointermove", move, options);
+  area.addEventListener(
+    "pointerdown",
+    (event) => {
+      move(event);
+      if (event.button === 0 && inside) down = pressed = true;
+    },
+    options,
+  );
+  window.addEventListener(
+    "pointerup",
+    (event) => {
+      if (event.button === 0) down = false;
+    },
+    options,
+  );
+  window.addEventListener("pointercancel", () => (down = false), options);
+  area.addEventListener(
+    "pointerleave",
+    (event) => {
+      if (event.pointerType !== "mouse" || !down) inside = false;
+    },
+    options,
+  );
+
+  const nodes = new Map();
+  let scale = 1,
+    latest = null;
+  function request(action, id, data) {
+    act(JSON.stringify(data === undefined ? { action, targetNode: id } : { action, targetNode: id, data }));
+  }
+  function element(id, role) {
+    const tag = role === "button" || role === "switch" ? "button" : role === "textInput" ? "input" : role === "slider" ? "input" : "div";
+    let el = nodes.get(id);
+    if (el?.localName === tag && el.dataset.role === role) return el;
+    el = document.createElement(tag);
+    el.dataset.role = role;
+    if (tag === "button") el.type = "button";
+    if (role === "slider") el.type = "range";
+    if (tag === "button") el.addEventListener("click", () => request("click", id));
+    if (role === "textInput") el.addEventListener("change", () => request("setValue", id, { value: el.value.slice(0, 4096) }));
+    if (role === "slider")
+      el.addEventListener("input", () => {
+        const value = Number(el.value);
+        if (Number.isFinite(value)) request("setValue", id, { numericValue: value });
+      });
+    el.addEventListener("focus", () => request("focus", id));
+    nodes.set(id, el);
+    return el;
+  }
+  function access(tree) {
+    if (!tree || !Array.isArray(tree.nodes) || tree.nodes.length > 4096) return;
+    const parsed = new Map();
+    for (const pair of tree.nodes) {
+      if (!Array.isArray(pair) || typeof pair[0] !== "string" || !pair[1] || typeof pair[1] !== "object") continue;
+      parsed.set(pair[0], pair[1]);
+    }
+    const seen = new Set();
+    function build(id, parent, depth) {
+      const node = parsed.get(id);
+      if (!node || seen.has(id) || depth > 64) return;
+      seen.add(id);
+      const role = typeof node.role === "string" ? node.role : "genericContainer";
+      const props = node.properties && typeof node.properties === "object" ? node.properties : {};
+      const el = element(id, role);
+      const aria = ROLES[role];
+      if (aria && el.localName === "div") el.setAttribute("role", aria);
+      const label = text(props.label) || (role === "label" ? text(props.value) : "") || text(props.description);
+      if (label) el.setAttribute("aria-label", label);
+      else el.removeAttribute("aria-label");
+      if (role === "label" && label) el.textContent = label;
+      const flags = finite(node.flags) ? node.flags : 0;
+      el.toggleAttribute("disabled", !!(flags & DISABLED) && el.localName !== "div");
+      el.setAttribute("aria-disabled", String(!!(flags & DISABLED)));
+      if (flags & MODAL) el.setAttribute("aria-modal", "true");
+      if (props.toggled !== undefined) el.setAttribute("aria-checked", String(props.toggled === "true" || props.toggled === true));
+      if (typeof props.expanded === "boolean") el.setAttribute("aria-expanded", String(props.expanded));
+      if (role === "textInput") {
+        if (document.activeElement !== el) el.value = text(props.value);
+        el.placeholder = text(props.placeholder, 200);
+      }
+      if (role === "slider" || role === "progressIndicator") {
+        const [min, max, value, step] = [props.minNumericValue, props.maxNumericValue, props.numericValue, props.numericValueStep];
+        if (el.localName === "input") {
+          if (finite(min)) el.min = min;
+          if (finite(max)) el.max = max;
+          el.step = finite(step) && step > 0 ? step : "any";
+          if (finite(value) && document.activeElement !== el) el.value = value;
+        } else if (finite(value)) el.setAttribute("aria-valuenow", value);
+      }
+      const actions = finite(node.actions) ? node.actions : 0;
+      if (el.localName === "div") {
+        if (actions & CLICK) el.tabIndex = 0;
+        else el.removeAttribute("tabindex");
+        el.onclick = actions & CLICK ? () => request("click", id) : null;
+        el.onkeydown =
+          actions & (INCREMENT | DECREMENT)
+            ? (event) => {
+                if (event.key === "ArrowUp" || event.key === "ArrowRight") request("increment", id);
+                if (event.key === "ArrowDown" || event.key === "ArrowLeft") request("decrement", id);
+              }
+            : null;
+      }
+      const b = props.bounds;
+      if (b && [b.x0, b.y0, b.x1, b.y1].every(finite)) {
+        el.style.cssText = `position:absolute;left:${b.x0 / scale}px;top:${b.y0 / scale}px;width:${(b.x1 - b.x0) / scale}px;height:${(b.y1 - b.y0) / scale}px;margin:0;padding:0`;
+      }
+      parent.append(el);
+      const children = Array.isArray(props.children) ? props.children : [];
+      for (const child of children) if (typeof child === "string") build(child, el.localName === "div" ? el : parent, depth + 1);
+    }
+    const root = tree.tree && typeof tree.tree.root === "string" ? tree.tree.root : tree.nodes[0]?.[0];
+    const keep = document.createDocumentFragment();
+    build(root, keep, 0);
+    for (const [id, el] of nodes) if (!seen.has(id)) nodes.delete(id);
+    const focused = mirror.contains(document.activeElement);
+    mirror.replaceChildren(keep);
+    if (focused && typeof tree.focus === "string") nodes.get(tree.focus)?.focus({ preventScroll: true });
+  }
+
+  function paint(items) {
+    const ctx = context;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    let clips = 0;
+    for (const item of items) {
+      if (!Array.isArray(item)) continue;
+      const [kind, t, size] = item;
+      if (kind === "c" && numbers(t, 4)) {
+        const [cx, cy, cw, ch] = t;
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.beginPath();
+        const far = 1e6;
+        ctx.rect(item[2] ? cx : -far, item[3] ? cy : -far, item[2] ? cw : 2 * far, item[3] ? ch : 2 * far);
+        ctx.clip();
+        clips++;
+        continue;
+      }
+      if (kind === "u") {
+        if (clips) {
+          ctx.restore();
+          clips--;
+        }
+        continue;
+      }
+      if (!numbers(t, 6) || !numbers(size, 2)) continue;
+      const [w, h] = size;
+      ctx.setTransform(t[0], t[1], t[2], t[3], t[4], t[5]);
+      if (kind === "r") {
+        const [, , , fill, radius, border, line, shadow] = item;
+        const r = finite(radius) ? Math.max(0, Math.min(radius, w / 2, h / 2)) : 0;
+        ctx.save();
+        if (Array.isArray(shadow) && numbers(shadow.slice(1), 3)) {
+          ctx.shadowColor = text(shadow[0], 64);
+          ctx.shadowOffsetX = shadow[1];
+          ctx.shadowOffsetY = shadow[2];
+          ctx.shadowBlur = shadow[3];
+        }
+        ctx.beginPath();
+        ctx.roundRect(-w / 2, -h / 2, w, h, r);
+        ctx.fillStyle = text(fill, 64);
+        ctx.fill();
+        ctx.restore();
+        if (finite(border) && border > 0) {
+          const half = border / 2;
+          ctx.beginPath();
+          ctx.roundRect(-w / 2 + half, -h / 2 + half, Math.max(0, w - border), Math.max(0, h - border), Math.max(0, r - half));
+          ctx.lineWidth = border;
+          ctx.strokeStyle = text(line, 64);
+          ctx.stroke();
+        }
+      } else if (kind === "i") {
+        // Pictures aren't sent to the page yet: their tint marks the place.
+        ctx.fillStyle = text(item[4], 64);
+        ctx.globalAlpha = 0.35;
+        ctx.fillRect(-w / 2, -h / 2, w, h);
+        ctx.globalAlpha = 1;
+      } else if (kind === "t" && Array.isArray(item[3]) && Array.isArray(item[4])) {
+        const looks = item[4];
+        for (const seg of item[3]) {
+          if (!Array.isArray(seg) || typeof seg[0] !== "string" || !numbers(seg.slice(2), 3)) continue;
+          const look = Array.isArray(looks[seg[1]]) ? looks[seg[1]] : ["rgba(255,255,255,1)", false, false];
+          ctx.font = `${look[2] ? "italic " : ""}${look[1] ? "bold " : ""}${seg[4]}px "${FONT}", monospace`;
+          ctx.fillStyle = text(look[0], 64);
+          ctx.fillText(seg[0].slice(0, 4096), -w / 2 + seg[2], -h / 2 + seg[3]);
+        }
+      }
+    }
+    while (clips--) ctx.restore();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  return {
+    // The game's view in CSS pixels, with the device pixel ratio.
+    viewport() {
+      return [layer.clientWidth, layer.clientHeight, devicePixelRatio || 1];
+    },
+    // `[x, y, down, inside]` in CSS pixels over the view.
+    pointer() {
+      const held = down || pressed;
+      pressed = false;
+      return [x, y, held, inside];
+    },
+    // A frame's `{scale, items, access}` from the core, as JSON. Answers
+    // false for anything that isn't one.
+    draw(json) {
+      if (typeof json !== "string" || json.length > 1024 * 1024) return false;
+      let frame;
+      try {
+        frame = JSON.parse(json);
+      } catch {
+        return false;
+      }
+      if (!frame || typeof frame !== "object" || Array.isArray(frame) || !Array.isArray(frame.items ?? [])) return false;
+      scale = finite(frame.scale) && frame.scale > 0 ? frame.scale : devicePixelRatio || 1;
+      const [w, h] = [layer.clientWidth, layer.clientHeight].map((n) => Math.max(1, Math.round(n * scale)));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      paint(frame.items ?? []);
+      access(frame.access);
+      // The first frames may beat the font; draw the latest again once it loads.
+      if (!fontReady) {
+        latest = frame.items ?? [];
+        font.then(() => {
+          if (!signal?.aborted && latest) paint(latest);
+          latest = null;
+        });
+      }
+      return true;
+    },
+    clear() {
+      latest = null;
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      nodes.clear();
+      mirror.replaceChildren();
+    },
+  };
+}

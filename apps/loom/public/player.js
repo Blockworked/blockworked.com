@@ -4,7 +4,7 @@ import { gameTouches, hasOrbit } from "./touch.js";
 import { gameAudio } from "./audio.js";
 import { padRumble, padSample } from "./gamepad.js";
 import { withLegacySkin, playbackScenes, prepareViews, sceneBounds } from "./playback.js";
-import { showInterface } from "./interface-preview.js";
+import { interfaceLayer } from "./interface-paint.js";
 import { bubbleStyle, speechSheet } from "./speech.js";
 
 // A game's saved variables stay in this browser, every slot in one entry.
@@ -286,7 +286,6 @@ export function playerView(container, project, signal, fail, onClick) {
       if (previous) touches?.clear();
       speech.replaceChildren();
       framing = sceneBounds(scene.world.mode === "ThreeD" ? [] : scene.actors);
-      showInterface(overlay, scene.world.interface);
       previous = scene;
     }
     if (meshes?.length) renderer.pluginMeshes?.(meshes);
@@ -364,8 +363,11 @@ export function playerView(container, project, signal, fail, onClick) {
   // Under the interface, as desktop's weather nodes are.
   const weather = document.createElement("canvas");
   weather.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none";
+  // The game's screens, as the player's UI core lays them out.
   const overlay = document.createElement("div");
-  overlay.style.cssText = "position:absolute;inset:0";
+  overlay.style.cssText = "position:absolute;inset:0;pointer-events:none";
+  const acts = [];
+  const ui = interfaceLayer(overlay, root, (json) => acts.length < 32 && acts.push(json), signal);
   const chrome = document.createElement("div");
   chrome.style.cssText = "position:absolute;inset:0;pointer-events:none";
   for (const edge of ["top", "bottom", "inset"]) {
@@ -389,6 +391,9 @@ export function playerView(container, project, signal, fail, onClick) {
     orbit: () => touches?.orbit(),
     sample: () => touches?.sample(renderer, center, zoom),
     viewport: () => [canvas.clientWidth, canvas.clientHeight],
+    ui,
+    // What the screen reader mirror asked for since the last frame.
+    takeActs: () => acts.splice(0),
   };
 }
 
@@ -471,9 +476,10 @@ export async function playShared(container, project, signal, online, onFailure, 
     const actor = clicked;
     clicked = undefined;
     const touch = sample();
+    const ui = { uiViewport: view.ui.viewport(), uiPointer: view.ui.pointer(), uiActs: view.takeActs() };
     return online
-      ? { actor, seconds, touch, keys: online.keys(), guestKeys: online.guestKeys(), viewport: view.viewport() }
-      : { actor, seconds, touch, orbit: view.orbit(), keys: [...keys], locked: held(), pad: JSON.stringify(padSample()), mouse: mouse.sample(), viewport: view.viewport() };
+      ? { actor, seconds, touch, keys: online.keys(), guestKeys: online.guestKeys(), viewport: view.viewport(), ...ui }
+      : { actor, seconds, touch, orbit: view.orbit(), keys: [...keys], locked: held(), pad: JSON.stringify(padSample()), mouse: mouse.sample(), viewport: view.viewport(), ...ui };
   }
   // A stalled VM cannot queue work. Only one frame is allowed in flight.
   function tick(now) {
@@ -492,6 +498,7 @@ export async function playShared(container, project, signal, online, onFailure, 
       )
         return fail();
       if (data.pointerLock !== undefined && typeof data.pointerLock !== "boolean") return fail();
+      if (data.interface !== undefined && !view.ui.draw(data.interface)) return fail();
       if (data.saves !== undefined && (typeof data.saves !== "string" || data.saves.length > SAVE_BYTES))
         return fail();
       if (data.meshes !== undefined && !pluginMeshes(data.meshes)) return fail();

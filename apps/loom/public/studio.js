@@ -209,6 +209,20 @@ async function startPreview(project, tracing) {
     click(id) {
       if (id) vm.click(id);
     },
+    // The game's screens: the view and pointer before a step, the mirror's
+    // requests, and after it the paint as JSON when anything changed.
+    ui(viewport, pointer, acts = []) {
+      vm.setUiViewport?.(...viewport);
+      for (const act of acts.slice(0, 32)) {
+        try {
+          vm.uiAct?.(act);
+        } catch {}
+      }
+      vm.uiPointer?.(...pointer);
+    },
+    interface() {
+      return vm.interface?.();
+    },
     // Mesh changes the game's plugins made since the last call.
     pluginMeshes() {
       for (const line of JSON.parse(vm.takeLog?.() ?? "[]").slice(0, 32)) console.warn("Game:", line);
