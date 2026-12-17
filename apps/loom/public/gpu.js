@@ -9,6 +9,10 @@ import { library, unpack } from "./model-data.js";
 const atlasWidth = 4096;
 // Keep all 24 bits of address precision when a sheet starts past 16 megapixels.
 const address = (n) => (n < 16777216 ? n : 16777215 - n);
+// Blockloom's smoke puffs: at most 16, each a 64 by 64 grid in one atlas
+// row after the sprites, rewritten as they drift.
+const smokeRows = 16;
+const smokeSize = 64;
 
 function atlas(scene, previous) {
   const assets = library(scene);
@@ -39,7 +43,8 @@ function atlas(scene, previous) {
     area += width * height;
   }
   if (area > totalArea) throw Error("Sprite budget exceeded. Remove unused images.");
-  const height = Math.max(1, Math.ceil(area / atlasWidth));
+  const smokeRow = Math.ceil(area / atlasWidth);
+  const height = smokeRow + smokeRows;
   const data = new Uint8Array(atlasWidth * height * 4);
   for (const [id, { offset, width, height }] of offsets) {
     const { pixels } = assets[id];
@@ -51,7 +56,7 @@ function atlas(scene, previous) {
       }
     } else data.set(unpack(pixels, Uint8Array), offset * 4);
   }
-  return { offsets, data, height, rigs };
+  return { offsets, data, height, rigs, smokeRow };
 }
 
 function coordinates(a, atlas, index, frame = 0) {
@@ -74,46 +79,100 @@ function coordinates(a, atlas, index, frame = 0) {
 
 // Blockloom 2D. World and clip space use +Y up, with positive Z rotation counterclockwise.
 // The same geometry drives picking, the editor and play. No project code or paths enter shaders.
-function shapes(scene) {
+// A Sprite's order adds 0.01 a step, and Y-sort at most 0.004 either way
+// among actors sharing a depth and order, lower on screen in front, as on
+// the desktop.
+function ySort(visible) {
+  const groups = new Map();
+  for (const a of visible) {
+    if (!a.sprite?.y_sort || !Number.isFinite(a.y)) continue;
+    const key = a.depth + 0 + "/" + a.sprite.order;
+    groups.get(key)?.push(a) ?? groups.set(key, [a]);
+  }
+  for (const members of groups.values()) {
+    const heights = [...new Set(members.map((a) => a.y + 0))].sort((p, q) => q - p);
+    if (heights.length < 2) continue;
+    const step = 0.008 / (heights.length - 1);
+    for (const a of members) a.depth += -0.004 + heights.indexOf(a.y + 0) * step;
+  }
+  for (const a of visible) if (a.sprite) a.depth += Math.max(-40, Math.min(40, a.sprite.order)) * 0.01;
+}
+function shape(actor) {
+  let placement, visual, render, rig, sprite, parallax;
+  for (const c of actor.components) {
+    if (c.component === "Animation") rig = c.animation.rig;
+    if (c.component === "Place") placement = c.placement;
+    if (c.component === "Look") visual = c.visual;
+    if (c.component === "Render") render = c;
+    if (c.component === "Sprite") sprite = c.sprite;
+    if (c.component === "Parallax") parallax = c.parallax;
+  }
+  if (!placement || render?.visible === false || !visual) return;
+  const circle = visual.shape === "Circle";
+  const map = visual.tilemap;
+  if (!map && !circle && visual.shape !== "Rect" && visual.shape !== "Image") return;
+  const [x, y, z] = placement.position;
+  const angle = (placement.rotation[2] * Math.PI) / 180;
+  const [sx, sy] = placement.stretch ?? [1, 1];
+  const size = map ? mapSize(map) : visual.size;
+  // A running sprite pop squashes and stretches the drawn size only.
+  const [px, py] = actor.pop ?? [1, 1];
+  const w = (circle ? visual.radius : size[0] / 2) * Math.abs(sx * placement.scale) * px;
+  const h = (circle ? visual.radius : size[1] / 2) * Math.abs(sy * placement.scale) * py;
+  if (!(w > 0 && h > 0)) return;
+  return {
+    actor,
+    rig,
+    x,
+    y,
+    w,
+    h,
+    c: Math.cos(angle),
+    s: Math.sin(angle),
+    circle,
+    depth: z + (render?.layer ?? 0),
+    color: visual.color ?? "#FFFFFF",
+    image: visual.path,
+    map,
+    placement,
+    flipX: map ? 1 : Math.sign(sx * placement.scale) * (sprite?.flip_x ? -1 : 1),
+    flipY: map ? 1 : Math.sign(sy * placement.scale) * (sprite?.flip_y ? -1 : 1),
+    sprite,
+    parallax,
+  };
+}
+
+/** Everything drawn, back to front. A Blockloom trail's ghost copies its
+ * actor where it stood, or the last seen copy of an actor since deleted
+ * (`known`), and draws just behind what it copies. */
+function shapes(scene, known) {
   const visible = [];
   for (const actor of scene.actors) {
-    let placement, visual, render, rig;
-    for (const c of actor.components) {
-      if (c.component === "Animation") rig = c.animation.rig;
-      if (c.component === "Place") placement = c.placement;
-      if (c.component === "Look") visual = c.visual;
-      if (c.component === "Render") render = c;
-    }
-    if (!placement || render?.visible === false || !visual) continue;
-    const circle = visual.shape === "Circle";
-    const map = visual.tilemap;
-    if (!map && !circle && visual.shape !== "Rect" && visual.shape !== "Image") continue;
-    const [x, y, z] = placement.position;
-    const angle = (placement.rotation[2] * Math.PI) / 180;
-    const [sx, sy] = placement.stretch ?? [1, 1];
-    const size = map ? mapSize(map) : visual.size;
-    const w = (circle ? visual.radius : size[0] / 2) * Math.abs(sx * placement.scale);
-    const h = (circle ? visual.radius : size[1] / 2) * Math.abs(sy * placement.scale);
-    if (!(w > 0 && h > 0)) continue;
-    visible.push({
-      actor,
-      rig,
-      x,
-      y,
-      w,
-      h,
-      c: Math.cos(angle),
-      s: Math.sin(angle),
-      circle,
-      depth: z + (render?.layer ?? 0),
-      color: visual.color ?? "#FFFFFF",
-      image: visual.path,
-      map,
-      placement,
-      flipX: map ? 1 : Math.sign(sx * placement.scale),
-      flipY: map ? 1 : Math.sign(sy * placement.scale),
-    });
+    const item = shape(actor);
+    if (item) visible.push(item);
   }
+  ySort(visible);
+  for (const g of scene.ghosts ?? []) {
+    const [of, x, y, z, angle, scale, sx, sy, frame, clip, alpha, color] = g;
+    const source = known?.get(of) ?? scene.actors.find((a) => a.id === of);
+    if (!source) continue;
+    const placement = { position: [x, y, z], rotation: [0, 0, angle], scale, stretch: [sx, sy, 1] };
+    const item = shape({
+      id: source.id,
+      components: source.components.map((c) => (c.component === "Place" ? { component: "Place", placement } : c)),
+      sprite: frame < 0 ? undefined : frame,
+      spriteClip: clip < 0 ? undefined : clip,
+    });
+    if (!item || item.rig) continue;
+    item.depth -= 1e-4;
+    item.parallax = undefined;
+    item.ghost = { alpha, color };
+    visible.push(item);
+  }
+  // Desktop draws a puff as a sprite four radii across, its foot where it
+  // was puffed, at the puff's depth.
+  for (const [index, [, x, y, z, radius]] of (scene.smoke?.list ?? []).entries())
+    visible.push({ smoke: index, x, y: y + radius, w: radius * 2, h: radius * 2, c: 1, s: 0, circle: false, depth: z });
   return visible.sort((a, b) => a.depth - b.depth);
 }
 
@@ -121,6 +180,7 @@ export function pickActor(scene, x, y) {
   const items = shapes(scene);
   for (let i = items.length - 1; i >= 0; i--) {
     const a = items[i];
+    if (a.ghost || a.smoke !== undefined) continue;
     const dx = x - a.x,
       dy = y - a.y;
     const u = (a.c * dx + a.s * dy) / a.w;
@@ -140,6 +200,44 @@ function rgb(hex) {
   return [((value >>> 16) & 255) / 255, ((value >>> 8) & 255) / 255, (value & 255) / 255];
 }
 
+const mix = (from, to, t) => from.map((v, i) => v + (to[i] - v) * t);
+// A lightning flash `[level, pulse, color]` washes the background towards its
+// color in linear light, as desktop's `flash_environment` does.
+export function flashed(background, flash) {
+  if (!flash) return background;
+  const [level, pulse, color] = flash;
+  const wash = Math.min(1, Math.max(0, level * Math.min(pulse / 6, 1) * 0.6));
+  const linear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const encode = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+  return mix(background.map(linear), rgb(color).map(linear), wash).map(encode);
+}
+// Rust's round: halves away from zero.
+const round = (v) => Math.sign(v) * Math.round(Math.abs(v));
+
+/** Where a Blockloom parallax layer draws against the camera, as desktop's
+ * ParallaxSpec::drawn_at with the camera as both how far it has moved and
+ * where it is, plus the neighbour copies a wrapped axis repeats into and how
+ * far the layer fades towards the background. */
+export function parallaxLayer(a, camera) {
+  const { scroll, wrap, dim } = a.parallax;
+  const size = [a.w * 2, a.h * 2];
+  const at = [a.x, a.y].map((authored, axis) => {
+    let v = authored + camera[axis] * (1 - scroll[axis]);
+    if (wrap[axis] && size[axis] > 1e-3) v -= size[axis] * round((v - camera[axis]) / size[axis]);
+    return v;
+  });
+  const copies = [at];
+  for (let j = -1; j <= 1; j++)
+    for (let i = -1; i <= 1; i++)
+      if ((i || j) && (wrap[0] || !i) && (wrap[1] || !j)) {
+        const u = i * size[0],
+          v = j * size[1];
+        copies.push([at[0] + u * a.c - v * a.s, at[1] + v * a.c + u * a.s]);
+      }
+  const far = (Math.abs(1 - scroll[0]) + Math.abs(1 - scroll[1])) / 2;
+  return { copies, dim: Math.min(1, Math.max(0, dim * Math.min(far, 1))) };
+}
+
 // Each instance carries a center, half extents, rotation, shape, stroke, color and projection.
 const sizes = [4, 4, 4, 2, 4, 4];
 const stride = sizes.reduce((a, b) => a + b);
@@ -151,7 +249,12 @@ const axes = [
 ];
 
 const none = [0, 0, 0, 0];
-class Batch {
+// A previous cell of [1, 0, 0, 0] multiplies a texture by the color and
+// opacity: a parallax dim or a trail's ghost.
+const tinted = [1, 0, 0, 0];
+// Samples between texels, as desktop's smoke sprite does.
+const smooth = [2, 0, 0, 0];
+export class Batch {
   data = new Float32Array(stride * 256);
 
   add(x, y, w, h, c, s, circle, line, color, opacity, uv = none, previous = none) {
@@ -247,7 +350,7 @@ class Batch {
     }
   }
 
-  tiles(a, x, y, w, h, editing) {
+  tiles(a, x, y, w, h, editing, tint, opacity = 1) {
     const m = a.map,
       image = this.atlas.offsets.get(m.tileset);
     if (!image) return;
@@ -265,12 +368,19 @@ class Batch {
       const v = (m.height - 1 - Math.floor(i / m.width) * 2) * dy * a.flipY;
       const offset =
         image.offset + (cell % m.sheet_columns) * tw + Math.floor(cell / m.sheet_columns) * th * image.width;
-      this.add(...pos(u, v), dx, dy, a.c, a.s, -1, 0, selectedInk, 1, [
-        address(offset),
-        image.width,
-        tw * a.flipX,
-        th * a.flipY,
-      ]);
+      this.add(
+        ...pos(u, v),
+        dx,
+        dy,
+        a.c,
+        a.s,
+        -1,
+        0,
+        tint ?? selectedInk,
+        opacity,
+        [address(offset), image.width, tw * a.flipX, th * a.flipY],
+        tint ? tinted : none,
+      );
     }
     if (editing) {
       const ink = [0.65, 0.76, 0.86];
@@ -283,7 +393,24 @@ class Batch {
     }
   }
 
-  fill(scene, { center = [0, 0], zoom = 1, grid, selected, painting }, width, height) {
+  /** Writes the puffs' grey and alpha into the atlas's smoke rows when they
+   * or the atlas change; `smokeDirty` asks the device to upload them. */
+  smoke(smoke) {
+    if (smoke === this.smokeShown && this.atlas === this.smokeAtlas) return;
+    this.smokeShown = smoke;
+    this.smokeAtlas = this.atlas;
+    const start = this.atlas.smokeRow * atlasWidth * 4;
+    const rows = this.atlas.data.subarray(start, start + smokeRows * atlasWidth * 4);
+    rows.fill(0);
+    const alpha = smoke?.alpha ?? [];
+    for (let i = 0; i < alpha.length; i++) {
+      rows[i * 4] = rows[i * 4 + 1] = rows[i * 4 + 2] = 100;
+      rows[i * 4 + 3] = alpha[i];
+    }
+    this.smokeDirty = true;
+  }
+
+  fill(scene, { center = [0, 0], zoom = 1, grid, selected, painting, editing }, width, height) {
     if (!(Number.isFinite(zoom) && zoom > 0)) throw new Error("Invalid zoom: reset the view");
     if (!this.atlas || this.resources !== scene.plugin_resources || this.actors !== scene.actors) {
       this.actors = scene.actors;
@@ -293,46 +420,65 @@ class Batch {
     this.width = width;
     this.height = height;
     this.count = 0;
-    this.background = rgb(scene.world.background);
+    this.background = flashed(rgb(scene.world.background), scene.flash);
     if (grid) this.grid(zoom, center);
     let outline;
-    for (const a of shapes(scene)) {
-      const x = (a.x - center[0]) * zoom,
-        y = (a.y - center[1]) * zoom;
-      const w = a.w * zoom,
-        h = a.h * zoom;
-      if (
-        !a.rig &&
-        (Math.abs(x) > width / 2 + Math.abs(a.c) * w + Math.abs(a.s) * h + 2 ||
-          Math.abs(y) > height / 2 + Math.abs(a.s) * w + Math.abs(a.c) * h + 2)
-      )
-        continue;
-      const fade = a.actor.spriteFade;
-      if (a.rig) this.skeleton(a, x, y, w, h);
-      else if (a.map) this.tiles(a, x, y, w, h, painting && selected === a.actor.id);
-      else
-        this.add(
-          x,
-          y,
-          w,
-          h,
-          a.c,
-          a.s,
-          a.circle,
-          0,
-          rgb(a.color),
-          fade?.[2] ?? 1,
-          a.image
-            ? coordinates(
-                a,
-                this.atlas,
-                a.actor.spriteClip ?? (a.actor.sprite === undefined ? undefined : 0),
-                a.actor.sprite,
-              )
-            : undefined,
-          a.image && fade ? coordinates(a, this.atlas, fade[0], fade[1]) : undefined,
-        );
-      if (a.actor.id === selected) outline = [x, y, w, h, a.c, a.s, a.circle];
+    // Keep a deleted actor's look while its trail's ghosts fade.
+    const known = new Map(scene.actors.map((a) => [a.id, a]));
+    for (const [of] of scene.ghosts ?? []) if (!known.has(of) && this.seen?.has(of)) known.set(of, this.seen.get(of));
+    this.seen = known;
+    this.smoke(scene.smoke);
+    for (const a of shapes(scene, known)) {
+      // Desktop's editor shows parallax layers where they stand.
+      const layer = a.parallax && !editing ? parallaxLayer(a, center) : undefined;
+      const dim = layer?.dim ?? 0;
+      for (const [index, [wx, wy]] of (layer?.copies ?? [[a.x, a.y]]).entries()) {
+        const x = (wx - center[0]) * zoom,
+          y = (wy - center[1]) * zoom;
+        const w = a.w * zoom,
+          h = a.h * zoom;
+        if (
+          !a.rig &&
+          (Math.abs(x) > width / 2 + Math.abs(a.c) * w + Math.abs(a.s) * h + 2 ||
+            Math.abs(y) > height / 2 + Math.abs(a.s) * w + Math.abs(a.c) * h + 2)
+        )
+          continue;
+        if (a.smoke !== undefined) {
+          const row = address((this.atlas.smokeRow + a.smoke) * atlasWidth);
+          this.add(x, y, w, h, 1, 0, false, 0, [1, 1, 1], 1, [row, smokeSize, smokeSize, smokeSize], smooth);
+          continue;
+        }
+        const fade = a.actor.spriteFade;
+        // Desktop mixes a flat color, or the white a texture multiplies, towards the background.
+        // A ghost takes its trail's color at its own fading alpha.
+        const tint = a.ghost ? rgb(a.ghost.color) : dim > 0 ? mix([1, 1, 1], this.background, dim) : undefined;
+        const opacity = a.ghost ? a.ghost.alpha : (fade?.[2] ?? 1);
+        if (a.rig) this.skeleton(a, x, y, w, h);
+        else if (a.map) this.tiles(a, x, y, w, h, painting && selected === a.actor.id, tint, opacity);
+        else
+          this.add(
+            x,
+            y,
+            w,
+            h,
+            a.c,
+            a.s,
+            a.circle,
+            0,
+            a.image ? (tint ?? rgb(a.color)) : a.ghost ? tint : mix(rgb(a.color), this.background, dim),
+            opacity,
+            a.image
+              ? coordinates(
+                  a,
+                  this.atlas,
+                  a.actor.spriteClip ?? (a.actor.sprite === undefined ? undefined : 0),
+                  a.actor.sprite,
+                )
+              : undefined,
+            a.image && fade ? coordinates(a, this.atlas, fade[0], fade[1]) : tint && a.image ? tinted : undefined,
+          );
+        if (a.actor.id === selected && !index && !a.ghost) outline = [x, y, w, h, a.c, a.s, a.circle];
+      }
     }
     if (outline) this.add(...outline, 1, selectedInk, 1);
   }
@@ -358,12 +504,22 @@ struct Vertex {
   return Vertex(vec4f((rect.xy + rotated) * projection, 0.0, 1.0), p, vec4f(rect.zw, style.zw), color, uv,previous);
 }
 
-fn sampleCell(uv:vec4f, p:vec2f) -> vec4f {
-    let dim=abs(uv.zw);
-    let texel=clamp(floor(dim*0.5+p*uv.zw*vec2f(0.5,-0.5)),vec2f(0.),dim-1.);
+fn texelAt(uv:vec4f, at:vec2f) -> vec4f {
+    let texel=clamp(at,vec2f(0.),abs(uv.zw)-1.);
     let base=i32(uv.x);
     let index=u32(select(base,16777215-base,base<0)) + u32(texel.x) + u32(texel.y)*u32(uv.y);
     return textureLoad(sprites,vec2u(index%4096u,index/4096u),0);
+}
+fn sampleCell(uv:vec4f, p:vec2f) -> vec4f {
+    return texelAt(uv,floor(abs(uv.zw)*0.5+p*uv.zw*vec2f(0.5,-0.5)));
+}
+fn sampleSmooth(uv:vec4f, p:vec2f) -> vec4f {
+    let at=abs(uv.zw)*0.5+p*uv.zw*vec2f(0.5,-0.5)-0.5;
+    let t=floor(at);
+    let f=at-t;
+    let below=mix(texelAt(uv,t),texelAt(uv,t+vec2f(1.,0.)),f.x);
+    let above=mix(texelAt(uv,t+vec2f(0.,1.)),texelAt(uv,t+vec2f(1.,1.)),f.x);
+    return mix(below,above,f.y);
 }
 @fragment fn fragment(v: Vertex) -> @location(0) vec4f {
   let edge = abs(v.local) - v.shape.xy;
@@ -378,12 +534,14 @@ fn sampleCell(uv:vec4f, p:vec2f) -> vec4f {
     let p=v.local/v.shape.xy;
     ink=sampleCell(v.uv,p);
     if(v.shape.z < -1.5){ ink *= v.color; }
+    else if(v.previous.x>1.5){ ink=sampleSmooth(v.uv,p); }
     else if(v.previous.y>0.){
       let old=sampleCell(v.previous,p);
       let weights=vec2f((1.-v.color.a)*ink.a,v.color.a*old.a);
       let alpha=weights.x+weights.y;
       ink=vec4f((ink.rgb*weights.x+old.rgb*weights.y)/max(alpha,0.000001),alpha);
     }
+    else if(v.previous.x>0.5){ ink*=v.color; }
   }
   return vec4f(ink.rgb, ink.a * coverage);
 }
@@ -443,6 +601,15 @@ async function webGPU(canvas, adapter, fail) {
             layout: pipeline.getBindGroupLayout(0),
             entries: [{ binding: 0, resource: texture.createView() }],
           });
+        }
+        if (batch.smokeDirty) {
+          batch.smokeDirty = false;
+          device.queue.writeTexture(
+            { texture, origin: [0, current.smokeRow] },
+            current.data,
+            { offset: current.smokeRow * atlasWidth * 4, bytesPerRow: atlasWidth * 4 },
+            [atlasWidth, smokeRows],
+          );
         }
         if (!buffer || buffer.size < batch.data.byteLength) {
           buffer?.destroy();
@@ -518,12 +685,22 @@ in vec2 local;
 in vec4 shape;
 in vec4 color;
 out vec4 outputColor;
-vec4 sampleCell(vec4 coords, vec2 p) {
-    vec2 dim=abs(coords.zw);
-    vec2 texel=clamp(floor(dim*0.5 + p*coords.zw*vec2(0.5,-0.5)),vec2(0.),dim-1.);
+vec4 texelAt(vec4 coords, vec2 at) {
+    vec2 texel=clamp(at,vec2(0.),abs(coords.zw)-1.);
     int base=int(coords.x);
     int index=(base<0 ? 16777215-base : base)+int(texel.x)+int(texel.y)*int(coords.y);
     return texelFetch(sprites,ivec2(index%4096,index/4096),0);
+}
+vec4 sampleCell(vec4 coords, vec2 p) {
+    return texelAt(coords,floor(abs(coords.zw)*0.5 + p*coords.zw*vec2(0.5,-0.5)));
+}
+vec4 sampleSmooth(vec4 coords, vec2 p) {
+    vec2 at=abs(coords.zw)*0.5 + p*coords.zw*vec2(0.5,-0.5) - 0.5;
+    vec2 t=floor(at);
+    vec2 f=at-t;
+    vec4 below=mix(texelAt(coords,t),texelAt(coords,t+vec2(1.,0.)),f.x);
+    vec4 above=mix(texelAt(coords,t+vec2(0.,1.)),texelAt(coords,t+vec2(1.,1.)),f.x);
+    return mix(below,above,f.y);
 }
 void main() {
   vec2 edge = abs(local) - shape.xy;
@@ -538,12 +715,14 @@ void main() {
     vec2 p=local/shape.xy;
     ink=sampleCell(uv,p);
     if(shape.z < -1.5) { ink *= color; }
+    else if(previous.x>1.5) { ink=sampleSmooth(uv,p); }
     else if(previous.y>0.) {
       vec4 old=sampleCell(previous,p);
       vec2 weights=vec2((1.-color.a)*ink.a,color.a*old.a);
       float alpha=weights.x+weights.y;
       ink=vec4((ink.rgb*weights.x+old.rgb*weights.y)/max(alpha,0.000001),alpha);
     }
+    else if(previous.x>0.5) { ink *= color; }
   }
   outputColor = vec4(ink.rgb, ink.a * coverage);
 }`;
@@ -607,6 +786,21 @@ function webGL(canvas, fail) {
           current.data,
         );
       }
+      if (batch.smokeDirty) {
+        batch.smokeDirty = false;
+        gl.texSubImage2D(
+          gl.TEXTURE_2D,
+          0,
+          0,
+          current.smokeRow,
+          atlasWidth,
+          smokeRows,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          current.data,
+          current.smokeRow * atlasWidth * 4,
+        );
+      }
       if (allocated < batch.data.byteLength) {
         allocated = batch.data.byteLength;
         gl.bufferData(gl.ARRAY_BUFFER, allocated, gl.DYNAMIC_DRAW);
@@ -653,7 +847,9 @@ export async function createRenderer(canvas, world) {
       const width = canvas.clientWidth,
         height = canvas.clientHeight;
       if (!width || !height) return;
-      const scale = Math.min(window.devicePixelRatio, renderer.limit / Math.max(width, height));
+      const scale =
+        Math.min(window.devicePixelRatio, renderer.limit / Math.max(width, height)) *
+        (scene.world?.render?.scale ?? 1);
       const w = Math.max(1, Math.round(width * scale)),
         h = Math.max(1, Math.round(height * scale));
       if (canvas.width !== w) canvas.width = w;

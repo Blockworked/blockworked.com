@@ -81,6 +81,15 @@ test("2D rigs use native Spine poses, blend by actor variable, and follow skin c
     row[10][0][1] = Infinity;
     assert.equal(validTransformTail(row, false), false);
   }
+  // A point may carry its stride and footfalls, as desktop measures them.
+  Object.assign(blend.points[1], { stride: 1.5, contacts: [[0.25, 0.7], [0.75, 0.2]] });
+  validateProject(project, { publish: true });
+  for (const bad of [{ stride: -1 }, { contacts: [] }, { contacts: [[0.2, 1.5]] }, { contacts: [[0.2]] }]) {
+    const point = { ...blend.points[1], ...bad };
+    blend.points[1] = point;
+    assert.throws(() => validateProject(project, { publish: true }), JSON.stringify(bad));
+    blend.points[1] = { clip: "Right", x: 1, y: 0 };
+  }
   blend.points[0].clip = "Unknown";
   assert.throws(() => validateProject(project, { publish: true }));
 });

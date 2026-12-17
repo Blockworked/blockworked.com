@@ -1,5 +1,6 @@
 import { cloudSky } from "./cloud-sky.js";
 import { denoise } from "./ray-filter.js";
+import { gradingActive, whiteBalance } from "./grading.js";
 import {
   ACESFilmicToneMapping,
   AgXToneMapping,
@@ -7,7 +8,9 @@ import {
   Color,
   HemisphereLight,
   MathUtils,
+  Matrix3,
   Vector2,
+  Vector3,
   LinearToneMapping,
   NeutralToneMapping,
   NoToneMapping,
@@ -21,6 +24,7 @@ import {
   rand,
   screenCoordinate,
   smoothstep,
+  step,
   cameraPosition,
   fog,
   luminance,
@@ -155,10 +159,30 @@ function pipeline(renderer, scene, camera, glow, byLuminance, filter) {
   const chain = new RenderPipeline(renderer);
   const saturation = uniform(1),
     contrast = uniform(1),
-    vignette = uniform(0);
+    vignette = uniform(0),
+    balance = uniform(new Matrix3()),
+    lift = uniform(new Vector3()),
+    gamma = uniform(new Vector3(1, 1, 1)),
+    gain = uniform(new Vector3(1, 1, 1)),
+    toe = uniform(0),
+    shoulder = uniform(0);
   const blur = glow ? bloom(source) : null;
   let rgb = blur ? source.rgb.add(blur.rgb) : source.rgb;
-  rgb = mix(luminance(rgb), rgb, saturation).sub(0.18).mul(contrast).add(0.18).max(0);
+  // The desktop's grade (post.wesl): white balance, contrast in log space
+  // around middle grey, lift, gain and gamma, then saturation.
+  rgb = balance.mul(rgb).max(0);
+  rgb = rgb.div(0.18).pow(vec3(contrast)).mul(0.18);
+  rgb = rgb.mul(gain).add(lift.mul(rgb.clamp(0, 1).oneMinus()));
+  rgb = rgb.max(0).pow(vec3(1).div(gamma));
+  rgb = mix(vec3(luminance(rgb)), rgb, saturation).max(0);
+  // Then the tone shape: a toe below middle grey, a shoulder above it.
+  const v = rgb.max(0);
+  const t = v.div(0.18);
+  const weight = t.mul(t).mul(t.mul(-2).add(3)).oneMinus();
+  const low = t.pow(weight.mul(toe).add(1)).mul(0.18);
+  const over = v.sub(0.18);
+  const high = over.div(over.mul(shoulder).add(1)).add(0.18);
+  rgb = mix(low, high, step(0.18, v));
   if (byLuminance) rgb = rgb.div(luminance(rgb).add(1));
   const shade = uv().sub(0.5).length().mul(1.414214).pow(2).mul(vignette).oneMinus();
   chain.outputNode = vec4(rgb.mul(shade), source.a);
@@ -170,6 +194,12 @@ function pipeline(renderer, scene, camera, glow, byLuminance, filter) {
       saturation.value = post.grading.saturation;
       contrast.value = post.grading.contrast;
       vignette.value = post.vignette_strength;
+      balance.value.fromArray(whiteBalance(post.grading));
+      lift.value.fromArray(post.grading.lift);
+      gamma.value.fromArray(post.grading.gamma);
+      gain.value.fromArray(post.grading.gain);
+      toe.value = post.tone.toe;
+      shoulder.value = post.tone.shoulder;
       if (blur) {
         blur.threshold.value = post.bloom_threshold;
         blur.strength.value = post.bloom_intensity;
@@ -214,8 +244,7 @@ export function createEnvironment(renderer, scene, camera) {
         !glow &&
         !byLuminance &&
         !post.vignette_strength &&
-        post.grading.saturation === 1 &&
-        post.grading.contrast === 1
+        !gradingActive(post)
       ) {
         fx?.dispose();
         fx = null;

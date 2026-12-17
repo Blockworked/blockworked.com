@@ -239,7 +239,11 @@ function validRigidbody(r, threeD) {
   vector(q, 3, boolean);
   requireBody(threeD || (!p[2] && !q[0] && !q[1]));
 }
-function validCollider(c, threeD) {
+// The project's own physics materials by id, each with the world it was made for.
+export function physicsMaterials(project) {
+  return new Map((project?.physics?.materials?.materials ?? []).map((m) => [m.id, m.dimension]));
+}
+function validCollider(c, threeD, materials) {
   fields(
     c,
     "id name enabled geometry center rotation material trigger layer queryable one_way",
@@ -255,7 +259,13 @@ function validCollider(c, threeD) {
   vector(c.rotation, 3);
   requireBody(threeD || (c.center[2] === 0 && c.rotation[0] === 0 && c.rotation[1] === 0));
   if (c.material?.kind === "Default") fields(c.material, "kind");
-  else {
+  else if (c.material?.kind === "Asset") {
+    fields(c.material, "kind id");
+    requireBody(
+      materials.get(c.material.id) === (threeD ? "Three" : "Two"),
+      "Missing physics material: pick one from the project library made for this world.",
+    );
+  } else {
     fields(c.material, "kind name");
     requireBody(c.material.kind === "BuiltIn" && ["Ice", "Rubber", "No Bounce"].includes(c.material.name));
   }
@@ -270,7 +280,7 @@ function validCollider(c, threeD) {
   validGeometry(c.geometry, threeD);
 }
 
-export function validateBodies(actor, threeD, ids = new Set()) {
+export function validateBodies(actor, threeD, ids = new Set(), materials = new Map()) {
   const items = actor.components;
   const colliders = items.filter((c) => c.component === "Collider");
   const bodies = items.filter((c) => c.component === "Rigidbody");
@@ -296,14 +306,14 @@ export function validateBodies(actor, threeD, ids = new Set()) {
       "Each collider and rigidbody needs a unique ID.",
     );
     ids.add(spec.id);
-    if (key === "collider") validCollider(spec, threeD);
+    if (key === "collider") validCollider(spec, threeD, materials);
     else validRigidbody(spec, threeD);
   }
   return colliders.length;
 }
-export function validateSceneBodies(actors, threeD) {
+export function validateSceneBodies(actors, threeD, materials = new Map()) {
   const ids = new Set();
   let count = 0;
-  for (const actor of actors) count += validateBodies(actor, threeD, ids);
+  for (const actor of actors) count += validateBodies(actor, threeD, ids, materials);
   requireBody(count <= 128, "Use up to 128 colliders in each scene.");
 }

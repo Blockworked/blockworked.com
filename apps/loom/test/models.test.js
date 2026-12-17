@@ -55,7 +55,7 @@ test("invalid meshes and external resources are rejected before loading or publi
     (d) => (d.buffers[0].uri = "https://example.org/q"),
     (d) => (d.nodes[0].children = [0]),
     (d) => (d.accessors[0].count = 5000000),
-    (d) => (d.extensions = {}),
+    (d) => (d.extensions = { EXT_mesh_gpu_instancing: {} }),
   ])
     await assert.rejects(importGeometry("x.glb", triangleGLB(edit)));
   const { project, visual } = await create("q.glb", triangleGLB());
@@ -198,4 +198,68 @@ test("room ragdolls relay bounded numeric poses and unit rotations only", async 
     edit(copy.at(-1));
     assert.equal(validTransformTail(copy, true), false);
   }
+});
+
+test("A model keeps up to 8 base color textures as layers picked per vertex", async () => {
+  const { project, visual } = await create("q.glb", triangleGLB());
+  const model = project.plugin_resources.find((r) => r.type_id === "Meshes").payload[visual.path];
+  const vertices = model.positions.join("").length / 12;
+  const hex = (bytes) => [bytes.map((b) => b.toString(16).padStart(2, "0")).join("")];
+  const layers = (n, pick) => ({
+    width: 1,
+    height: 1,
+    pixels: hex(Array.from({ length: n * 4 }, (_, i) => (i % 4 === 3 ? 255 : i * 20))),
+    uv: hex(Array(vertices * 4).fill(0)),
+    layer: hex(Array.from({ length: vertices }, (_, i) => pick(i))),
+  });
+  model.texture = layers(3, (i) => i % 3);
+  validateModels(project);
+  validateProject(project, { publish: true });
+  const geometry = modelGeometry(visual, project.plugin_resources);
+  assert.equal(geometry.userData.layers.image.depth, 3);
+  assert.deepEqual([...geometry.attributes.layer.array], Array.from({ length: vertices }, (_, i) => i % 3));
+  const mesh = { geometry, material: {} };
+  animateModel(mesh, visual, 0);
+  assert.ok(mesh.material.colorNode);
+  for (const bad of [layers(3, () => 3), layers(1, () => 0), layers(10, () => 0)]) {
+    model.texture = bad;
+    assert.throws(() => validateModels(project), /Unsupported 3D model/);
+  }
+});
+
+test("Rejected models name their reason, and shading-only extensions import", async () => {
+  const reason = async (name, bytes, pattern) =>
+    assert.rejects(importGeometry(name, bytes), (error) => (assert.match(error.message, pattern), true));
+  await reason("x.glb", text('{"asset":{"version":"2.0"}}'), /not a \.gltf/);
+  await reason(
+    "x.glb",
+    triangleGLB((d) => (d.extensionsRequired = ["KHR_draco_mesh_compression"])),
+    /Draco/,
+  );
+  await reason(
+    "x.glb",
+    triangleGLB((d) => (d.extensionsRequired = ["KHR_mesh_quantization"])),
+    /quantization/,
+  );
+  await reason("x.glb", triangleGLB((d) => (d.buffers[0].uri = "a.bin")), /separate files/);
+  await reason("x.glb", triangleGLB((d) => (d.extensions = { EXT_mesh_gpu_instancing: {} })), /EXT_mesh_gpu_instancing/);
+  await reason("x.png", text("png"), /GLB or OBJ/);
+  let obj = "";
+  for (let i = 0; i < 16001; i++) obj += `v ${i} 0 0\n`;
+  await reason("x.obj", text(obj + "f 1 2 3\n"), /16,001/);
+  await reason("x.obj", text("v 0 0 0\nv 1 0 0\nf 1 2 x"), /line 3/);
+  const { visual, project } = await create(
+    "gloss.glb",
+    triangleGLB((d) => {
+      d.extensionsUsed = ["KHR_materials_pbrSpecularGlossiness", "KHR_materials_emissive_strength"];
+      d.extensionsRequired = ["KHR_materials_pbrSpecularGlossiness"];
+      d.materials[0].extensions = {
+        KHR_materials_pbrSpecularGlossiness: { diffuseFactor: [1, 0, 0, 1], glossinessFactor: 0.25 },
+        KHR_materials_emissive_strength: { emissiveStrength: 2 },
+      };
+    }),
+  );
+  const model = project.plugin_resources[0].payload[visual.path];
+  assert.equal(model.roughness, 191);
+  assert.equal(model.colors[0].slice(0, 6), "ff0000");
 });

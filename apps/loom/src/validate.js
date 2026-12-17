@@ -1,6 +1,7 @@
-import { validateSceneBodies } from "../public/body-data.js";
+import { validateSceneBodies, physicsMaterials } from "../public/body-data.js";
 import { validateJoints } from "./validate-joints.js";
 import { validateController } from "./validate-controller.js";
+import { pluginBlock, pluginComponent } from "../public/plugin-data.js";
 import { validateComponent } from "../public/components.js";
 import { validatePrefabs } from "../public/prefab.js";
 import { validateEnvironmentLinks } from "./validate-environment.js";
@@ -107,6 +108,98 @@ function position(v) {
   }
 }
 
+// Native 2D camera rules. The browser has no roll yet, and shake waits on its blocks.
+function camera2d(rules) {
+  object(rules, "lock_x lock_y bounds soft_edge zoom_height zoom pixel_snap rotation shake");
+  const { lock_x, lock_y, bounds, soft_edge, zoom_height, zoom, pixel_snap, rotation, shake } = rules;
+  for (const flag of [lock_x, lock_y, pixel_snap]) check(typeof flag === "boolean");
+  if (bounds !== null) {
+    object(bounds, "min max");
+    point(bounds.min, 2);
+    point(bounds.max, 2);
+    check(bounds.min[0] <= bounds.max[0] && bounds.min[1] <= bounds.max[1], "Invalid 2D camera bounds: keep min below max.");
+  }
+  number(soft_edge);
+  number(zoom_height);
+  check(soft_edge >= 0 && zoom_height >= 0);
+  if (zoom !== null) {
+    number(zoom);
+    check(zoom >= 0.05 && zoom <= 64);
+  }
+  check(rotation === 0, "Loom cannot turn the 2D view yet: set the 2D camera rotation to 0.");
+  object(shake, "max_offset max_angle frequency decay");
+  const { max_offset, max_angle, frequency, decay } = shake;
+  number(max_offset, 2000);
+  number(max_angle, 90);
+  number(frequency, 200);
+  number(decay, 100);
+  check(max_offset >= 0 && max_angle >= 0 && frequency >= 0.1 && decay >= 0);
+  return rules;
+}
+
+// A 2D world's lightning, as desktop keeps it: the player washes the
+// background with each strike's flash and plays the built-in thunder.
+function lightning(settings) {
+  object(
+    settings,
+    "storm rate region_min region_max intensity color decay flash_height range sky_pulse thunder thunder_volume thunder_sound seed",
+  );
+  const { storm, rate, region_min, region_max, intensity, decay, flash_height, range, sky_pulse, thunder } = settings;
+  check(typeof storm === "boolean" && typeof thunder === "boolean");
+  number(rate, 600);
+  check(rate >= 0);
+  point(region_min, 3);
+  point(region_max, 3);
+  check(region_min.every((v, i) => v <= region_max[i]), "Invalid lightning region: keep min below max.");
+  number(intensity, 1e12);
+  check(intensity >= 0);
+  color(settings.color);
+  number(decay, 10);
+  check(decay >= 0.01);
+  number(flash_height, 10000);
+  number(range);
+  number(sky_pulse, 1000);
+  number(settings.thunder_volume, 100);
+  check(flash_height >= 0 && range >= 1 && sky_pulse >= 0 && settings.thunder_volume >= 0);
+  check(settings.thunder_sound === "", "Loom plays the built-in thunder only for now.");
+  check(Number.isInteger(settings.seed) && settings.seed >= 0 && settings.seed <= 0xffffffff);
+  return settings;
+}
+
+// Native PlayerCamera fields; the browser turns, zooms, smooths and pulls the view in from walls.
+function playerCamera(rig) {
+  const flags = "enabled look invert_y turn_body collision zoom eye_follows_stance".split(" ");
+  const ranges = {
+    player: [0, 7],
+    sensitivity: [0, 100],
+    stick_speed: [0, 10000],
+    min_pitch: [-89, 89],
+    max_pitch: [-89, 89],
+    smoothing: [0, 10],
+    collision_radius: [0, 100],
+    min_distance: [0, 1000],
+    zoom_min: [0.1, 1000],
+    zoom_max: [0.1, 1000],
+    zoom_speed: [0, 1000],
+    look_ahead: [0, 1000],
+    look_ahead_smoothing: [0, 10],
+  };
+  const inside = (v, [low, high]) => Number.isFinite(v) && v >= low && v <= high;
+  return (
+    !!rig &&
+    Object.getPrototypeOf(rig) === Object.prototype &&
+    Object.keys(rig).length === flags.length + Object.keys(ranges).length + 1 &&
+    flags.every((k) => typeof rig[k] === "boolean") &&
+    Object.entries(ranges).every(([k, range]) => inside(rig[k], range)) &&
+    Number.isInteger(rig.player) &&
+    rig.min_pitch <= rig.max_pitch &&
+    (!rig.zoom || rig.zoom_min <= rig.zoom_max) &&
+    Array.isArray(rig.dead_zone) &&
+    rig.dead_zone.length === 2 &&
+    rig.dead_zone.every((n) => inside(n, [0, 1000]))
+  );
+}
+
 function animationSpec(spec, threeD) {
   const fold = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
   const { clips, states, initial, crossfade, rig, skin } = spec;
@@ -210,10 +303,21 @@ function animationSpec(spec, threeD) {
       if (space.y !== "") name(space.y);
       check(list(space.points, 16).length > 0);
       for (const p of space.points) {
-        object(p, "clip x y");
+        object(p, "clip x y", "stride contacts");
         check(labels.has(p.clip));
         number(p.x);
         number(p.y);
+        // How far one cycle carries the body, and where each foot plants
+        // and lifts in it, so clips mixed in step keep their footfalls.
+        if (Object.hasOwn(p, "stride")) {
+          number(p.stride, 1000);
+          check(p.stride >= 0);
+        }
+        for (const contact of p.contacts ?? []) {
+          point(contact, 2, 1);
+          check(contact.every((t) => t >= 0));
+        }
+        if (Object.hasOwn(p, "contacts")) check(list(p.contacts, 8).length > 0);
       }
     }
     name(state.name);
@@ -295,13 +399,141 @@ function tilemap(m) {
     }
   }
 }
+// Native ParticleSpec, as Blockloom's exporter checks it: normalized, no ribbon, flipbook, lit or soft.
+const emitterModules = {
+  Force: { force: "vec" },
+  Drag: { amount: [0, 100] },
+  CurlNoise: { strength: [-1e4, 1e4], scale: [1e-4, 100], speed: [0, 100] },
+  Turbulence: { strength: [-1e4, 1e4], scale: [1e-4, 100] },
+  Attractor: { target: "name", strength: [-1e5, 1e5], radius: [0, 1e5], kill_radius: [0, 1e5] },
+  Collide: { bounce: [0, 1], friction: [0, 1], lifetime_loss: [0, 1], kill: "flag" },
+  KillPlane: { point: "vec", normal: "unit" },
+};
+const ribbonDefault = {
+  enabled: false,
+  source: "Particles",
+  points: 16,
+  step: 0.25,
+  tessellation: 2,
+  width: 0.2,
+  width_curve: { keys: [{ t: 0, v: 1 }, { t: 1, v: 0 }] },
+  color: { keys: [] },
+  face_camera: true,
+  intensity: 1,
+  heads: true,
+};
+const flipbookDefault = { image: "", columns: 1, rows: 1, fps: 0, random_start: false, blend: true };
+function sorted(keys) {
+  return Array.isArray(keys) && keys.length <= 16 && keys.every((k, i) => i === 0 || keys[i - 1].t <= k.t);
+}
+function curve(c) {
+  return plain(c, "keys") && sorted(c.keys) && c.keys.every((k) => plain(k, "t v") && within(k.t, 0, 1) && within(k.v, -1e4, 1e4));
+}
+function gradient(g) {
+  const hex = (v) => typeof v === "string" && /^#[\da-f]{6}$/i.test(v);
+  return (
+    plain(g, "keys") &&
+    sorted(g.keys) &&
+    g.keys.every((k) => plain(k, "t color alpha") && within(k.t, 0, 1) && hex(k.color) && within(k.alpha, 0, 1))
+  );
+}
+function emitterSpec(e) {
+  const hex = (v) => typeof v === "string" && /^#[\da-f]{6}$/i.test(v);
+  const whole = (v, low, high) => Number.isInteger(v) && v >= low && v <= high;
+  const vec = (v, low, high) => Array.isArray(v) && v.length === 3 && v.every((x) => within(x, low, high));
+  const shape = e?.shape;
+  const shapeOk =
+    (plain(shape, "shape") && shape.shape === "Point") ||
+    (plain(shape, "shape radius surface") && shape.shape === "Sphere" && within(shape.radius, 0, 1e4) && typeof shape.surface === "boolean") ||
+    (plain(shape, "shape size") && shape.shape === "Box" && vec(shape.size, 0, 1e4)) ||
+    (plain(shape, "shape radius") && shape.shape === "Cone" && within(shape.radius, 0, 1e4));
+  const module = (m) => {
+    const fields = emitterModules[m?.module];
+    if (!fields || !plain(m, ["module", ...Object.keys(fields)].join(" "))) return false;
+    return Object.entries(fields).every(([k, rule]) => {
+      const v = m[k];
+      if (rule === "vec") return vec(v, -1e5, 1e5) || (m.module === "KillPlane" && vec(v, -1e6, 1e6));
+      if (rule === "unit") return vec(v, -1, 1) && Math.abs(Math.hypot(...v) - 1) < 1e-3;
+      if (rule === "flag") return typeof v === "boolean";
+      if (rule === "name") return v === "" || short(v);
+      return within(v, ...rule);
+    });
+  };
+  const r = e?.render;
+  return (
+    plain(
+      e,
+      "rate lifetime speed spread gravity_scale size_start size_end color_start color_end max wind shape direction bursts modules render ribbon sim duration",
+    ) &&
+    within(e.rate, 0, 1e5) &&
+    within(e.lifetime, 0.05, 60) &&
+    within(e.speed, 0, 1e5) &&
+    within(e.spread, 0, 360) &&
+    within(e.gravity_scale, 0, 4) &&
+    within(e.size_start, 0, 1e4) &&
+    within(e.size_end, 0, 1e4) &&
+    hex(e.color_start) &&
+    hex(e.color_end) &&
+    whole(e.max, 1, 65536) &&
+    within(e.wind, 0, 4) &&
+    shapeOk &&
+    ["Facing", "Outward"].includes(e.direction) &&
+    Array.isArray(e.bursts) &&
+    e.bursts.length <= 16 &&
+    e.bursts.every(
+      (b) =>
+        plain(b, "time count cycles interval") &&
+        within(b.time, 0, 3600) &&
+        whole(b.count, 0, 65536) &&
+        whole(b.cycles, 0, 4294967295) &&
+        within(b.interval, 0.01, 3600),
+    ) &&
+    Array.isArray(e.modules) &&
+    e.modules.length <= 8 &&
+    e.modules.every(module) &&
+    plain(
+      r,
+      "blend facing stretch lit soft intensity flipbook size color alpha rotation spin random_rotation size_random translucency",
+    ) &&
+    ["Additive", "Alpha"].includes(r.blend) &&
+    ["Camera", "Velocity", "Flat"].includes(r.facing) &&
+    within(r.stretch, 0, 10) &&
+    r.lit === false &&
+    r.soft === 0 &&
+    within(r.intensity, 0, 1000) &&
+    same(r.flipbook, flipbookDefault) &&
+    curve(r.size) &&
+    gradient(r.color) &&
+    curve(r.alpha) &&
+    curve(r.rotation) &&
+    within(r.spin, -7200, 7200) &&
+    typeof r.random_rotation === "boolean" &&
+    within(r.size_random, 0, 1) &&
+    r.translucency === 0 &&
+    same(e.ribbon, ribbonDefault) &&
+    ["Auto", "Cpu"].includes(e.sim) &&
+    within(e.duration, 0.1, 3600)
+  );
+}
 function components(owner, threeD, scene) {
   const items = owner.components;
   const seen = new Set();
   for (const c of list(items, 26)) {
-    check(c && (!seen.has(c.component) || ["Constraint", "Collider"].includes(c.component)));
+    check(c && (!seen.has(c.component) || ["Constraint", "Collider", "Plugin", "Script"].includes(c.component)));
     seen.add(c.component);
     switch (c.component) {
+      case "Script":
+        // The file it names is checked with the Library.
+        object(c, "component path");
+        check(typeof c.path === "string");
+        break;
+      case "Plugin":
+        check(threeD);
+        pluginComponent(c);
+        check(
+          items.filter((p) => p?.component === "Plugin" && p.record?.type_id === c.record.type_id).length === 1,
+        );
+        break;
       case "Room":
       case "Hazard":
       case "Conveyor":
@@ -319,19 +551,71 @@ function components(owner, threeD, scene) {
       case "Constraint":
         validateJoints(c, owner, scene);
         break;
+      case "Sprite": {
+        // Blockloom 2D sprite settings Loom draws: flips, order and Y-sort.
+        check(!threeD);
+        object(c, "component sprite");
+        const v = c.sprite;
+        object(
+          v,
+          "flip_x flip_y order y_sort slice stack palette palette_index outline_width outline_color glow casts_shadow",
+        );
+        check([v.flip_x, v.flip_y, v.y_sort].every((b) => typeof b === "boolean"));
+        check(Number.isInteger(v.order) && Math.abs(v.order) <= 40);
+        check(Number.isInteger(v.palette_index) && v.palette_index >= 0 && v.palette_index <= 255);
+        color(v.outline_color);
+        check(v.slice === null && v.stack === null && v.palette === "");
+        check(v.outline_width === 0 && v.glow === 0 && v.casts_shadow === false);
+        break;
+      }
+      case "Parallax": {
+        // A Blockloom 2D layer that scrolls at its own rate against the view.
+        check(!threeD);
+        object(c, "component parallax");
+        const p = c.parallax;
+        object(p, "scroll wrap dim");
+        point(p.scroll, 2);
+        check(p.scroll.every((v) => v >= 0 && v <= 2));
+        check(Array.isArray(p.wrap) && p.wrap.length === 2 && p.wrap.every((b) => typeof b === "boolean"));
+        check(Number.isFinite(p.dim) && p.dim >= 0 && p.dim <= 1);
+        break;
+      }
+      case "Trail": {
+        // A Blockloom 2D trail: fading copies stamped on an interval.
+        check(!threeD);
+        object(c, "component trail");
+        object(c.trail, "interval life color");
+        check(Number.isFinite(c.trail.interval) && c.trail.interval >= 0.016 && c.trail.interval <= 1);
+        check(Number.isFinite(c.trail.life) && c.trail.life >= 0.05 && c.trail.life <= 5);
+        color(c.trail.color);
+        break;
+      }
+      case "Parent":
+        object(c, "component parent offset");
+        id(c.parent);
+        check(c.parent !== owner.id && scene.actors.some((a) => a.id === c.parent));
+        if (c.offset !== null) point(c.offset, 3);
+        break;
       case "Material":
       case "Light":
-      case "Camera":
         check(threeD);
         validateSurface(c);
+        break;
+      case "Camera":
+        validateSurface(c);
+        break;
+      case "Emitter":
+        object(c, "component emitter");
+        check(
+          threeD && emitterSpec(c.emitter),
+          "Invalid emitter: re-export it from Blockloom, which checks its dials for the web",
+        );
         break;
       case "PlayerCamera":
         object(c, "component player_camera");
         check(
-          threeD &&
-            same(c.player_camera, thirdPerson.camera) &&
-            items.some((p) => p?.camera?.view === "ThirdPerson" && p.component === "Camera"),
-          "Use the third-person player camera preset.",
+          playerCamera(c.player_camera) && items.some((p) => p?.component === "Camera"),
+          "Invalid player camera: give the actor a Camera and keep pitch within -89 to 89 and zoom within 0.1 to 1000",
         );
         break;
       case "Terrain":
@@ -782,7 +1066,12 @@ function value(v) {
       break;
     case "Op":
       object(v, "kind op args saved");
-      check(operators.has(v.op), "Unsupported reporter: use a built-in web reporter");
+      if (v.op === "PluginRead") {
+        // A plugin reporter names its plugin and block as text in its first two slots.
+        const [plugin, block] = list(v.args, 128);
+        check(plugin?.kind === "Text" && block?.kind === "Text");
+        pluginBlock(plugin.value, block.value, "reporter");
+      } else check(operators.has(v.op), "Unsupported reporter: use a built-in web reporter");
       for (const arg of list(v.args, 128)) value(arg);
       value(v.saved);
       break;
@@ -830,6 +1119,19 @@ function stack(items) {
       id(k.block_id);
       for (const arg of list(k.args, 128)) value(arg);
       if (k.type === "BranchCallBlock") for (const branch of list(k.branches, 16)) stack(branch);
+      continue;
+    }
+    if (k.type === "PluginBlock") {
+      object(k, "type plugin block args");
+      pluginBlock(k.plugin, k.block, "statement");
+      for (const arg of list(k.args, 128)) value(arg);
+      continue;
+    }
+    if (k.type === "WhenPlugin") {
+      object(k, "type plugin block event args");
+      pluginBlock(k.plugin, k.block, "hat");
+      check(typeof k.event === "string" && /^[a-z_]{1,64}$/.test(k.event));
+      for (const arg of list(k.args, 128)) check(typeof arg === "string" && arg.length <= 150);
       continue;
     }
     const fields = commands.get(k.type);
@@ -929,6 +1231,21 @@ function definition(d) {
   check(branches <= 16 && d.pieces.some((p) => p.kind === "Label"));
 }
 
+// A child follows its parent each frame, so a loop would never settle.
+function validateParents(actors) {
+  const parent = new Map();
+  for (const a of actors) {
+    const link = a.components.find((c) => c.component === "Parent");
+    if (link) parent.set(a.id, link.parent);
+  }
+  for (const start of parent.keys()) {
+    let at = start;
+    for (let n = 0; parent.has(at); n++) {
+      at = parent.get(at);
+      check(at !== start && n <= parent.size, "Parent loop: hang the actor off one that isn't under it");
+    }
+  }
+}
 function actor(a, threeD, scene) {
   object(a, "id name components strands floating_values comments variables lists dicts block_defs");
   id(a.id);
@@ -955,6 +1272,180 @@ function actor(a, threeD, scene) {
   }
 }
 
+function short(v) {
+  return typeof v === "string" && v.trim().length > 0 && [...v].length <= 64 && !/\p{Cc}/u.test(v);
+}
+function within(v, low, high) {
+  return Number.isFinite(v) && v >= low && v <= high;
+}
+function plain(v, fields) {
+  return (
+    !!v &&
+    Object.getPrototypeOf(v) === Object.prototype &&
+    Object.keys(v).sort().join(" ") === fields.split(" ").sort().join(" ")
+  );
+}
+
+// The names the player knows, as in Blockloom's sense and input modules.
+const keyNames = new Set([
+  ..."space,up arrow,down arrow,left arrow,right arrow,enter,escape,shift,control,alt,tab,backspace,back".split(","),
+  ..."abcdefghijklmnopqrstuvwxyz0123456789",
+]);
+const padButtons = new Set(
+  "south east north west c z lefttrigger lefttrigger2 righttrigger righttrigger2 select start mode leftthumb rightthumb dpadup dpaddown dpadleft dpadright".split(
+    " ",
+  ),
+);
+const padAxes = new Set("leftstickx leftsticky leftz rightstickx rightsticky rightz".split(" "));
+
+function binding(b) {
+  const direction = () => Number.isInteger(b.direction) && within(b.direction, -1, 1);
+  switch (b?.binding) {
+    case "Key":
+      // A single printable character works as itself.
+      return plain(b, "binding key") && (keyNames.has(b.key) || /^[^\s\p{Cc}]$/u.test(b.key));
+    case "Mouse":
+      return plain(b, "binding button") && ["Left", "Right", "Middle"].includes(b.button);
+    case "GamepadButton":
+      return plain(b, "binding button") && padButtons.has(b.button);
+    case "GamepadAxis":
+      return plain(b, "binding axis direction") && padAxes.has(b.axis) && direction();
+    case "MouseDelta":
+      return plain(b, "binding axis direction") && ["x", "y"].includes(b.axis) && direction();
+  }
+  return false;
+}
+
+function processor(p) {
+  switch (p?.processor) {
+    case "DeadZone":
+      return plain(p, "processor min max") && within(p.min, 0, 1) && within(p.max, 0, 1);
+    case "Scale":
+      return plain(p, "processor x y") && within(p.x, -100, 100) && within(p.y, -100, 100);
+    case "Invert":
+      return plain(p, "processor x y") && typeof p.x === "boolean" && typeof p.y === "boolean";
+    case "Normalize":
+      return plain(p, "processor");
+  }
+  return false;
+}
+
+// Custom actions, sounds and the rest the browser plays; it picks its own quality and display.
+function validateSettings(settings) {
+  object(settings, "quality input sound display");
+  check(
+    same(settings.quality, starter.settings.quality) && same(settings.display, starter.settings.display),
+    "Unsupported render settings: export a fresh copy from the editor",
+  );
+  const { sound } = settings;
+  check(
+    plain(sound, "master_volume music_volume sfx_volume") && Object.values(sound).every((v) => within(v, 0, 2)),
+    "Invalid sound settings: keep each volume within 0 to 2",
+  );
+  object(settings.input, "actions");
+  const actions = settings.input.actions;
+  check(Array.isArray(actions) && actions.length <= 64, "Too many input actions: use up to 64");
+  const names = new Set();
+  const bindings = (v) => Array.isArray(v) && v.length <= 16 && v.every(binding);
+  for (const a of actions) {
+    const fine =
+      a &&
+      Object.getPrototypeOf(a) === Object.prototype &&
+      Object.keys(a).every((k) => ["name", "bindings", "kind", "composite", "processors", "map", "player"].includes(k)) &&
+      short(a.name) &&
+      !names.has(a.name.toLowerCase()) &&
+      bindings(a.bindings) &&
+      (!Object.hasOwn(a, "kind") || ["Axis", "Vector2"].includes(a.kind)) &&
+      (!Object.hasOwn(a, "composite") ||
+        (plain(a.composite, "left right up down") && Object.values(a.composite).every(bindings))) &&
+      (!Object.hasOwn(a, "processors") ||
+        (Array.isArray(a.processors) && a.processors.length <= 8 && a.processors.every(processor))) &&
+      (!Object.hasOwn(a, "map") || short(a.map)) &&
+      (!Object.hasOwn(a, "player") || (Number.isInteger(a.player) && within(a.player, 1, 8)));
+    check(
+      fine,
+      "Invalid input action: use a unique name up to 64 characters, known keys and buttons, up to 16 bindings per list and up to 8 processors",
+    );
+    names.add(a.name.toLowerCase());
+  }
+}
+
+// A project's own physics material library and layer matrix.
+function validatePhysics(physics) {
+  const error = "Unsupported physics settings: export a fresh copy from the editor";
+  object(physics, "schema_version profile materials layers");
+  check(Number.isInteger(physics.schema_version) && within(physics.schema_version, 0, 1), error);
+  check(["Legacy", "Unity"].includes(physics.profile), error);
+  object(physics.layers, "", "names disabled_3d disabled_2d");
+  const { names = [], disabled_3d = [], disabled_2d = [] } = physics.layers;
+  check(Array.isArray(names) && names.length <= 32 && names.every((n) => typeof n === "string" && [...n].length <= 64 && !/\p{Cc}/u.test(n)), error);
+  for (const pairs of [disabled_3d, disabled_2d])
+    check(
+      Array.isArray(pairs) &&
+        pairs.length <= 528 &&
+        pairs.every(
+          (p) =>
+            Array.isArray(p) &&
+            p.length === 2 &&
+            p.every((n) => Number.isInteger(n) && within(n, 1, 32)) &&
+            p[0] <= p[1],
+        ),
+      error,
+    );
+  object(physics.materials, "materials");
+  const materials = physics.materials.materials;
+  check(Array.isArray(materials) && materials.length <= 64, "Too many physics materials: use up to 64");
+  const ids = new Set();
+  const combine = ["Average", "Minimum", "Multiply", "Maximum"];
+  for (const m of materials) {
+    const body = m?.material;
+    const fine =
+      plain(m, "id name dimension material") &&
+      typeof m.id === "string" &&
+      /^[a-zA-Z0-9_-]{1,100}$/.test(m.id) &&
+      !ids.has(m.id) &&
+      short(m.name) &&
+      within(body?.bounciness, 0, 1) &&
+      (m.dimension === "Three"
+        ? plain(body, "static_friction dynamic_friction bounciness friction_combine bounce_combine") &&
+          within(body.static_friction, 0, 1000) &&
+          within(body.dynamic_friction, 0, 1000) &&
+          combine.includes(body.friction_combine) &&
+          combine.includes(body.bounce_combine)
+        : m.dimension === "Two" && plain(body, "friction bounciness") && within(body.friction, 0, 1000));
+    check(fine, "Invalid physics material: check its name, friction and bounciness");
+    ids.add(m.id);
+  }
+}
+
+// Game systems run in the player like scripts: each names its packed
+// WebAssembly build. Disabled ones stay out of the export.
+function validateSystems(systems, sceneIds) {
+  const seen = new Set();
+  for (const system of list(systems, 16)) {
+    object(system, "id path", "scenes");
+    check(
+      typeof system.id === "string" &&
+        system.id.trim() === system.id &&
+        system.id.length >= 1 &&
+        system.id.length <= 100 &&
+        !/[\u0000-\u001f]/.test(system.id) &&
+        !seen.has(system.id) &&
+        typeof system.path === "string" &&
+        /^asset-[a-f0-9]{32}$/.test(system.path),
+      "Invalid game system: export a fresh copy from the editor",
+    );
+    seen.add(system.id);
+    if (Object.hasOwn(system, "scenes")) {
+      const scenes = list(system.scenes, 16);
+      check(
+        scenes.length > 0 && scenes.every((id) => sceneIds.has(id)) && new Set(scenes).size === scenes.length,
+        "Invalid game system scenes: export a fresh copy from the editor",
+      );
+    }
+  }
+}
+
 export function validateProject(project, { publish = false, description = "", detached = false } = {}) {
   inspect(project, publish);
   if (publish) inspect(description, true);
@@ -963,7 +1454,8 @@ export function validateProject(project, { publish = false, description = "", de
       new TextEncoder().encode(JSON.stringify(project)).length <= documentBytes,
       "Scene and script data exceeds 8 MiB without media.",
     );
-  object(project, Object.keys(starter).join(" "), "multiplayer plugin_resources");
+  object(project, Object.keys(starter).join(" "), "multiplayer plugin_resources physics systems");
+  if (Object.hasOwn(project, "physics")) validatePhysics(project.physics);
   if (Object.hasOwn(project, "multiplayer")) {
     // Eight guests is the legacy default. New games store one to seven guests.
     const guests = project.multiplayer?.max_guests;
@@ -977,17 +1469,8 @@ export function validateProject(project, { publish = false, description = "", de
   }
   id(project.id);
   name(project.name);
-  check(
-    project.icon === "" &&
-      same(project.android, starter.android) &&
-      (same(project.settings, starter.settings) ||
-        same(project.settings, {
-          ...starter.settings,
-          input: {
-            actions: [...starter.settings.input.actions, ...thirdPerson.actions],
-          },
-        })),
-  );
+  check(project.icon === "" && same(project.android, starter.android));
+  validateSettings(project.settings);
   const scenes = list(project.scenes, 16);
   const names = new Set();
   const ids = new Set();
@@ -1011,11 +1494,12 @@ export function validateProject(project, { publish = false, description = "", de
     names.add(lower);
     paths.add(scene.path);
     check(["TwoD", "ThreeD"].includes(scene.world?.mode));
-    sceneDocument(scene, actorIds);
+    sceneDocument(scene, actorIds, physicsMaterials(project));
     const links=scene.actors.reduce((sum,a)=>sum+(a.components.find(c=>c.component==="Animation")?.animation.ragdoll?.bones.length??0),0);
     check(links<=256,"Use at most 256 simulated ragdoll bones per scene.");
   }
   check(ids.has(project.default_scene) && ids.has(project.active_scene));
+  if (Object.hasOwn(project, "systems")) validateSystems(project.systems, ids);
   const active = scenes.find((s) => s.id === project.active_scene);
   check(
     same(active.actors, project.actors) && same(active.world, project.world),
@@ -1028,15 +1512,66 @@ export function validateProject(project, { publish = false, description = "", de
   validateEnvironmentLinks(project);
 }
 
-function sceneDocument(project, ids) {
+// The world's Say bubble style, drawn as the desktop draws it. Custom
+// bubble fonts wait for Loom to load fonts.
+function speechBubble(style) {
+  object(style, "background border text font_size max_width padding offset font_asset");
+  for (const v of [style.background, style.border, style.text]) color(v);
+  check(Number.isFinite(style.font_size) && style.font_size >= 1 && style.font_size <= 200);
+  check(Number.isFinite(style.max_width) && style.max_width >= 40 && style.max_width <= 2000);
+  point(style.padding, 2, 200);
+  check(style.padding.every((v) => v >= 0));
+  point(style.offset, 2, 2000);
+  if (style.font_asset !== null && style.font_asset !== "") {
+    throw new Error("Invalid speech bubble: Loom cannot use a custom bubble font yet.");
+  }
+}
+
+// Navigation areas and links the player's navmesh routes "navigate to" by.
+function navigation(settings) {
+  object(settings, "areas links");
+  const cost = (c) => check(Number.isFinite(c) && c >= 0 && c <= 1000);
+  for (const area of list(settings.areas, 256)) {
+    object(area, "center size cost layers");
+    point(area.center, 2, 1000000);
+    point(area.size, 2, 1000000);
+    check(area.size.every((v) => v >= 0));
+    cost(area.cost);
+    check(Number.isInteger(area.layers) && area.layers >= 0 && area.layers <= 0xffffffff);
+  }
+  for (const link of list(settings.links, 256)) {
+    object(link, "from to bidirectional cost layers");
+    point(link.from, 2, 1000000);
+    point(link.to, 2, 1000000);
+    check(typeof link.bidirectional === "boolean");
+    cost(link.cost);
+    check(Number.isInteger(link.layers) && link.layers >= 0 && link.layers <= 0xffffffff);
+  }
+}
+
+function sceneDocument(project, ids, materials) {
   check(project.world && typeof project.world === "object");
-  const { background, gravity } = project.world;
+  const { background, gravity, fixed_rate } = project.world;
   color(background);
   point(gravity, 3, 100000);
+  // The player steps the world 10 to 240 times a second, as its project asks.
+  if (typeof fixed_rate !== "number" || !(fixed_rate >= 10 && fixed_rate <= 240)) {
+    throw new Error("Invalid fixed rate: use 10 to 240 steps a second.");
+  }
   interfaceDocument(project.world.interface);
+  speechBubble(project.world.speech_bubble);
+  navigation(project.world.navigation);
   const { mode, camera, lighting } = project.world;
   const threeD = mode === "ThreeD";
-  const expected = { ...starter.world, background, gravity, interface: project.world.interface };
+  const expected = {
+    ...starter.world,
+    background,
+    gravity,
+    fixed_rate,
+    interface: project.world.interface,
+    speech_bubble: project.world.speech_bubble,
+    navigation: project.world.navigation,
+  };
   if (threeD) {
     object(camera, "position look_at zoom");
     point(camera.position, 3);
@@ -1064,10 +1599,28 @@ function sceneDocument(project, ids) {
       ambient_brightness,
     };
   }
-  if (threeD) validateEnvironment(project.world, expected);
+  if (!threeD) {
+    // The 2D view's zoom and rules, framed by the player as desktop Play does.
+    object(camera, "position look_at zoom");
+    number(camera.zoom, 100);
+    check(camera.zoom >= 0.01, "Invalid world camera: use a zoom of 0.01 to 100.");
+    expected.camera = { ...starter.world.camera, zoom: camera.zoom };
+    expected.camera2d = camera2d(project.world.camera2d);
+    expected.lightning = lightning(project.world.lightning);
+  }
+  if (threeD) {
+    const { vfx } = project.world;
+    object(vfx, "budget cpu_only");
+    check(
+      Number.isInteger(vfx.budget) && vfx.budget >= 1 && vfx.budget <= 4000000 && typeof vfx.cpu_only === "boolean",
+      "Invalid particle budget: use 1 to 4000000 live particles",
+    );
+    expected.vfx = vfx;
+    validateEnvironment(project.world, expected);
+  }
   check(same(project.world, expected));
   let cells = 0;
-  const count = { Terrain: 0, Light: 0, Camera: 0 };
+  const count = { Terrain: 0, Light: 0, Camera: 0, Emitter: 0 };
   for (const a of list(project.actors, 128)) {
     actor(a, threeD, project);
     cells += a.components.find((c) => c.component === "Look").visual.tilemap?.tiles.length ?? 0;
@@ -1076,6 +1629,7 @@ function sceneDocument(project, ids) {
     check(!ids.has(a.id));
     ids.add(a.id);
   }
-  validateSceneBodies(project.actors, threeD);
-  check(project.actors.length > 0 && count.Terrain <= 4 && count.Light <= 8 && count.Camera <= 1);
+  validateSceneBodies(project.actors, threeD, materials);
+  validateParents(project.actors);
+  check(project.actors.length > 0 && count.Terrain <= 4 && count.Light <= 8 && count.Camera <= 1 && count.Emitter <= 32);
 }

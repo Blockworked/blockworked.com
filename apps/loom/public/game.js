@@ -7,7 +7,7 @@ import { markEnvironment } from "./director-links.js";
 import { editorPinch, gameTouches, hasOrbit } from "./touch.js";
 import { mountNormals } from "./normals.js";
 import { mountBodies } from "./bodies.js";
-import { validateSceneBodies } from "./body-data.js";
+import { validateSceneBodies, physicsMaterials } from "./body-data.js";
 import { mountTilemap } from "./tilemap.js";
 import { mapSize } from "./sprites.js";
 import { mountClips } from "./clips.js";
@@ -400,7 +400,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
         pruneModels(next.project);
       }
       reconcileJoints(actors);
-      validateSceneBodies(actors, threeD);
+      validateSceneBodies(actors, threeD, physicsMaterials(next.project));
       commit(next);
       draft = getDraft();
       report();
@@ -613,8 +613,14 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
               : null;
           showDocument(scene.world.interface);
         }
+        view.renderer.pluginMeshes?.(runtime.pluginMeshes());
         playCenter = framing?.center ?? center;
         playZoom = framing ? fitZoom(framing) : zoom;
+        const eye = scene.world.mode === "TwoD" && runtime.view?.(stage.clientWidth, stage.clientHeight);
+        if (eye) {
+          playCenter = [eye[0], eye[1]];
+          playZoom = eye[2];
+        }
       }
       if (gesture?.drag?.look) {
         renderer.fly(keys, Math.min(0.1, (time - lastFly) / 1000));

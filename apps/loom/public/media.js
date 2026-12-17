@@ -11,8 +11,8 @@ export function* mediaFields(project) {
         for (const key of ["positions", "indices", "colors", "normals"])
           if (item[key]) yield { item, key, path: id + "/" + key, kind: "geometry", id };
         if (item.texture)
-          for (const key of ["pixels", "uv"])
-            yield { item: item.texture, key, path: id + "/" + key, kind: "geometry", id };
+          for (const key of ["pixels", "uv", "layer"])
+            if (item.texture[key]) yield { item: item.texture, key, path: id + "/" + key, kind: "geometry", id };
         for (const [i, clip] of (item.clips ?? []).entries()) {
           if (!Array.isArray(clip.frames) || clip.frames.length > 120)
             throw Error("Invalid animation frames.");
@@ -20,10 +20,26 @@ export function* mediaFields(project) {
             yield { item: clip.frames, key: j, path: id + "/" + i + "/" + j, kind: "frame", id, clip: i };
         }
       } else if (id.startsWith("audio-")) yield { item, key: "audio", path: id, kind: "audio" };
+      else if (id.startsWith("asset-")) yield { item, key: "data", path: id, kind: "asset" };
       else if (id.startsWith("image-") && ["rgba1", "media1"].includes(item.pixels?.[0]))
         yield { item, key: "pixels", path: id, kind: "pixels" };
     }
   }
+}
+
+// The files a game packs for its plugins and scripts, as bytes. The player
+// takes them beside the project, which carries only references to them.
+export function assetFiles(project) {
+  const library = project.plugin_resources?.find((r) => r.type_id === "Library")?.payload ?? {};
+  const files = [];
+  for (const [id, item] of Object.entries(library)) {
+    if (!id.startsWith("asset-") || !Array.isArray(item.data) || reference(item.data)) continue;
+    const hex = item.data.join("");
+    const bytes = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+    files.push([id, bytes]);
+  }
+  return files;
 }
 
 export function reference(value) {

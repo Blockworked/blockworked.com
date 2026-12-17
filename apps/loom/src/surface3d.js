@@ -87,12 +87,16 @@ export function lights(scene) {
   };
 }
 
-export function gameCamera(actors,meshes,world) {
+// `trail` keeps a smoothed eye between frames while the game plays; pass none when editing.
+export function gameCamera(actors,meshes,world,trail) {
   const owner=actors.find(a=>part(a,"Camera"));
   if(!owner)return world.camera;
   const spec=part(owner,"Camera").camera;
   const mesh=meshes.get(owner.id);
-  const pivot=new Vector3().fromArray(spec.offset).applyQuaternion(mesh.quaternion).add(mesh.position);
+  const rig=part(owner,"PlayerCamera")?.player_camera;
+  // A first-person eye drops with a crouch when the rig follows the stance, as on desktop.
+  const drop=spec.view==="FirstPerson"&&rig?.enabled&&rig.eye_follows_stance?owner.crouch??0:0;
+  const pivot=new Vector3(spec.offset[0],spec.offset[1]-drop,spec.offset[2]).applyQuaternion(mesh.quaternion).add(mesh.position);
   const offset=new Vector3().fromArray(world.camera.position).sub(new Vector3().fromArray(world.camera.look_at));
   let eye=pivot.clone().add(offset), target=pivot;
   if(spec.view!=="Follow"){
@@ -108,7 +112,6 @@ export function gameCamera(actors,meshes,world) {
       target=pivot.clone().add(dir);
     } else {
       let distance=spec.distance;
-      const rig=part(owner,"PlayerCamera")?.player_camera;
       if (rig?.enabled && rig.collision) {
         const ray=new Raycaster(pivot,dir.clone().negate(),0,distance+rig.collision_radius);
         const hit=ray.intersectObjects([...meshes.values()].filter(m=>m!==mesh && m.visible),false)[0];
@@ -116,6 +119,17 @@ export function gameCamera(actors,meshes,world) {
       }
       eye=pivot.clone().addScaledVector(dir,-distance);
     }
+  }
+  if(trail){
+    const now=performance.now();
+    if(rig?.enabled && rig.smoothing>0 && trail.eye && trail.owner===owner.id){
+      // Smoothing trails the position; the view direction stays exact, as on desktop.
+      const dt=Math.min(0.25,Math.max(0,(now-trail.at)/1000));
+      const ahead=target.clone().sub(eye);
+      eye=trail.eye.clone().lerp(eye,1-Math.exp(-dt/rig.smoothing));
+      target=eye.clone().add(ahead);
+    }
+    Object.assign(trail,{eye:eye.clone(),at:now,owner:owner.id});
   }
   return {position:eye.toArray(),look_at:target.toArray(),zoom:1,fov:spec.fov};
 }

@@ -211,7 +211,7 @@ export async function checkParts(env, key, project, count, fail, expected) {
       if (kind === "geometry") {
         validateGeometryBuffer(meshes[id], field, chunks);
         if (model) {
-          if (field === "pixels" || field === "uv") {
+          if (field === "pixels" || field === "uv" || field === "layer") {
             if (model.texture) model.texture[field] = chunks;
           } else model[field] = chunks;
         }

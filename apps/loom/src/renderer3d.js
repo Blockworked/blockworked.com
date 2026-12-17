@@ -6,6 +6,8 @@ import { materialFor, applySurface, gameCamera, lights } from "./surface3d.js";
 import { navigation } from "./navigation.js";
 import { terrainGeometry, terrainPoint, updateGrass, syncGrass } from "./terrain3d.js";
 import { modelGeometry, animateModel } from "./model-geometry.js";
+import { particles } from "./particles3d.js";
+import { pluginMeshes } from "./plugin-meshes3d.js";
 export { importGeometry } from "./model-import.js";
 // Loaded only for a 3D scene. The VM supplies data, never shader or asset URLs.
 import {
@@ -28,6 +30,13 @@ import {
   Vector3,
   WebGPURenderer,
 } from "three/webgpu";
+
+const presets = {
+  Low: { map: 512, ratio: 1 },
+  Medium: { map: 1024, ratio: 1.5 },
+  High: { map: 1024, ratio: 2 },
+  Ultra: { map: 2048, ratio: 2 },
+};
 
 // Keep the authored 16:9 view inside portrait devices and narrow split panes.
 const framing = (aspect) => Math.min(1, (aspect * 9) / 16);
@@ -80,6 +89,8 @@ export async function createScene(canvas) {
   const nav = navigation(canvas, scene, camera, cast, pick);
   const env = createEnvironment(renderer, scene, camera);
   const syncLights = lights(scene);
+  const sparks = particles(scene);
+  const plugins = pluginMeshes(scene);
   let animated = false;
   // Camera navigation, selection and color edits need no new shadow passes.
   // A shadow belongs to a light, so also track its pose and projection.
@@ -93,6 +104,8 @@ export async function createScene(canvas) {
         ...(light.target?.position.toArray() ?? []),
         light.distance,
         light.angle,
+        shadow.mapSize.x,
+        shadow.camera.right,
       ].join("/");
       shadow.autoUpdate = false;
       shadow.needsUpdate ||= castersChanged || light.userData.shadowKey !== key;
@@ -211,14 +224,25 @@ export async function createScene(canvas) {
     for (const mesh of meshes.values()) if (!used.has(mesh.name)) remove(mesh);
     sheets.prune();
   }
+  const trail = {};
   function draw(
     { actors, world, plugin_resources },
-    { selected, grid: showGrid, editing = false, tool, snap, cameraPreview, painting },
+    { selected, grid: showGrid, editing = false, tool, snap, cameraPreview, painting, shake },
   ) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h) return;
-    const dpr = Math.min(devicePixelRatio, 2, 4096 / Math.max(w, h));
+    // A game's render settings: the preset caps the pixel ratio and sizes the
+    // sun's shadow map, which sets how far its shadows reach at this sharpness.
+    const render = world.render;
+    const preset = presets[render?.quality] ?? presets.High;
+    const dpr = Math.min(devicePixelRatio, preset.ratio, 4096 / Math.max(w, h)) * (render?.scale ?? 1);
+    const reach = Math.min(render?.shadows ?? Infinity, (14 * preset.map) / 1024);
+    if (sun.shadow.mapSize.x !== preset.map) sun.shadow.mapSize.set(preset.map, preset.map);
+    if (sun.shadow.camera.right !== reach) {
+      Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach });
+      sun.shadow.camera.updateProjectionMatrix();
+    }
     const width = Math.floor(w * dpr),
       height = Math.floor(h * dpr);
     if (canvas.width !== width || canvas.height !== height) renderer.setSize(width, height, false);
@@ -248,7 +272,8 @@ export async function createScene(canvas) {
     outline.visible = !!chosen?.visible && !painting;
     if (outline.visible) outline.box.setFromObject(chosen).expandByScalar(0.025);
     if (!nav.view) nav.reset(world.camera);
-    const current = editing && !cameraPreview ? nav.view : gameCamera(actors, meshes, world);
+    if (editing) trail.eye = null;
+    const current = editing && !cameraPreview ? nav.view : gameCamera(actors, meshes, world, editing ? null : trail);
     nav.attach(
       editing && !cameraPreview && !painting && chosen?.visible
         ? actors.find((a) => a.id === selected)
@@ -261,6 +286,12 @@ export async function createScene(canvas) {
     camera.zoom = current.zoom * framing(camera.aspect);
     camera.position.fromArray(current.position);
     camera.lookAt(...current.look_at);
+    // A game's `shake camera`: offset in the camera's own axes, then spin,
+    // as desktop applies it after the rig.
+    if (shake && !editing) {
+      camera.translateX(shake[0]).translateY(shake[1]).translateZ(shake[2]);
+      camera.rotateX(shake[3]).rotateY(shake[4]).rotateZ(shake[5]);
+    }
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     for (const mesh of meshes.values()) {
@@ -270,6 +301,7 @@ export async function createScene(canvas) {
         mesh.userData.wasVisible = mesh.visible;
       }
     }
+    animated = sparks.sync(actors, camera) || animated;
     const rt = light.ray_tracing;
     const filter = canTrace && rt.enabled && rt.samples > 1 && rt.denoiser !== "None";
     if (canTrace && rt.enabled) {
@@ -303,6 +335,9 @@ export async function createScene(canvas) {
     },
     backend: renderer.backend.isWebGPUBackend ? "WebGPU" : "WebGL2",
     draw,
+    pluginMeshes(ops) {
+      castersChanged = plugins.apply(ops) || castersChanged;
+    },
     gesture: nav.gesture,
     camera: nav.camera,
     fly: nav.fly,
@@ -368,6 +403,8 @@ export async function createScene(canvas) {
       for (const mesh of meshes.values()) remove(mesh);
       syncLights([], meshes);
       sheets.prune(true);
+      sparks.dispose();
+      plugins.dispose();
       tracer?.dispose();
       env.dispose();
       nav.dispose();

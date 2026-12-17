@@ -1,4 +1,5 @@
 import { reference } from "./media.js";
+import { pluginRecord } from "./plugin-data.js";
 import { imageArea, imageEdge, totalArea } from "./limits.js";
 import { packImage, validateImage, decodeImage } from "./image-codec.js";
 import { validateClouds, pruneClouds } from "./cloud-data.js";
@@ -76,8 +77,17 @@ export function validateVoxel(recipe) {
   }
 }
 
+// Layers stacked in a model texture's pixels: one per base color texture.
+function textureLayers(tex) {
+  const bytes = reference(tex.pixels) ? tex.pixels[2] / 2 : length(tex.pixels);
+  return bytes / (tex.width * tex.height * 4);
+}
+
 export function validateGeometryBuffer(model, key, chunks) {
-  if (key === "indices") {
+  if (key === "layer") {
+    const layers = textureLayers(model.texture);
+    requireValue(unpack(chunks, Uint8Array).every((i) => i < layers));
+  } else if (key === "indices") {
     const vertices = (reference(model.positions) ? model.positions[2] / 2 : length(model.positions)) / 6;
     requireValue(unpack(chunks, Uint16Array).every((i) => i < vertices));
   } else if (key === "positions" && model.voxel) {
@@ -117,10 +127,21 @@ function validateMesh(model, detached) {
     requireValue(Number.isInteger(factor) && factor >= 0 && factor <= 255);
   if (model.texture !== null) {
     const tex = model.texture;
-    checkKeys(tex, ["width", "height", "pixels", "uv"]);
+    const layered = tex?.layer !== undefined;
+    checkKeys(tex, ["width", "height", "pixels", "uv", ...(layered ? ["layer"] : [])]);
     for (const size of [tex.width, tex.height])
       requireValue(Number.isInteger(size) && size >= 1 && size <= 256);
-    requireValue(sizeOf(tex.pixels) === tex.width * tex.height * 4 && sizeOf(tex.uv) === vertices * 4);
+    // Up to 8 textures (and a white layer for untextured parts) share one 256 x 256 budget.
+    const layers = sizeOf(tex.pixels) / (tex.width * tex.height * 4);
+    requireValue(
+      Number.isInteger(layers) &&
+        (layered ? layers >= 2 && layers <= 9 && layers * tex.width * tex.height <= 65536 : layers === 1) &&
+        sizeOf(tex.uv) === vertices * 4,
+    );
+    if (layered) {
+      requireValue(sizeOf(tex.layer) === vertices);
+      if (!detached) validateGeometryBuffer(model, "layer", tex.layer);
+    }
   }
   requireValue(Array.isArray(model.clips) && model.clips.length <= 8);
   const names = new Set();
@@ -199,8 +220,16 @@ const references = (scene) =>
 export function validateModels(project, detached = false) {
   const assets = new Map();
   if (Object.hasOwn(project, "plugin_resources")) {
-    const records = project.plugin_resources;
-    requireValue(Array.isArray(records) && records.length > 0 && records.length <= 4);
+    const all = project.plugin_resources;
+    requireValue(Array.isArray(all) && all.length > 0);
+    // Loom's own records come first; the linked plugins' records follow.
+    const own = all.findIndex((r) => r?.plugin !== meshRecord.plugin);
+    const records = own < 0 ? all : all.slice(0, own);
+    const plugins = own < 0 ? [] : all.slice(own);
+    requireValue(records.length <= 4 && plugins.length <= 4);
+    const keys = plugins.map((r) => r?.plugin + "/" + r?.type_id);
+    requireValue(new Set(keys).size === keys.length);
+    for (const record of plugins) pluginRecord(record, library(project));
     const types = records.map((r) => r?.type_id);
     requireValue(
       new Set(types).size === types.length &&
@@ -294,7 +323,8 @@ export function validateLibrary(project, detached = false) {
     requireValue(Object.keys(entries).length > 0 && Object.keys(entries).length <= 128);
   }
   let pixels = 0,
-    folders = 0;
+    folders = 0,
+    files = 0;
   const names = new Set(),
     soundNames = new Set();
   const mesh = project.plugin_resources?.[0];
@@ -347,6 +377,23 @@ export function validateLibrary(project, detached = false) {
       checkKeys(item, [...base, "mode", "prefab"]);
       requireValue(["TwoD", "ThreeD"].includes(item.mode));
       requireValue(Array.isArray(item.prefab?.components));
+    } else if (/^asset-[a-f0-9]{32}$/.test(id)) {
+      // A file a plugin record reads, or a script's WebAssembly build, as hex
+      // chunks like a sound's samples.
+      checkKeys(item, [...base, "data"]);
+      requireValue(++files <= 32);
+      if (detached && reference(item.data)) continue;
+      requireValue(
+        Array.isArray(item.data) &&
+          item.data.length > 0 &&
+          item.data.length <= 8192 &&
+          item.data.every(
+            (c, i, all) =>
+              typeof c === "string" &&
+              /^[0-9a-f]+$/.test(c) &&
+              (i === all.length - 1 ? c.length <= 4096 && c.length % 2 === 0 : c.length === 4096),
+          ),
+      );
     } else if (/^audio-[a-f0-9]{32}$/.test(id)) {
       checkKeys(item, [...base, "audio"]);
       validateAudio(item, soundNames, detached);
@@ -380,8 +427,14 @@ export function validateLibrary(project, detached = false) {
     }
   }
   requireValue(Object.keys(entries).length - folders <= 64);
+  // Game systems are packed the same way.
+  for (const system of project.systems ?? [])
+    requireValue(/^asset-[a-f0-9]{32}$/.test(system.path) && !!entries[system.path]);
   for (const scene of [...project.scenes, ...prefabScenes(project)])
     for (const actor of scene.actors) {
+      // A script is its WebAssembly build, packed as a file like a plugin's.
+      for (const script of actor.components.filter((c) => c?.component === "Script"))
+        requireValue(/^asset-[a-f0-9]{32}$/.test(script.path) && !!entries[script.path]);
       const visual = actor.components.find((c) => c.component === "Look")?.visual;
       const animation = actor.components.find((c) => c.component === "Animation");
       const material = actor.components.find((c) => c.component === "Material");

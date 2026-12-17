@@ -495,7 +495,7 @@ async function projectPage(source, id) {
       controller = new AbortController();
       try {
         const { playShared } = await import("./player.js");
-        dispose = await playShared(scene, item.project, controller.signal);
+        dispose = await playShared(scene, item.project, controller.signal, null, null, source + ":" + id);
         play.replaceChildren(icon("square"), "Stop");
       } catch (e) {
         if (multiplayer) multiplayer.online.disabled = false;

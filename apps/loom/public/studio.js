@@ -1,10 +1,11 @@
-import { measure, withinBudget, separate, restore, mediaFields, byteSize } from "./media.js";
+import { assetFiles, measure, withinBudget, separate, restore, mediaFields, byteSize } from "./media.js";
 import { openDraft } from "./draft-store.js";
 import { mountAssets } from "./assets.js";
 import { sceneLabel, openScenes } from "./scenes.js";
 import { gameAudio } from "./audio.js";
 import { withLegacySkin, playbackScenes } from "./playback.js";
 import { maxPlayers, playerLimit } from "./multiplayer.js";
+import { meshOps } from "./plugin-data.js";
 import { $, localKey, notice, api, hasParts, exportFile } from "./ui.js";
 import { icon } from "./icons.js";
 import { mountDevices } from "./devices.js";
@@ -169,7 +170,8 @@ function getWasm() {
 }
 async function startPreview(project, tracing) {
   project=await withLegacySkin(project);
-  const { Preview } = await getWasm();
+  const { Preview, addFile } = await getWasm();
+  for (const [id, bytes] of assetFiles(project)) addFile(id, bytes);
   const vm = new Preview(JSON.stringify(separate(project).manifest));
   vm.setTracingAvailable(!!tracing);
   const playback = playbackScenes(project);
@@ -198,8 +200,19 @@ async function startPreview(project, tracing) {
       if (orbit) vm.orbit(...orbit);
       if (data) vm.setTouches(data);
     },
+    // The 2D view the player framed as desktop does, as [x, y, pixels per unit].
+    view(width, height) {
+      vm.setViewport?.(width, height);
+      const view = vm.view2d?.();
+      return view ? JSON.parse(view) : null;
+    },
     click(id) {
       if (id) vm.click(id);
+    },
+    // Mesh changes the game's plugins made since the last call.
+    pluginMeshes() {
+      for (const line of JSON.parse(vm.takeLog?.() ?? "[]").slice(0, 32)) console.warn("Game:", line);
+      return meshOps(vm.takePluginMeshes?.());
     },
     destroy() {
       audio.destroy();

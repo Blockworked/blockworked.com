@@ -102,6 +102,11 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     portrait = false,
     fit = true,
     zoom,
+    // The chosen screen in device pixels, and its scale on this page.
+    device = [960, 540],
+    factor = 1,
+    // What the last frame drew: its centre and zoom.
+    shown = { center: [0, 0], zoom: 1 },
     running = false,
     disposed = false;
 
@@ -156,10 +161,11 @@ export async function mountDevices(container, { getDraft, startPreview }) {
         height = y;
       }
     });
-    const factor = Math.max(
+    factor = Math.max(
       0.01,
       Math.min((stage.clientWidth - 48) / width, (stage.clientHeight - 48) / height),
     );
+    device = [width, height];
     overlay.style.setProperty("--device-scale", String(factor));
     scene.style.width = Math.round(width * factor) + "px";
     scene.style.height = Math.round(height * factor) + "px";
@@ -187,8 +193,9 @@ export async function mountDevices(container, { getDraft, startPreview }) {
       const [x, y] = actor.components.find((c) => c.component === "Place").placement.position;
       const mid = canvas.clientWidth / 2;
       const edge = bubble.offsetWidth / 2;
-      bubble.style.left = Math.max(edge, Math.min(canvas.clientWidth - edge, mid + x * zoom)) + "px";
-      bubble.style.top = Math.max(bubble.offsetHeight + 12, canvas.clientHeight / 2 - y * zoom - 12) + "px";
+      const [cx, cy] = shown.center;
+      bubble.style.left = Math.max(edge, Math.min(canvas.clientWidth - edge, mid + (x - cx) * shown.zoom)) + "px";
+      bubble.style.top = Math.max(bubble.offsetHeight + 12, canvas.clientHeight / 2 - (y - cy) * shown.zoom - 12) + "px";
     }
     while (bubbles.childElementCount > count) bubbles.lastChild.remove();
   }
@@ -212,7 +219,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
           if (dt >= left) taps.delete(code);
           else taps.set(code, left - dt);
         }
-        runtime.touches(touches.sample(renderer, [0, 0], zoom), touches.orbit());
+        runtime.touches(touches.sample(renderer, shown.center, shown.zoom), touches.orbit());
         const actors = runtime.step(dt, input);
         previous = time;
         current = { ...runtime.scene, actors };
@@ -220,8 +227,12 @@ export async function mountDevices(container, { getDraft, startPreview }) {
           renderedScene = runtime.scene.id;
           useWorld(current.world);
         }
+        renderer.pluginMeshes?.(runtime.pluginMeshes());
       }
-      renderer.draw(current, { zoom });
+      // Fit stage keeps its zoom and follows the view's centre.
+      const eye = runtime && current.world.mode === "TwoD" && runtime.view?.(...device);
+      shown = eye ? { center: [eye[0], eye[1]], zoom: fit ? zoom : eye[2] * factor } : { center: [0, 0], zoom };
+      renderer.draw(current, shown);
       if (runtime) speech(current.actors);
       if (runtime) schedule();
     } catch (e) {
@@ -245,6 +256,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     running = false;
     runtime?.destroy();
     runtime = null;
+    renderer.pluginMeshes?.([{ op: "clear" }]);
     if (renderedScene !== project.active_scene) {
       renderedScene = project.active_scene;
       useWorld(project.world);
