@@ -407,7 +407,7 @@ async function api(req, env, url) {
         .all();
       const releases = await db
         .prepare(
-          `SELECT s.id,s.draft_id,s.revision,s.state,s.submitted_at
+          `SELECT s.id,s.draft_id,s.revision,s.state,s.submitted_at,s.review_note
         FROM submissions s JOIN drafts d ON d.id=s.draft_id WHERE d.owner_id=? ORDER BY s.revision DESC`,
         )
         .bind(user.id)
@@ -495,15 +495,16 @@ async function api(req, env, url) {
     return json({ state: "withdrawn" });
   }
   if (resource === "submissions" && id && action === "remove" && req.method === "POST" && user.admin) {
+    const note = reviewNote(await body(req));
     // Discover falls back to earlier public versions, so take down the whole game.
     const removed = await db
       .prepare(
-        `UPDATE submissions SET state='rejected', reviewer_id=?, reviewed_at=?
+        `UPDATE submissions SET state='rejected', reviewer_id=?, reviewed_at=?, review_note=?
         WHERE state='approved' AND kind='game' AND draft_id=(
           SELECT draft_id FROM submissions WHERE id=? AND state='approved' AND kind='game'
         )`,
       )
-      .bind(user.id, Date.now(), id)
+      .bind(user.id, Date.now(), note, id)
       .run();
     if (!removed.meta.changes) missing();
     return json({ removed: removed.meta.changes });
@@ -532,17 +533,20 @@ async function api(req, env, url) {
     if (!row) missing();
     if (get) return read(env, row.object_key, {});
     if (req.method === "POST") {
-      const { state } = await body(req);
+      const data = await body(req);
+      const { state } = data;
       if (!["rejected", "approved"].includes(state)) fail(422, "Choose Approve or Reject.");
+      // An approval carries no note; only a rejection explains itself.
+      const note = state === "rejected" ? reviewNote(data) : null;
       if (state === "approved")
         validate(await read(env, row.object_key), true, row.description, packed(row.object_key));
       if (
         !(
           await db
             .prepare(
-              "UPDATE submissions SET state=?,reviewer_id=?,reviewed_at=? WHERE id=? AND state='pending'",
+              "UPDATE submissions SET state=?,reviewer_id=?,reviewed_at=?,review_note=? WHERE id=? AND state='pending'",
             )
-            .bind(state, user.id, Date.now(), id)
+            .bind(state, user.id, Date.now(), note, id)
             .run()
         ).meta.changes
       )
@@ -551,6 +555,16 @@ async function api(req, env, url) {
     }
   }
   missing();
+}
+
+// Plain text for the owner. Empty means no reason given.
+function reviewNote(data) {
+  const note = data?.note ?? "";
+  if (typeof note !== "string") fail(422, "The reason must be text.");
+  const text = note.trim();
+  if (text.length > 500) fail(422, "Keep the reason under 500 characters.");
+  if (/[\u0000-\u0009\u000b-\u001f\u007f]/.test(text)) fail(422, "The reason can't contain control characters.");
+  return text || null;
 }
 
 // Preview requests never use account cookies, draft metadata or R2 source.
