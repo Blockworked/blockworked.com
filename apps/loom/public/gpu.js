@@ -9,6 +9,10 @@ import { library, unpack } from "./model-data.js";
 const atlasWidth = 4096;
 // Keep all 24 bits of address precision when a sheet starts past 16 megapixels.
 const address = (n) => (n < 16777216 ? n : 16777215 - n);
+// Blockloom's smoke puffs: at most 16, each a 64 by 64 grid in one atlas
+// row after the sprites, rewritten as they drift.
+const smokeRows = 16;
+const smokeSize = 64;
 
 function atlas(scene, previous) {
   const assets = library(scene);
@@ -39,7 +43,8 @@ function atlas(scene, previous) {
     area += width * height;
   }
   if (area > totalArea) throw Error("Sprite budget exceeded. Remove unused images.");
-  const height = Math.max(1, Math.ceil(area / atlasWidth));
+  const smokeRow = Math.ceil(area / atlasWidth);
+  const height = smokeRow + smokeRows;
   const data = new Uint8Array(atlasWidth * height * 4);
   for (const [id, { offset, width, height }] of offsets) {
     const { pixels } = assets[id];
@@ -51,7 +56,7 @@ function atlas(scene, previous) {
       }
     } else data.set(unpack(pixels, Uint8Array), offset * 4);
   }
-  return { offsets, data, height, rigs };
+  return { offsets, data, height, rigs, smokeRow };
 }
 
 function coordinates(a, atlas, index, frame = 0) {
@@ -164,6 +169,10 @@ function shapes(scene, known) {
     item.ghost = { alpha, color };
     visible.push(item);
   }
+  // Desktop draws a puff as a sprite four radii across, its foot where it
+  // was puffed, at the puff's depth.
+  for (const [index, [, x, y, z, radius]] of (scene.smoke?.list ?? []).entries())
+    visible.push({ smoke: index, x, y: y + radius, w: radius * 2, h: radius * 2, c: 1, s: 0, circle: false, depth: z });
   return visible.sort((a, b) => a.depth - b.depth);
 }
 
@@ -171,7 +180,7 @@ export function pickActor(scene, x, y) {
   const items = shapes(scene);
   for (let i = items.length - 1; i >= 0; i--) {
     const a = items[i];
-    if (a.ghost) continue;
+    if (a.ghost || a.smoke !== undefined) continue;
     const dx = x - a.x,
       dy = y - a.y;
     const u = (a.c * dx + a.s * dy) / a.w;
@@ -233,6 +242,8 @@ const none = [0, 0, 0, 0];
 // A previous cell of [1, 0, 0, 0] multiplies a texture by the color and
 // opacity: a parallax dim or a trail's ghost.
 const tinted = [1, 0, 0, 0];
+// Samples between texels, as desktop's smoke sprite does.
+const smooth = [2, 0, 0, 0];
 export class Batch {
   data = new Float32Array(stride * 256);
 
@@ -372,6 +383,23 @@ export class Batch {
     }
   }
 
+  /** Writes the puffs' grey and alpha into the atlas's smoke rows when they
+   * or the atlas change; `smokeDirty` asks the device to upload them. */
+  smoke(smoke) {
+    if (smoke === this.smokeShown && this.atlas === this.smokeAtlas) return;
+    this.smokeShown = smoke;
+    this.smokeAtlas = this.atlas;
+    const start = this.atlas.smokeRow * atlasWidth * 4;
+    const rows = this.atlas.data.subarray(start, start + smokeRows * atlasWidth * 4);
+    rows.fill(0);
+    const alpha = smoke?.alpha ?? [];
+    for (let i = 0; i < alpha.length; i++) {
+      rows[i * 4] = rows[i * 4 + 1] = rows[i * 4 + 2] = 100;
+      rows[i * 4 + 3] = alpha[i];
+    }
+    this.smokeDirty = true;
+  }
+
   fill(scene, { center = [0, 0], zoom = 1, grid, selected, painting, editing }, width, height) {
     if (!(Number.isFinite(zoom) && zoom > 0)) throw new Error("Invalid zoom: reset the view");
     if (!this.atlas || this.resources !== scene.plugin_resources || this.actors !== scene.actors) {
@@ -389,6 +417,7 @@ export class Batch {
     const known = new Map(scene.actors.map((a) => [a.id, a]));
     for (const [of] of scene.ghosts ?? []) if (!known.has(of) && this.seen?.has(of)) known.set(of, this.seen.get(of));
     this.seen = known;
+    this.smoke(scene.smoke);
     for (const a of shapes(scene, known)) {
       // Desktop's editor shows parallax layers where they stand.
       const layer = a.parallax && !editing ? parallaxLayer(a, center) : undefined;
@@ -404,6 +433,11 @@ export class Batch {
             Math.abs(y) > height / 2 + Math.abs(a.s) * w + Math.abs(a.c) * h + 2)
         )
           continue;
+        if (a.smoke !== undefined) {
+          const row = address((this.atlas.smokeRow + a.smoke) * atlasWidth);
+          this.add(x, y, w, h, 1, 0, false, 0, [1, 1, 1], 1, [row, smokeSize, smokeSize, smokeSize], smooth);
+          continue;
+        }
         const fade = a.actor.spriteFade;
         // Desktop mixes a flat color, or the white a texture multiplies, towards the background.
         // A ghost takes its trail's color at its own fading alpha.
@@ -460,12 +494,22 @@ struct Vertex {
   return Vertex(vec4f((rect.xy + rotated) * projection, 0.0, 1.0), p, vec4f(rect.zw, style.zw), color, uv,previous);
 }
 
-fn sampleCell(uv:vec4f, p:vec2f) -> vec4f {
-    let dim=abs(uv.zw);
-    let texel=clamp(floor(dim*0.5+p*uv.zw*vec2f(0.5,-0.5)),vec2f(0.),dim-1.);
+fn texelAt(uv:vec4f, at:vec2f) -> vec4f {
+    let texel=clamp(at,vec2f(0.),abs(uv.zw)-1.);
     let base=i32(uv.x);
     let index=u32(select(base,16777215-base,base<0)) + u32(texel.x) + u32(texel.y)*u32(uv.y);
     return textureLoad(sprites,vec2u(index%4096u,index/4096u),0);
+}
+fn sampleCell(uv:vec4f, p:vec2f) -> vec4f {
+    return texelAt(uv,floor(abs(uv.zw)*0.5+p*uv.zw*vec2f(0.5,-0.5)));
+}
+fn sampleSmooth(uv:vec4f, p:vec2f) -> vec4f {
+    let at=abs(uv.zw)*0.5+p*uv.zw*vec2f(0.5,-0.5)-0.5;
+    let t=floor(at);
+    let f=at-t;
+    let below=mix(texelAt(uv,t),texelAt(uv,t+vec2f(1.,0.)),f.x);
+    let above=mix(texelAt(uv,t+vec2f(0.,1.)),texelAt(uv,t+vec2f(1.,1.)),f.x);
+    return mix(below,above,f.y);
 }
 @fragment fn fragment(v: Vertex) -> @location(0) vec4f {
   let edge = abs(v.local) - v.shape.xy;
@@ -480,6 +524,7 @@ fn sampleCell(uv:vec4f, p:vec2f) -> vec4f {
     let p=v.local/v.shape.xy;
     ink=sampleCell(v.uv,p);
     if(v.shape.z < -1.5){ ink *= v.color; }
+    else if(v.previous.x>1.5){ ink=sampleSmooth(v.uv,p); }
     else if(v.previous.y>0.){
       let old=sampleCell(v.previous,p);
       let weights=vec2f((1.-v.color.a)*ink.a,v.color.a*old.a);
@@ -546,6 +591,15 @@ async function webGPU(canvas, adapter, fail) {
             layout: pipeline.getBindGroupLayout(0),
             entries: [{ binding: 0, resource: texture.createView() }],
           });
+        }
+        if (batch.smokeDirty) {
+          batch.smokeDirty = false;
+          device.queue.writeTexture(
+            { texture, origin: [0, current.smokeRow] },
+            current.data,
+            { offset: current.smokeRow * atlasWidth * 4, bytesPerRow: atlasWidth * 4 },
+            [atlasWidth, smokeRows],
+          );
         }
         if (!buffer || buffer.size < batch.data.byteLength) {
           buffer?.destroy();
@@ -621,12 +675,22 @@ in vec2 local;
 in vec4 shape;
 in vec4 color;
 out vec4 outputColor;
-vec4 sampleCell(vec4 coords, vec2 p) {
-    vec2 dim=abs(coords.zw);
-    vec2 texel=clamp(floor(dim*0.5 + p*coords.zw*vec2(0.5,-0.5)),vec2(0.),dim-1.);
+vec4 texelAt(vec4 coords, vec2 at) {
+    vec2 texel=clamp(at,vec2(0.),abs(coords.zw)-1.);
     int base=int(coords.x);
     int index=(base<0 ? 16777215-base : base)+int(texel.x)+int(texel.y)*int(coords.y);
     return texelFetch(sprites,ivec2(index%4096,index/4096),0);
+}
+vec4 sampleCell(vec4 coords, vec2 p) {
+    return texelAt(coords,floor(abs(coords.zw)*0.5 + p*coords.zw*vec2(0.5,-0.5)));
+}
+vec4 sampleSmooth(vec4 coords, vec2 p) {
+    vec2 at=abs(coords.zw)*0.5 + p*coords.zw*vec2(0.5,-0.5) - 0.5;
+    vec2 t=floor(at);
+    vec2 f=at-t;
+    vec4 below=mix(texelAt(coords,t),texelAt(coords,t+vec2(1.,0.)),f.x);
+    vec4 above=mix(texelAt(coords,t+vec2(0.,1.)),texelAt(coords,t+vec2(1.,1.)),f.x);
+    return mix(below,above,f.y);
 }
 void main() {
   vec2 edge = abs(local) - shape.xy;
@@ -641,6 +705,7 @@ void main() {
     vec2 p=local/shape.xy;
     ink=sampleCell(uv,p);
     if(shape.z < -1.5) { ink *= color; }
+    else if(previous.x>1.5) { ink=sampleSmooth(uv,p); }
     else if(previous.y>0.) {
       vec4 old=sampleCell(previous,p);
       vec2 weights=vec2((1.-color.a)*ink.a,color.a*old.a);
@@ -709,6 +774,21 @@ function webGL(canvas, fail) {
           gl.RGBA,
           gl.UNSIGNED_BYTE,
           current.data,
+        );
+      }
+      if (batch.smokeDirty) {
+        batch.smokeDirty = false;
+        gl.texSubImage2D(
+          gl.TEXTURE_2D,
+          0,
+          0,
+          current.smokeRow,
+          atlasWidth,
+          smokeRows,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          current.data,
+          current.smokeRow * atlasWidth * 4,
         );
       }
       if (allocated < batch.data.byteLength) {

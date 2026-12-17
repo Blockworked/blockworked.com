@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
 import { Batch, parallaxLayer, pickActor } from "../public/gpu.js";
+import { smokePuffs } from "../public/player.js";
 
 function rect(id, z, layer) {
   return {
@@ -142,4 +143,54 @@ test("a dimmed parallax layer's flat color mixes towards the background, but not
   batch.fill(scene, { center: [2, 0], editing: true }, 800, 600);
   assert.equal(batch.data[0], 1);
   assert.equal(batch.data[8], Math.fround(76 / 255));
+});
+
+test("a smoke puff draws its grey grid four radii across at its depth, smoothly sampled", () => {
+  const alpha = new Uint8Array(4096 * 2);
+  alpha[0] = 180;
+  alpha[4096 + 63] = 90;
+  const smoke = smokePuffs(JSON.stringify([[3, 1, 2, -1, 0.5], [4, -10, 0, 1, 2]]), alpha);
+  const batch = new Batch();
+  const scene = { actors: [rect("r", 0, 0)], world: { background: "#000000" }, plugin_resources: [], smoke };
+  batch.fill(scene, {}, 800, 600);
+  const drawn = [];
+  for (let i = 0; i < batch.count; i++) drawn.push(Array.from(batch.data.slice(i * 22, i * 22 + 22)));
+  // Behind the actor, the near puff; in front, the far one. Each stands on
+  // where it was puffed.
+  assert.deepEqual(
+    drawn.map(([x, y, w, h]) => [x, y, w, h]),
+    [
+      [1, 2.5, 1, 1],
+      [3, 5, 4, 1],
+      [-10, 2, 4, 4],
+    ],
+  );
+  const row = batch.atlas.smokeRow * 4096;
+  assert.deepEqual(drawn[0].slice(14), [row, 64, 64, 64, 2, 0, 0, 0]);
+  assert.deepEqual(drawn[2].slice(14, 18), [row + 4096, 64, 64, 64]);
+  // Desktop's grey at the grid's alpha, top row first.
+  const at = (i) => Array.from(batch.atlas.data.slice(row * 4 + i * 4, row * 4 + i * 4 + 4));
+  assert.deepEqual(at(0), [100, 100, 100, 180]);
+  assert.deepEqual(at(4096 + 63), [100, 100, 100, 90]);
+  assert.deepEqual(at(1), [100, 100, 100, 0]);
+  assert.ok(batch.smokeDirty);
+  // Smoke never takes clicks.
+  assert.equal(pickActor({ actors: [], smoke }, 1, 2.5), null);
+  // The last puff gone, its rows clear.
+  batch.smokeDirty = false;
+  batch.fill({ ...scene, smoke: null }, {}, 800, 600);
+  assert.equal(batch.count, 1);
+  assert.deepEqual(at(0), [0, 0, 0, 0]);
+  assert.ok(batch.smokeDirty);
+});
+
+test("smoke puffs from the player are checked before they are drawn", () => {
+  const ok = JSON.stringify([[1, 0, 0, 0, 2]]);
+  assert.deepEqual(smokePuffs(ok, new Uint8Array(4096)).list, [[1, 0, 0, 0, 2]]);
+  assert.equal(smokePuffs("[]", new Uint8Array(0)), null);
+  assert.equal(smokePuffs(ok, new Uint8Array(4095)), undefined);
+  assert.equal(smokePuffs(ok, new Uint8Array(4096).fill(181)), undefined);
+  assert.equal(smokePuffs(JSON.stringify([[1, 0, 0, 0, 0]]), new Uint8Array(4096)), undefined);
+  assert.equal(smokePuffs(JSON.stringify([[1.5, 0, 0, 0, 2]]), new Uint8Array(4096)), undefined);
+  assert.equal(smokePuffs(ok, [0]), undefined);
 });
