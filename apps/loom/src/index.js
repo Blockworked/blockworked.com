@@ -760,18 +760,6 @@ export default {
       }
       if (providerDocument(req, env, url)) return await providerStudio(req, env);
       const asset = await env.ASSETS.fetch(new Request(url, req));
-      if (url.pathname === "/studio" || url.pathname === "/studio.html") {
-        // Name the co-editing socket for browsers that don't match wss: against 'self'.
-        const csp = asset.headers.get("Content-Security-Policy");
-        if (!csp?.includes("connect-src 'self';")) return asset;
-        const page = new Response(asset.body, asset);
-        const socket = env.SITE_URL.replace(/^http/, "ws") + "/api/edits/";
-        page.headers.set(
-          "Content-Security-Policy",
-          csp.replace("connect-src 'self';", "connect-src 'self' " + socket + ";"),
-        );
-        return page;
-      }
       if (url.pathname === "/player-frame" || url.pathname === "/player-frame.html") {
         const frame = new Response(asset.body, asset);
         frame.headers.set(
