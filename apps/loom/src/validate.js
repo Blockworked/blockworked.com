@@ -274,10 +274,21 @@ function animationSpec(spec, threeD) {
       if (space.y !== "") name(space.y);
       check(list(space.points, 16).length > 0);
       for (const p of space.points) {
-        object(p, "clip x y");
+        object(p, "clip x y", "stride contacts");
         check(labels.has(p.clip));
         number(p.x);
         number(p.y);
+        // How far one cycle carries the body, and where each foot plants
+        // and lifts in it, so clips mixed in step keep their footfalls.
+        if (Object.hasOwn(p, "stride")) {
+          number(p.stride, 1000);
+          check(p.stride >= 0);
+        }
+        for (const contact of p.contacts ?? []) {
+          point(contact, 2, 1);
+          check(contact.every((t) => t >= 0));
+        }
+        if (Object.hasOwn(p, "contacts")) check(list(p.contacts, 8).length > 0);
       }
     }
     name(state.name);
