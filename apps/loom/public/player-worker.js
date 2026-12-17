@@ -59,7 +59,10 @@ self.onmessage = async ({ data, ports: [port] }) => {
           }
         }
         // The interface goes first: a press it takes doesn't reach the world.
-        if (Array.isArray(data.uiViewport)) vm.setUiViewport?.(...data.uiViewport);
+        if (Array.isArray(data.uiViewport)) {
+          vm.setUiViewport?.(...data.uiViewport.slice(0, 3));
+          if (typeof data.uiViewport[3] === "number") vm.setUiTextScale?.(data.uiViewport[3]);
+        }
         // A request for a node that just went away is dropped, not fatal.
         for (const act of Array.isArray(data.uiActs) ? data.uiActs.slice(0, 32) : []) {
           try {

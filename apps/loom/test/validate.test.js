@@ -193,6 +193,10 @@ test("Interface screens in the tree format survive saving and sharing", () => {
       p.settings.screens = [{ screen: "hud.blockui", open: true, inputs: { lives: 3 } }];
       doc.theme = "Light";
     }),
+    interfaceDraft((doc, b, panel) => {
+      b.access = { label: "Next level", role: "Button" };
+      panel.access = { role: "Group" };
+    }),
   ]) {
     const before = JSON.stringify(project);
     validateProject(project);
@@ -247,8 +251,13 @@ test("bad interface versions, file names, keys and sizes stay out of browser dra
     (doc, b, panel, p) => (p.world.screens = [{ screen: "pause.blockui", extra: 1 }]),
     (doc, b, panel, p) => (p.world.screens = Array.from({ length: 17 }, (_, i) => ({ screen: i + ".blockui" }))),
     (doc, b, panel, p) => (p.settings.style = ".hidden.blockstyle"),
+    (doc, b) => (b.access = { label: "Next\nlevel" }),
+    (doc, b) => (b.access = { label: "x".repeat(201) }),
+    (doc, b) => (b.access = { role: "Banner" }),
+    (doc, b) => (b.access = { label: "Play", speak: true }),
+    (doc, b) => (b.access = "Play"),
   ])
-    assert.throws(() => validateProject(interfaceDraft(change)), /Unsupported|Invalid interface|Interface|interface screen|complex/);
+    assert.throws(() => validateProject(interfaceDraft(change)), /Unsupported|Invalid interface|Interface|interface screen|complex|Spoken/);
   const mismatch = interfaceDraft();
   mismatch.scenes[0].world.interface.nodes[0].children[0].widget.text = "different";
   assert.throws(() => validateProject(mismatch), /Inconsistent/);
