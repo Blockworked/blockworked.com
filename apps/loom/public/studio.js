@@ -5,6 +5,7 @@ import { sceneLabel, openScenes } from "./scenes.js";
 import { gameAudio } from "./audio.js";
 import { withLegacySkin, playbackScenes } from "./playback.js";
 import { maxPlayers, playerLimit } from "./multiplayer.js";
+import { meshOps } from "./plugin-data.js";
 import { $, localKey, notice, api, hasParts, exportFile } from "./ui.js";
 import { icon } from "./icons.js";
 import { mountDevices } from "./devices.js";
@@ -200,6 +201,11 @@ async function startPreview(project, tracing) {
     },
     click(id) {
       if (id) vm.click(id);
+    },
+    // Mesh changes the game's plugins made since the last call.
+    pluginMeshes() {
+      for (const line of JSON.parse(vm.takeLog?.() ?? "[]").slice(0, 32)) console.warn("Game:", line);
+      return meshOps(vm.takePluginMeshes?.());
     },
     destroy() {
       audio.destroy();

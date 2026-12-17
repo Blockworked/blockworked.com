@@ -67,6 +67,35 @@ export function mouseButtons(root, signal) {
 }
 
 const component = (actor, name) => actor.components.find((c) => c.component === name);
+
+// Checks the plugin meshes the player worker sends before the renderer draws them.
+function pluginMeshes(ops) {
+  const floats = (a) => a instanceof Float32Array;
+  const point = (p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
+  return (
+    Array.isArray(ops) &&
+    ops.length <= 65536 &&
+    ops.every(
+      (op) =>
+        op?.op === "clear" ||
+        (typeof op?.key === "string" &&
+          op.key.length <= 300 &&
+          (op.op === "remove" ||
+            (op.op === "visibility" && typeof op.visible === "boolean") ||
+            (op.op === "put" &&
+              floats(op.positions) &&
+              op.positions.length % 3 === 0 &&
+              floats(op.normals) &&
+              floats(op.colors) &&
+              op.indices instanceof Uint32Array &&
+              op.indices.length % 3 === 0 &&
+              op.indices.every((i) => i < op.positions.length / 3) &&
+              point(op.origin) &&
+              (op.emission === null || op.emission === undefined || point(op.emission)) &&
+              Number.isFinite(op.roughness)))),
+    )
+  );
+}
 export function playerView(container, project, signal, fail, onClick) {
   signal?.throwIfAborted();
   let previous;
@@ -95,7 +124,7 @@ export function playerView(container, project, signal, fail, onClick) {
     }
     return views.tracing;
   }
-  function draw(actors, index, world = project.scenes[index].world) {
+  function draw(actors, index, world = project.scenes[index].world, meshes) {
     const scene = project.scenes[index];
     if (previous !== scene) {
       ({ canvas, renderer, touches } = views.select(world));
@@ -105,6 +134,7 @@ export function playerView(container, project, signal, fail, onClick) {
       showInterface(overlay, scene.world.interface);
       previous = scene;
     }
+    if (meshes?.length) renderer.pluginMeshes?.(meshes);
     const { center, width, height } = framing;
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
@@ -246,13 +276,17 @@ export async function playShared(container, project, signal, online, onFailure, 
       if (data.pointerLock !== undefined && typeof data.pointerLock !== "boolean") return fail();
       if (data.saves !== undefined && (typeof data.saves !== "string" || data.saves.length > SAVE_BYTES))
         return fail();
+      if (data.meshes !== undefined && !pluginMeshes(data.meshes)) return fail();
+      if (data.log !== undefined && !(Array.isArray(data.log) && data.log.every((l) => typeof l === "string")))
+        return fail();
+      for (const line of data.log ?? []) console.warn("Game:", line.slice(0, 500));
       if (data.saves !== undefined) saves.write(data.saves);
       wantLock = !online && data.pointerLock === true;
       if (!wantLock || (document.pointerLockElement && !held())) release();
       const actors = playback.actors(data.scene, data.frame, data.environment);
       audio.sync(data.audio);
       const world = playback.scenes[data.scene].world;
-      draw(actors, data.scene, world);
+      draw(actors, data.scene, world, data.meshes);
       online?.frame(actors, data.scene, world);
       if (!playing) {
         playing = true;

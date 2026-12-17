@@ -220,6 +220,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
           renderedScene = runtime.scene.id;
           useWorld(current.world);
         }
+        renderer.pluginMeshes?.(runtime.pluginMeshes());
       }
       renderer.draw(current, { zoom });
       if (runtime) speech(current.actors);
@@ -245,6 +246,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     running = false;
     runtime?.destroy();
     runtime = null;
+    renderer.pluginMeshes?.([{ op: "clear" }]);
     if (renderedScene !== project.active_scene) {
       renderedScene = project.active_scene;
       useWorld(project.world);

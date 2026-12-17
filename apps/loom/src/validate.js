@@ -1,6 +1,7 @@
 import { validateSceneBodies, physicsMaterials } from "../public/body-data.js";
 import { validateJoints } from "./validate-joints.js";
 import { validateController } from "./validate-controller.js";
+import { pluginBlock, pluginComponent } from "../public/plugin-data.js";
 import { validateComponent } from "../public/components.js";
 import { validatePrefabs } from "../public/prefab.js";
 import { validateEnvironmentLinks } from "./validate-environment.js";
@@ -449,9 +450,16 @@ function components(owner, threeD, scene) {
   const items = owner.components;
   const seen = new Set();
   for (const c of list(items, 26)) {
-    check(c && (!seen.has(c.component) || ["Constraint", "Collider"].includes(c.component)));
+    check(c && (!seen.has(c.component) || ["Constraint", "Collider", "Plugin"].includes(c.component)));
     seen.add(c.component);
     switch (c.component) {
+      case "Plugin":
+        check(threeD);
+        pluginComponent(c);
+        check(
+          items.filter((p) => p?.component === "Plugin" && p.record?.type_id === c.record.type_id).length === 1,
+        );
+        break;
       case "Room":
       case "Hazard":
       case "Conveyor":
@@ -943,7 +951,12 @@ function value(v) {
       break;
     case "Op":
       object(v, "kind op args saved");
-      check(operators.has(v.op), "Unsupported reporter: use a built-in web reporter");
+      if (v.op === "PluginRead") {
+        // A plugin reporter names its plugin and block as text in its first two slots.
+        const [plugin, block] = list(v.args, 128);
+        check(plugin?.kind === "Text" && block?.kind === "Text");
+        pluginBlock(plugin.value, block.value, "reporter");
+      } else check(operators.has(v.op), "Unsupported reporter: use a built-in web reporter");
       for (const arg of list(v.args, 128)) value(arg);
       value(v.saved);
       break;
@@ -991,6 +1004,19 @@ function stack(items) {
       id(k.block_id);
       for (const arg of list(k.args, 128)) value(arg);
       if (k.type === "BranchCallBlock") for (const branch of list(k.branches, 16)) stack(branch);
+      continue;
+    }
+    if (k.type === "PluginBlock") {
+      object(k, "type plugin block args");
+      pluginBlock(k.plugin, k.block, "statement");
+      for (const arg of list(k.args, 128)) value(arg);
+      continue;
+    }
+    if (k.type === "WhenPlugin") {
+      object(k, "type plugin block event args");
+      pluginBlock(k.plugin, k.block, "hat");
+      check(typeof k.event === "string" && /^[a-z_]{1,64}$/.test(k.event));
+      for (const arg of list(k.args, 128)) check(typeof arg === "string" && arg.length <= 150);
       continue;
     }
     const fields = commands.get(k.type);
