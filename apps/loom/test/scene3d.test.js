@@ -5,6 +5,7 @@ import { gunzipSync } from "node:zlib";
 import { decode } from "fast-png";
 import { start3D, primitive, solids } from "../public/scene.js";
 import { validateProject } from "../src/validate.js";
+import { colliderComponent } from "../public/body-data.js";
 import { cover3D } from "../src/cover3d.js";
 import { coverPng } from "../src/preview.js";
 import starter from "../src/starter.json" with { type: "json" };
@@ -122,4 +123,67 @@ test("3D children follow a parent in the same scene, never in a loop", () => {
   const loop = withChild(project3D().actors[0].id);
   loop.actors[0].components.push({ component: "Parent", parent: "lantern", offset: null });
   assert.throws(() => validateProject(loop), /Parent loop/);
+});
+
+test("3D projects keep custom actions, volumes and a physics library", () => {
+  const tuned = () => {
+    const p = project3D();
+    p.settings.input.actions.push({
+      name: "Dash",
+      bindings: [
+        { binding: "Key", key: "q" },
+        { binding: "Key", key: "shift" },
+      ],
+    });
+    p.settings.sound.music_volume = 0.4;
+    p.physics = {
+      schema_version: 0,
+      profile: "Legacy",
+      layers: { disabled_3d: [[1, 2]] },
+      materials: {
+        materials: [
+          {
+            dimension: "Three",
+            id: "slick",
+            name: "Slick",
+            material: {
+              static_friction: 0.05,
+              dynamic_friction: 0.02,
+              bounciness: 0,
+              friction_combine: "Average",
+              bounce_combine: "Average",
+            },
+          },
+        ],
+      },
+    };
+    const floor = structuredClone(p.actors[0]);
+    floor.id = "floor";
+    floor.name = "Floor";
+    floor.components = floor.components.filter((c) => c.component !== "Body");
+    const collider = colliderComponent(floor.components[1].visual, true);
+    collider.collider.material = { kind: "Asset", id: "slick" };
+    floor.components.push(collider);
+    p.actors.push(floor);
+    p.scenes[0].actors = p.actors;
+    return p;
+  };
+  validateProject(tuned(), { publish: true });
+  const broken = [
+    (p) => p.settings.input.actions.push({ name: "dash", bindings: [] }),
+    (p) => p.settings.input.actions.push({ name: "Odd", bindings: [{ binding: "Key", key: "unknown" }] }),
+    (p) => (p.settings.sound.master_volume = 3),
+    (p) => (p.settings.quality.resolution_scale = 0.5),
+    (p) => (p.settings.style = "theme"),
+    (p) => (p.physics.materials.materials[0].material.bounciness = 4),
+    (p) => (p.physics.cooking = {}),
+    (p) => (p.physics.layers.disabled_3d = [[2, 1]]),
+    (p) => (p.physics.materials.materials[0].dimension = "Two"),
+    (p) => delete p.physics,
+  ];
+  for (const change of broken) {
+    const p = tuned();
+    change(p);
+    assert.throws(() => validateProject(p));
+  }
 });

@@ -2,7 +2,7 @@ import { measure } from "./media.js";
 import { separate, restore } from "./media.js";
 import { projectBytes } from "./limits.js";
 // Prefab sources live in the portable project library. Instances remain playable actors.
-import { validateSceneBodies } from "./body-data.js";
+import { validateSceneBodies, physicsMaterials } from "./body-data.js";
 
 const prefabId = /^prefab-[a-f0-9]{32}$/;
 const link = (actor) => actor.components.find((c) => c.component === "Prefab")?.prefab;
@@ -66,7 +66,7 @@ export function validatePrefabs(project, validateActor) {
     validateActor(source, threeD, scene);
     check(!source.components.some((c) => c.component === "Prefab"));
     canSave(source);
-    validateSceneBodies(scene.actors, threeD);
+    validateSceneBodies(scene.actors, threeD, physicsMaterials(project));
     sources.set(scene.id, { mode: scene.world.mode, paths: paths(source) });
   }
   for (const scene of project.scenes)
@@ -121,7 +121,7 @@ export function makePrefab(draft) {
   return id;
 }
 
-function checkScene(scene) {
+function checkScene(scene, materials) {
   const count = { Terrain: 0, Camera: 0, Light: 0 };
   let cells = 0;
   const hasBody = (a) => a?.components.some((c) => ["Body", "Collider"].includes(c.component));
@@ -159,7 +159,7 @@ function checkScene(scene) {
     count.Camera <= 1 && count.Terrain <= 4 && count.Light <= 8 && cells <= 4096,
     "Scene full: reduce the number of cameras, terrain, lights or tiles.",
   );
-  validateSceneBodies(scene.actors, scene.world.mode === "ThreeD");
+  validateSceneBodies(scene.actors, scene.world.mode === "ThreeD", materials);
 }
 
 export function instantiatePrefab(draft, id) {
@@ -192,7 +192,7 @@ export function instantiatePrefab(draft, id) {
   project.actors.push(actor);
   draft.selected_actor = actor.id;
   projection(project);
-  checkScene(project);
+  checkScene(project, physicsMaterials(project));
   return actor;
 }
 
@@ -264,7 +264,7 @@ export function mountPrefabs({ fields, change, getDraft, getWasm, report }) {
             JSON.parse(wasm.edit_prefab(JSON.stringify(manifest), actor.id, action, property)),
             media,
           );
-          for (const scene of next.project.scenes) checkScene(scene);
+          for (const scene of next.project.scenes) checkScene(scene, physicsMaterials(next.project));
           model.validateModels(next.project);
         });
       if (action === "unpack") return apply();

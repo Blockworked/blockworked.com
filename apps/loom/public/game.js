@@ -7,7 +7,7 @@ import { markEnvironment } from "./director-links.js";
 import { editorPinch, gameTouches, hasOrbit } from "./touch.js";
 import { mountNormals } from "./normals.js";
 import { mountBodies } from "./bodies.js";
-import { validateSceneBodies } from "./body-data.js";
+import { validateSceneBodies, physicsMaterials } from "./body-data.js";
 import { mountTilemap } from "./tilemap.js";
 import { mapSize } from "./sprites.js";
 import { mountClips } from "./clips.js";
@@ -400,7 +400,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
         pruneModels(next.project);
       }
       reconcileJoints(actors);
-      validateSceneBodies(actors, threeD);
+      validateSceneBodies(actors, threeD, physicsMaterials(next.project));
       commit(next);
       draft = getDraft();
       report();
