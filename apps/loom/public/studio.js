@@ -1,4 +1,4 @@
-import { measure, withinBudget, separate, restore, mediaFields, byteSize } from "./media.js";
+import { assetFiles, measure, withinBudget, separate, restore, mediaFields, byteSize } from "./media.js";
 import { openDraft } from "./draft-store.js";
 import { mountAssets } from "./assets.js";
 import { sceneLabel, openScenes } from "./scenes.js";
@@ -170,7 +170,8 @@ function getWasm() {
 }
 async function startPreview(project, tracing) {
   project=await withLegacySkin(project);
-  const { Preview } = await getWasm();
+  const { Preview, addFile } = await getWasm();
+  for (const [id, bytes] of assetFiles(project)) addFile(id, bytes);
   const vm = new Preview(JSON.stringify(separate(project).manifest));
   vm.setTracingAvailable(!!tracing);
   const playback = playbackScenes(project);

@@ -450,9 +450,14 @@ function components(owner, threeD, scene) {
   const items = owner.components;
   const seen = new Set();
   for (const c of list(items, 26)) {
-    check(c && (!seen.has(c.component) || ["Constraint", "Collider", "Plugin"].includes(c.component)));
+    check(c && (!seen.has(c.component) || ["Constraint", "Collider", "Plugin", "Script"].includes(c.component)));
     seen.add(c.component);
     switch (c.component) {
+      case "Script":
+        // The file it names is checked with the Library.
+        object(c, "component path");
+        check(typeof c.path === "string");
+        break;
       case "Plugin":
         check(threeD);
         pluginComponent(c);
