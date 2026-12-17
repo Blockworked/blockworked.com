@@ -66,6 +66,57 @@ export const cloudFields = [
   ["flow_period", "Period (s)", 0.1, 100000],
 ];
 
+// The desktop's clamp ranges (blockloom_core::clouds::Clouds). Loom draws the
+// weather as one procedural layer, so most of these only need to round-trip.
+export const weatherCloudRanges = {
+  coverage: [0, 1],
+  density: [0, 10],
+  cloud_type: [0, 1],
+  bottom: [-10000, 100000],
+  top: [-9990, 200000],
+  tiling_km: [0.1, 1000],
+  toe: [0, 0.95],
+  shoulder: [0.01, 1],
+  detail_scale: [1, 64],
+  erosion: [0, 1],
+  detail_speed: [0, 20],
+  anvil: [0, 1],
+  billow: [0.01, 0.5],
+  feather: [0.01, 0.5],
+  forward: [0, 0.95],
+  backward: [-0.95, 0],
+  back_blend: [0, 1],
+  powder: [0, 2],
+  lightbleed: [0, 1],
+  ambient: [0, 10],
+  bottom_occlusion: [0, 1],
+  shadow_strength: [0, 1],
+  shadow_range: [100, 100000],
+  threshold: [0.001, 0.2],
+};
+
+export function validWeatherClouds(clouds, starter) {
+  const keys = Object.keys(starter);
+  const inside = (v, [min, max]) => Number.isFinite(v) && v >= min && v <= max;
+  return (
+    clouds !== null &&
+    typeof clouds === "object" &&
+    Object.getPrototypeOf(clouds) === Object.prototype &&
+    Object.keys(clouds).length === keys.length &&
+    keys.every((key) => Object.hasOwn(clouds, key)) &&
+    Object.entries(weatherCloudRanges).every(([key, range]) => inside(clouds[key], range)) &&
+    clouds.top >= clouds.bottom + 10 &&
+    clouds.shoulder >= clouds.toe + 0.01 &&
+    Array.isArray(clouds.shear) &&
+    clouds.shear.length === 2 &&
+    clouds.shear.every((v) => inside(v, [-10000, 10000])) &&
+    ["Low", "Medium", "High", "Ultra"].includes(clouds.quality) &&
+    ["enabled", "shadows", "sun_shadows", "moon_shadows"].every((key) => typeof clouds[key] === "boolean") &&
+    clouds.shape_volume === "" &&
+    clouds.detail_volume === ""
+  );
+}
+
 function check(ok) {
   if (!ok) throw Error("Invalid cloud coverage. Check the layer settings and image references.");
 }

@@ -140,3 +140,27 @@ test(
     assert.equal(scene.scenes[0].world.cloud_layers[1].coverage, 1);
   },
 );
+
+test("Authored cloud weather round-trips within the desktop's ranges", () => {
+  const p = sample();
+  const clouds = p.world.clouds;
+  Object.assign(clouds, { enabled: true, coverage: 0.7, top: 5000, quality: "Medium" });
+  validate(p);
+  for (const bad of [
+    { coverage: 2 },
+    { top: clouds.bottom },
+    { quality: "Max" },
+    { shape_volume: "shape" },
+    { shear: [0] },
+    { extra: 1 },
+  ]) {
+    const copy = structuredClone(p);
+    Object.assign(copy.world.clouds, bad);
+    assert.throws(() => validate(copy), /cloud weather/, JSON.stringify(bad));
+  }
+  // 2D worlds keep the starter's weather.
+  const flat = structuredClone(starter);
+  flat.scenes[0].world.clouds.enabled = true;
+  flat.world = flat.scenes[0].world;
+  assert.throws(() => validate(flat));
+});

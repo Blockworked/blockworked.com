@@ -2,6 +2,7 @@ import { environmentFields, readSetting, writeSetting, validSetting } from "../p
 import { tracks, weatherFields, builtinNames, validWeatherName } from "../public/director-data.js";
 import { extractEnvironment, sameSetting, differences } from "../public/director-links.js";
 import { library } from "../public/model-data.js";
+import { validWeatherClouds } from "../public/cloud-data.js";
 import starter from "./starter.json" with { type: "json" };
 
 function check(ok) {
@@ -56,6 +57,11 @@ export function validateEnvironment(world, expected) {
   expected.post = structuredClone(expected.post);
   expected.fog = structuredClone(expected.fog);
   if (Object.hasOwn(expected, "cloud_layers")) expected.cloud_layers = world.cloud_layers;
+  if (Object.hasOwn(expected, "clouds") && world.mode === "ThreeD") {
+    if (!validWeatherClouds(world.clouds, starter.world.clouds))
+      throw new Error("Invalid environment setting: check the cloud weather.");
+    expected.clouds = world.clouds;
+  }
   validateDirector(world.director);
   expected.director = world.director;
   if (Object.hasOwn(world, "environment")) {
