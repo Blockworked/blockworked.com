@@ -189,4 +189,27 @@ test("desktop endpoints are disabled by default", async (t) => {
     const response = await mf.dispatchFetch(origin + path);
     assert.equal(response.status, 404);
   }
+  // A paused host keeps grants: Blockloom must keep its stored sign-in, not forget it.
+  const post = (path, fields, headers = {}) =>
+    mf.dispatchFetch(origin + path, { method: "POST", headers, body: new URLSearchParams(fields) });
+  const paused = [
+    await post("/token", {
+      client_id: "loom-desktop",
+      resource: origin + "/api",
+      grant_type: "refresh_token",
+      refresh_token: "r".repeat(43),
+    }),
+    await post("/revoke", { client_id: "loom-desktop", token: "r".repeat(43) }),
+    await mf.dispatchFetch(origin + "/api/projects", {
+      headers: { Authorization: "Bearer " + "a".repeat(43) },
+    }),
+  ];
+  for (const response of paused) {
+    assert.equal(response.status, 503);
+    assert.match(response.headers.get("cache-control"), /no-store/);
+  }
+  assert.equal(paused[0].headers.get("retry-after"), "3600");
+  assert.equal((await paused[0].json()).error, "temporarily_unavailable");
+  const agent = await post("/token", { client_id: "loom-local", grant_type: "refresh_token" });
+  assert.equal(agent.status, 404);
 });
