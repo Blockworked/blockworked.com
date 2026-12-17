@@ -528,6 +528,18 @@ function components(owner, threeD, scene) {
         check(v.outline_width === 0 && v.glow === 0 && v.casts_shadow === false);
         break;
       }
+      case "Parallax": {
+        // A Blockloom 2D layer that scrolls at its own rate against the view.
+        check(!threeD);
+        object(c, "component parallax");
+        const p = c.parallax;
+        object(p, "scroll wrap dim");
+        point(p.scroll, 2);
+        check(p.scroll.every((v) => v >= 0 && v <= 2));
+        check(Array.isArray(p.wrap) && p.wrap.length === 2 && p.wrap.every((b) => typeof b === "boolean"));
+        check(Number.isFinite(p.dim) && p.dim >= 0 && p.dim <= 1);
+        break;
+      }
       case "Parent":
         object(c, "component parent offset");
         id(c.parent);

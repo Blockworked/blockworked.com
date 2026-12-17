@@ -95,13 +95,14 @@ function ySort(visible) {
 function shapes(scene) {
   const visible = [];
   for (const actor of scene.actors) {
-    let placement, visual, render, rig, sprite;
+    let placement, visual, render, rig, sprite, parallax;
     for (const c of actor.components) {
       if (c.component === "Animation") rig = c.animation.rig;
       if (c.component === "Place") placement = c.placement;
       if (c.component === "Look") visual = c.visual;
       if (c.component === "Render") render = c;
       if (c.component === "Sprite") sprite = c.sprite;
+      if (c.component === "Parallax") parallax = c.parallax;
     }
     if (!placement || render?.visible === false || !visual) continue;
     const circle = visual.shape === "Circle";
@@ -134,6 +135,7 @@ function shapes(scene) {
       flipX: map ? 1 : Math.sign(sx * placement.scale) * (sprite?.flip_x ? -1 : 1),
       flipY: map ? 1 : Math.sign(sy * placement.scale) * (sprite?.flip_y ? -1 : 1),
       sprite,
+      parallax,
     });
   }
   ySort(visible);
@@ -163,6 +165,34 @@ function rgb(hex) {
   return [((value >>> 16) & 255) / 255, ((value >>> 8) & 255) / 255, (value & 255) / 255];
 }
 
+const mix = (from, to, t) => from.map((v, i) => v + (to[i] - v) * t);
+// Rust's round: halves away from zero.
+const round = (v) => Math.sign(v) * Math.round(Math.abs(v));
+
+/** Where a Blockloom parallax layer draws against the camera, as desktop's
+ * ParallaxSpec::drawn_at with the camera as both how far it has moved and
+ * where it is, plus the neighbour copies a wrapped axis repeats into and how
+ * far the layer fades towards the background. */
+export function parallaxLayer(a, camera) {
+  const { scroll, wrap, dim } = a.parallax;
+  const size = [a.w * 2, a.h * 2];
+  const at = [a.x, a.y].map((authored, axis) => {
+    let v = authored + camera[axis] * (1 - scroll[axis]);
+    if (wrap[axis] && size[axis] > 1e-3) v -= size[axis] * round((v - camera[axis]) / size[axis]);
+    return v;
+  });
+  const copies = [at];
+  for (let j = -1; j <= 1; j++)
+    for (let i = -1; i <= 1; i++)
+      if ((i || j) && (wrap[0] || !i) && (wrap[1] || !j)) {
+        const u = i * size[0],
+          v = j * size[1];
+        copies.push([at[0] + u * a.c - v * a.s, at[1] + v * a.c + u * a.s]);
+      }
+  const far = (Math.abs(1 - scroll[0]) + Math.abs(1 - scroll[1])) / 2;
+  return { copies, dim: Math.min(1, Math.max(0, dim * Math.min(far, 1))) };
+}
+
 // Each instance carries a center, half extents, rotation, shape, stroke, color and projection.
 const sizes = [4, 4, 4, 2, 4, 4];
 const stride = sizes.reduce((a, b) => a + b);
@@ -174,6 +204,8 @@ const axes = [
 ];
 
 const none = [0, 0, 0, 0];
+// A previous cell of [1, 0, 0, 0] multiplies a texture by the color: a parallax dim.
+const tinted = [1, 0, 0, 0];
 class Batch {
   data = new Float32Array(stride * 256);
 
@@ -270,7 +302,7 @@ class Batch {
     }
   }
 
-  tiles(a, x, y, w, h, editing) {
+  tiles(a, x, y, w, h, editing, tint) {
     const m = a.map,
       image = this.atlas.offsets.get(m.tileset);
     if (!image) return;
@@ -288,12 +320,19 @@ class Batch {
       const v = (m.height - 1 - Math.floor(i / m.width) * 2) * dy * a.flipY;
       const offset =
         image.offset + (cell % m.sheet_columns) * tw + Math.floor(cell / m.sheet_columns) * th * image.width;
-      this.add(...pos(u, v), dx, dy, a.c, a.s, -1, 0, selectedInk, 1, [
-        address(offset),
-        image.width,
-        tw * a.flipX,
-        th * a.flipY,
-      ]);
+      this.add(
+        ...pos(u, v),
+        dx,
+        dy,
+        a.c,
+        a.s,
+        -1,
+        0,
+        tint ?? selectedInk,
+        1,
+        [address(offset), image.width, tw * a.flipX, th * a.flipY],
+        tint ? tinted : none,
+      );
     }
     if (editing) {
       const ink = [0.65, 0.76, 0.86];
@@ -306,7 +345,7 @@ class Batch {
     }
   }
 
-  fill(scene, { center = [0, 0], zoom = 1, grid, selected, painting }, width, height) {
+  fill(scene, { center = [0, 0], zoom = 1, grid, selected, painting, editing }, width, height) {
     if (!(Number.isFinite(zoom) && zoom > 0)) throw new Error("Invalid zoom: reset the view");
     if (!this.atlas || this.resources !== scene.plugin_resources || this.actors !== scene.actors) {
       this.actors = scene.actors;
@@ -320,42 +359,49 @@ class Batch {
     if (grid) this.grid(zoom, center);
     let outline;
     for (const a of shapes(scene)) {
-      const x = (a.x - center[0]) * zoom,
-        y = (a.y - center[1]) * zoom;
-      const w = a.w * zoom,
-        h = a.h * zoom;
-      if (
-        !a.rig &&
-        (Math.abs(x) > width / 2 + Math.abs(a.c) * w + Math.abs(a.s) * h + 2 ||
-          Math.abs(y) > height / 2 + Math.abs(a.s) * w + Math.abs(a.c) * h + 2)
-      )
-        continue;
-      const fade = a.actor.spriteFade;
-      if (a.rig) this.skeleton(a, x, y, w, h);
-      else if (a.map) this.tiles(a, x, y, w, h, painting && selected === a.actor.id);
-      else
-        this.add(
-          x,
-          y,
-          w,
-          h,
-          a.c,
-          a.s,
-          a.circle,
-          0,
-          rgb(a.color),
-          fade?.[2] ?? 1,
-          a.image
-            ? coordinates(
-                a,
-                this.atlas,
-                a.actor.spriteClip ?? (a.actor.sprite === undefined ? undefined : 0),
-                a.actor.sprite,
-              )
-            : undefined,
-          a.image && fade ? coordinates(a, this.atlas, fade[0], fade[1]) : undefined,
-        );
-      if (a.actor.id === selected) outline = [x, y, w, h, a.c, a.s, a.circle];
+      // Desktop's editor shows parallax layers where they stand.
+      const layer = a.parallax && !editing ? parallaxLayer(a, center) : undefined;
+      const dim = layer?.dim ?? 0;
+      for (const [index, [wx, wy]] of (layer?.copies ?? [[a.x, a.y]]).entries()) {
+        const x = (wx - center[0]) * zoom,
+          y = (wy - center[1]) * zoom;
+        const w = a.w * zoom,
+          h = a.h * zoom;
+        if (
+          !a.rig &&
+          (Math.abs(x) > width / 2 + Math.abs(a.c) * w + Math.abs(a.s) * h + 2 ||
+            Math.abs(y) > height / 2 + Math.abs(a.s) * w + Math.abs(a.c) * h + 2)
+        )
+          continue;
+        const fade = a.actor.spriteFade;
+        // Desktop mixes a flat color, or the white a texture multiplies, towards the background.
+        const tint = dim > 0 ? mix([1, 1, 1], this.background, dim) : undefined;
+        if (a.rig) this.skeleton(a, x, y, w, h);
+        else if (a.map) this.tiles(a, x, y, w, h, painting && selected === a.actor.id, tint);
+        else
+          this.add(
+            x,
+            y,
+            w,
+            h,
+            a.c,
+            a.s,
+            a.circle,
+            0,
+            a.image ? (tint ?? rgb(a.color)) : mix(rgb(a.color), this.background, dim),
+            fade?.[2] ?? 1,
+            a.image
+              ? coordinates(
+                  a,
+                  this.atlas,
+                  a.actor.spriteClip ?? (a.actor.sprite === undefined ? undefined : 0),
+                  a.actor.sprite,
+                )
+              : undefined,
+            a.image && fade ? coordinates(a, this.atlas, fade[0], fade[1]) : tint && a.image ? tinted : undefined,
+          );
+        if (a.actor.id === selected && !index) outline = [x, y, w, h, a.c, a.s, a.circle];
+      }
     }
     if (outline) this.add(...outline, 1, selectedInk, 1);
   }
@@ -407,6 +453,7 @@ fn sampleCell(uv:vec4f, p:vec2f) -> vec4f {
       let alpha=weights.x+weights.y;
       ink=vec4f((ink.rgb*weights.x+old.rgb*weights.y)/max(alpha,0.000001),alpha);
     }
+    else if(v.previous.x>0.5){ ink=vec4f(ink.rgb*v.color.rgb,ink.a); }
   }
   return vec4f(ink.rgb, ink.a * coverage);
 }
@@ -567,6 +614,7 @@ void main() {
       float alpha=weights.x+weights.y;
       ink=vec4((ink.rgb*weights.x+old.rgb*weights.y)/max(alpha,0.000001),alpha);
     }
+    else if(previous.x>0.5) { ink.rgb *= color.rgb; }
   }
   outputColor = vec4(ink.rgb, ink.a * coverage);
 }`;
