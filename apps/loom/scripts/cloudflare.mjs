@@ -64,7 +64,7 @@ if (mode === "check-assets" || mode === "create-site") {
     bodies.js body-data.js browser.js clips.js cloud-data.js cloud-image.js cloud.css clouds.js
     code.html community.html community.js components.css components.js controller.js devices.css
     devices.js director-data.js director-links.js director.css director.js draft-store.js environment.js
-    game-room.js game.css game.js gpu.js graph-board.js graph-editor.js graph.css icons.js
+    gamepad.js game-room.js game.css game.js gpu.js graph-board.js graph-editor.js graph.css icons.js
     image-codec.js image-deflate.js image-import.js image-worker.js import-review.js index.html
     interface-preview.js joints.js limits.js logo.png lucide-license.txt material-inspector.js
     materials.js media.js model-data.js models.js multiplayer.js normals.css normals.js online.css online.js
@@ -85,7 +85,8 @@ if (mode === "check-assets" || mode === "create-site") {
     const bytes = path === "public/blockloom_web.bin" ? gunzipSync(raw) : raw;
     if (path === "public/blockloom_web.js") assert(["stepRoom(", "environment(", "sceneIndex(", "setTracingAvailable(", "bake_voxel(", "import_palette(", "apply_tile_brush(", "tile_strip(", "class Skeleton ", "blend_weights(", "model_states(",
       "audio(", "setTouches(", "paint_cloud(", "director_presets(", "edit_prefab(",
-      "shader_asset(", "check_shader(", "bakeNormalMap(", "previewNormalMap("].every(method => raw.includes(method)), "Rebuild the scene editor.");
+      "shader_asset(", "check_shader(", "bakeNormalMap(", "previewNormalMap(",
+      "wantsPointerLock(", "loadSaves(", "takeSaves(", "setGamepad("].every(method => raw.includes(method)), "Rebuild the scene editor.");
     assert(!bytes.includes("/home/") && !bytes.includes("/Users/"), "Remap local paths in " + path);
   }
   assert(!required.size, "Missing canary assets: " + [...required].join(", "));

@@ -27,6 +27,7 @@ self.onmessage = async ({ data, ports: [port] }) => {
         if (data.actor) vm.click(data.actor);
         if (data.orbit) vm.orbit(...data.orbit);
         if (data.touch) vm.setTouches(data.touch);
+        if (typeof data.pad === "string") vm.setGamepad(data.pad);
         if (Object.hasOwn(data, "locked")) vm.setPointerLocked(data.locked === true);
         const keys = JSON.stringify(data.keys);
         const frame = Object.hasOwn(data, "guestKeys")
