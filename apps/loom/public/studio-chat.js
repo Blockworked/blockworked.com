@@ -2,6 +2,7 @@ import { element as el } from "./ui.js";
 import { consent } from "./studio-client.js";
 import { collectible, intent } from "./chat-intent.js";
 import { commands, chromeProvider, loadProviders, modelReply } from "./ai-providers.js";
+import { handoff, handoffPrompt, parseHandoff, sites } from "./ai-handoff.js";
 
 const help =
   "Try “List actors” to see what’s in your scene, or ask me to add a coin worth 5 points. You can play the preview before deciding whether to keep it.";
@@ -28,7 +29,7 @@ export function mountChat({ id, csrf, tool, stop, snapshot, review, checkSession
   picker.setAttribute("aria-label", "Provider");
   function register(provider) {
     if (!provider || providers.has(provider.id) || provider.availability === "blocked") return;
-    if (["openrouter", "claude"].includes(provider.id) && !id) {
+    if (["openrouter", "claude", "handoff"].includes(provider.id) && !id) {
       provider = {
         ...provider,
         availability: "blocked",
@@ -51,6 +52,7 @@ export function mountChat({ id, csrf, tool, stop, snapshot, review, checkSession
   const localServers = el("optgroup");
   localServers.label = "Requires a local server";
   register(commands);
+  register(handoff);
   const shortcut = el("button", "", "Use on-device AI");
   shortcut.hidden = true;
   chromeProvider()
@@ -111,7 +113,8 @@ export function mountChat({ id, csrf, tool, stop, snapshot, review, checkSession
     modelList.hidden = manual.hidden = configure.hidden = disconnect.hidden = true;
     settings.hidden = provider === commands;
     status.textContent = [provider.payer, provider.reason].filter(Boolean).join(" ");
-    start.hidden = privacy.hidden = settings.hidden || provider.availability === "blocked";
+    start.hidden = privacy.hidden =
+      settings.hidden || provider.availability === "blocked" || provider.id === "handoff";
     fields.hidden = false;
     fields.replaceChildren();
     controls = [];
@@ -312,7 +315,74 @@ export function mountChat({ id, csrf, tool, stop, snapshot, review, checkSession
     pending.replaceChildren();
     return flow.allow();
   }
+  async function relay(text, signal) {
+    const prompt = handoffPrompt(text);
+    const shown = el("textarea");
+    shown.readOnly = true;
+    shown.rows = 4;
+    shown.value = prompt;
+    shown.setAttribute("aria-label", "Prompt to copy");
+    const copy = el("button", "", "Copy prompt");
+    copy.type = "button";
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(prompt);
+        copy.textContent = "Copied";
+      } catch {
+        shown.select();
+        copy.textContent = "Selected · copy manually";
+      }
+    };
+    const links = sites.map(([name, url]) => {
+      const link = el("a", "", "Open " + name);
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      return link;
+    });
+    const paste = el("textarea");
+    paste.rows = 3;
+    paste.maxLength = 4096;
+    paste.placeholder = '{"type":"coin","points":5}';
+    paste.setAttribute("aria-label", "Reply from your AI chat");
+    const problem = el("p", "dim");
+    problem.setAttribute("role", "alert");
+    const use = el("button", "primary", "Use reply");
+    const cancel = el("button", "", "Cancel");
+    use.type = cancel.type = "button";
+    pending.replaceChildren(
+      el("strong", "", "Ask your own AI chat"),
+      el(
+        "p",
+        "",
+        "Copy this prompt into ChatGPT, Claude or Gemini in another tab. It holds only your message, not your project. Then paste the whole reply below.",
+      ),
+      shown,
+      el("div", "chat-options", copy, ...links),
+      paste,
+      problem,
+      el("div", "chat-options", cancel, use),
+    );
+    copy.focus();
+    try {
+      return await new Promise((resolve, reject) => {
+        use.onclick = () => {
+          try {
+            resolve(parseHandoff(paste.value));
+          } catch (e) {
+            problem.textContent = e.message;
+            paste.focus();
+          }
+        };
+        cancel.onclick = () => reject(Error("Cancelled. Nothing was changed."));
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    } finally {
+      pending.replaceChildren();
+    }
+  }
   async function respond(text, task, signal) {
+    if (!task && selected.id === "handoff") task = await relay(text, signal);
     if (!task && selected !== commands) {
       const model = manual.hidden ? modelList.value : manual.value.trim();
       if (["openrouter", "claude"].includes(selected.id)) {
@@ -381,7 +451,12 @@ export function mountChat({ id, csrf, tool, stop, snapshot, review, checkSession
     const text = input.value.trim();
     if (!text || job) return;
     const task = intent(text);
-    if (!task && selected !== commands && (!session || (!manual.hidden && !manual.value.trim()))) {
+    if (
+      !task &&
+      selected !== commands &&
+      selected.id !== "handoff" &&
+      (!session || (!manual.hidden && !manual.value.trim()))
+    ) {
       if (!session) {
         say(start.hidden ? "Choose an available provider." : "Connect a model or choose Built-in commands.");
         (start.hidden ? picker : start).focus();
