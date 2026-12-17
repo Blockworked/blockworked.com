@@ -39,7 +39,7 @@ self.onmessage = async ({ data, ports: [port] }) => {
     self.close();
   }
   try {
-    const { default: init, Preview } = await import(data.module);
+    const { default: init, Preview, addFile } = await import(data.module);
     const stream = new Blob([data.bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
     await init({
       module_or_path: new Response(stream, { headers: { "Content-Type": "application/wasm" } }),
@@ -48,6 +48,7 @@ self.onmessage = async ({ data, ports: [port] }) => {
     port.onmessage = ({ data }) => {
       try {
         if (!vm) {
+          for (const [id, bytes] of Array.isArray(data.files) ? data.files : []) addFile(id, bytes);
           vm = new Preview(data.project);
           vm.setTracingAvailable(!!data.tracing);
           // A save the VM refuses starts the game fresh rather than failing it.

@@ -378,7 +378,8 @@ export function validateLibrary(project, detached = false) {
       requireValue(["TwoD", "ThreeD"].includes(item.mode));
       requireValue(Array.isArray(item.prefab?.components));
     } else if (/^asset-[a-f0-9]{32}$/.test(id)) {
-      // A file a plugin record reads, as hex chunks like a sound's samples.
+      // A file a plugin record reads, or a script's WebAssembly build, as hex
+      // chunks like a sound's samples.
       checkKeys(item, [...base, "data"]);
       requireValue(++files <= 32);
       if (detached && reference(item.data)) continue;
@@ -428,6 +429,9 @@ export function validateLibrary(project, detached = false) {
   requireValue(Object.keys(entries).length - folders <= 64);
   for (const scene of [...project.scenes, ...prefabScenes(project)])
     for (const actor of scene.actors) {
+      // A script is its WebAssembly build, packed as a file like a plugin's.
+      for (const script of actor.components.filter((c) => c?.component === "Script"))
+        requireValue(/^asset-[a-f0-9]{32}$/.test(script.path) && !!entries[script.path]);
       const visual = actor.components.find((c) => c.component === "Look")?.visual;
       const animation = actor.components.find((c) => c.component === "Animation");
       const material = actor.components.find((c) => c.component === "Material");

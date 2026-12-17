@@ -1,4 +1,4 @@
-import { measure, withinBudget } from "./media.js";
+import { assetFiles, measure, withinBudget } from "./media.js";
 import { mapSize } from "./sprites.js";
 import { gameTouches, hasOrbit } from "./touch.js";
 import { gameAudio } from "./audio.js";
@@ -357,7 +357,11 @@ export async function playShared(container, project, signal, online, onFailure, 
         booted = true;
         // Opaque destinations require '*'. Only this specific frame receives the capability.
         sandbox.contentWindow.postMessage({ glue, workerCode, bytes }, "*", [port2, bytes]);
-        port.postMessage({ project: source, tracing, saves: saves.read(), ...input(1 / 60) });
+        const files = assetFiles(project);
+        port.postMessage(
+          { project: source, files, tracing, saves: saves.read(), ...input(1 / 60) },
+          files.map(([, bytes]) => bytes.buffer),
+        );
       },
       options,
     );

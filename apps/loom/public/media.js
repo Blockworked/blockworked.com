@@ -27,6 +27,21 @@ export function* mediaFields(project) {
   }
 }
 
+// The files a game packs for its plugins and scripts, as bytes. The player
+// takes them beside the project, which carries only references to them.
+export function assetFiles(project) {
+  const library = project.plugin_resources?.find((r) => r.type_id === "Library")?.payload ?? {};
+  const files = [];
+  for (const [id, item] of Object.entries(library)) {
+    if (!id.startsWith("asset-") || !Array.isArray(item.data) || reference(item.data)) continue;
+    const hex = item.data.join("");
+    const bytes = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+    files.push([id, bytes]);
+  }
+  return files;
+}
+
 export function reference(value) {
   return (
     Array.isArray(value) &&

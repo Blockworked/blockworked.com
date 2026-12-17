@@ -86,7 +86,7 @@ if (mode === "check-assets" || mode === "create-site") {
     if (path === "public/blockloom_web.js") assert(["stepRoom(", "environment(", "sceneIndex(", "setTracingAvailable(", "bake_voxel(", "import_palette(", "apply_tile_brush(", "tile_strip(", "class Skeleton ", "blend_weights(", "model_states(",
       "audio(", "setTouches(", "paint_cloud(", "director_presets(", "edit_prefab(",
       "shader_asset(", "check_shader(", "bakeNormalMap(", "previewNormalMap(",
-      "wantsPointerLock(", "loadSaves(", "takeSaves(", "setGamepad(", "takePluginMeshes(", "takeLog("].every(method => raw.includes(method)), "Rebuild the scene editor.");
+      "wantsPointerLock(", "loadSaves(", "takeSaves(", "setGamepad(", "takePluginMeshes(", "takeLog(", "addFile("].every(method => raw.includes(method)), "Rebuild the scene editor.");
     assert(!bytes.includes("/home/") && !bytes.includes("/Users/"), "Remap local paths in " + path);
   }
   assert(!required.size, "Missing canary assets: " + [...required].join(", "));
