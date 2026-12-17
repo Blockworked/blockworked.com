@@ -227,7 +227,7 @@ export async function createScene(canvas) {
   const trail = {};
   function draw(
     { actors, world, plugin_resources },
-    { selected, grid: showGrid, editing = false, tool, snap, cameraPreview, painting },
+    { selected, grid: showGrid, editing = false, tool, snap, cameraPreview, painting, shake },
   ) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
@@ -286,6 +286,12 @@ export async function createScene(canvas) {
     camera.zoom = current.zoom * framing(camera.aspect);
     camera.position.fromArray(current.position);
     camera.lookAt(...current.look_at);
+    // A game's `shake camera`: offset in the camera's own axes, then spin,
+    // as desktop applies it after the rig.
+    if (shake && !editing) {
+      camera.translateX(shake[0]).translateY(shake[1]).translateZ(shake[2]);
+      camera.rotateX(shake[3]).rotateY(shake[4]).rotateZ(shake[5]);
+    }
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     for (const mesh of meshes.values()) {

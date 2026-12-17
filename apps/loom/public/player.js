@@ -109,6 +109,26 @@ function validView(text) {
     view[2] <= 200
   );
 }
+// Letterbox bars, the fade wash and the 3D camera shake: JSON
+// [bar, wash, white, x, y, z, spin x, y, z], bar and wash 0..1.
+function validScreen(text) {
+  if (typeof text !== "string" || text.length > 400) return false;
+  const screen = JSON.parse(text);
+  return (
+    Array.isArray(screen) &&
+    screen.length === 9 &&
+    screen.every(Number.isFinite) &&
+    screen.slice(0, 3).every((n) => n >= 0 && n <= 1) &&
+    screen.slice(3).every((n) => Math.abs(n) <= 1)
+  );
+}
+// Desktop's bars each take a tenth of the height, over the interface.
+function showScreen(chrome, [bar, wash, white]) {
+  const [top, bottom, fade] = chrome.children;
+  top.style.height = bottom.style.height = bar * 10 + "%";
+  fade.style.background = white ? "#fff" : "#000";
+  fade.style.opacity = String(wash);
+}
 export function playerView(container, project, signal, fail, onClick) {
   signal?.throwIfAborted();
   let previous;
@@ -120,7 +140,7 @@ export function playerView(container, project, signal, fail, onClick) {
   canvas.setAttribute("aria-label", "Playing project");
   canvas.style.cssText = "display:block;width:100%;height:100%";
   const speech = document.createElement("div");
-  let views, renderer, touches;
+  let views, renderer, touches, shake;
   signal.addEventListener("abort", () => root.remove());
   async function init() {
     views = await prepareViews(canvas, project, signal);
@@ -138,7 +158,7 @@ export function playerView(container, project, signal, fail, onClick) {
     return views.tracing;
   }
   // A 2D view the player framed as desktop does: centre and pixels per unit.
-  function draw(actors, index, world = project.scenes[index].world, meshes, view) {
+  function draw(actors, index, world = project.scenes[index].world, meshes, view, screen) {
     const scene = project.scenes[index];
     if (previous !== scene) {
       ({ canvas, renderer, touches } = views.select(world));
@@ -149,6 +169,10 @@ export function playerView(container, project, signal, fail, onClick) {
       previous = scene;
     }
     if (meshes?.length) renderer.pluginMeshes?.(meshes);
+    if (screen) {
+      showScreen(chrome, screen);
+      shake = screen.some((n, i) => i > 2 && n !== 0) ? screen : null;
+    }
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     const { width, height } = framing;
@@ -159,7 +183,7 @@ export function playerView(container, project, signal, fail, onClick) {
     } else zoom = Math.min(4, Math.max(0.02, 0.84 * Math.min(w / width, h / height)));
     renderer.draw(
       { actors, world, plugin_resources: project.plugin_resources },
-      { center, zoom, selected: null, grid: false },
+      { center, zoom, selected: null, grid: false, shake: shake?.slice(3) },
     );
     let count = 0;
     for (const actor of actors) {
@@ -188,7 +212,16 @@ export function playerView(container, project, signal, fail, onClick) {
   }
   const overlay = document.createElement("div");
   overlay.style.cssText = "position:absolute;inset:0";
-  root.append(canvas, overlay, speech, speechSheet());
+  const chrome = document.createElement("div");
+  chrome.style.cssText = "position:absolute;inset:0;pointer-events:none";
+  for (const edge of ["top", "bottom", "inset"]) {
+    const part = chrome.appendChild(document.createElement("div"));
+    part.style.cssText =
+      edge === "inset"
+        ? "position:absolute;inset:0;opacity:0"
+        : `position:absolute;left:0;right:0;${edge}:0;height:0;background:#000`;
+  }
+  root.append(canvas, overlay, speech, chrome, speechSheet());
   container.replaceChildren(root);
   return {
     root,
@@ -299,6 +332,7 @@ export async function playShared(container, project, signal, online, onFailure, 
         return fail();
       if (data.meshes !== undefined && !pluginMeshes(data.meshes)) return fail();
       if (data.view !== undefined && !validView(data.view)) return fail();
+      if (data.screen !== undefined && !validScreen(data.screen)) return fail();
       if (data.log !== undefined && !(Array.isArray(data.log) && data.log.every((l) => typeof l === "string")))
         return fail();
       for (const line of data.log ?? []) console.warn("Game:", line.slice(0, 500));
@@ -308,7 +342,14 @@ export async function playShared(container, project, signal, online, onFailure, 
       const actors = playback.actors(data.scene, data.frame, data.environment);
       audio.sync(data.audio);
       const world = playback.scenes[data.scene].world;
-      draw(actors, data.scene, world, data.meshes, data.view && JSON.parse(data.view));
+      draw(
+        actors,
+        data.scene,
+        world,
+        data.meshes,
+        data.view && JSON.parse(data.view),
+        data.screen && JSON.parse(data.screen),
+      );
       online?.frame(actors, data.scene, world);
       if (!playing) {
         playing = true;

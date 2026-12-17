@@ -73,7 +73,7 @@ self.onmessage = async ({ data, ports: [port] }) => {
         const { meshes, buffers } = pluginMeshes(vm.takePluginMeshes?.());
         const log = vm.takeLog?.();
         port.postMessage(
-          { frame, scene: vm.sceneIndex(), view: vm.view2d?.(), environment: vm.environment?.(), audio: vm.audio?.(), pointerLock: vm.wantsPointerLock(), saves: vm.takeSaves(), meshes, log: log ? JSON.parse(log).slice(0, 32) : undefined },
+          { frame, scene: vm.sceneIndex(), view: vm.view2d?.(), environment: vm.environment?.(), screen: vm.screen?.(), audio: vm.audio?.(), pointerLock: vm.wantsPointerLock(), saves: vm.takeSaves(), meshes, log: log ? JSON.parse(log).slice(0, 32) : undefined },
           buffers,
         );
       } catch {
