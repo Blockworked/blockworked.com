@@ -103,3 +103,23 @@ test(
     assert.ok(Math.abs(moved.rotation[2] - 180 / Math.PI) < 1);
   },
 );
+
+test("3D children follow a parent in the same scene, never in a loop", () => {
+  const withChild = (parent, offset = [0, 1, 0]) => {
+    const p = project3D();
+    const child = structuredClone(p.actors[0]);
+    child.id = "lantern";
+    child.name = "Lantern";
+    child.components.push({ component: "Parent", parent, offset });
+    p.actors.push(child);
+    p.scenes[0].actors = p.actors;
+    return p;
+  };
+  validateProject(withChild(project3D().actors[0].id), { publish: true });
+  validateProject(withChild(project3D().actors[0].id, null), { publish: true });
+  for (const p of [withChild("lantern"), withChild("missing"), withChild(project3D().actors[0].id, [0, 1])])
+    assert.throws(() => validateProject(p));
+  const loop = withChild(project3D().actors[0].id);
+  loop.actors[0].components.push({ component: "Parent", parent: "lantern", offset: null });
+  assert.throws(() => validateProject(loop), /Parent loop/);
+});
