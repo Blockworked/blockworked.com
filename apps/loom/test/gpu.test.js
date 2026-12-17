@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
-import { pickActor } from "../public/gpu.js";
+import { parallaxLayer, pickActor } from "../public/gpu.js";
 
 function rect(id, z, layer) {
   return {
@@ -74,4 +74,34 @@ test("a Sprite's order and Y-sort decide which overlapping actor draws on top", 
   assert.equal(pickActor(scene, 3, 5), a);
   a.components[0].placement.position[1] = 5.5;
   assert.equal(pickActor(scene, 3, 5), b);
+});
+
+test("a parallax layer scrolls, wraps and dims against the camera as desktop does", () => {
+  const layer = (scroll, wrap = [false, false], dim = 0) => ({
+    x: 3,
+    y: 5,
+    w: 4,
+    h: 1,
+    c: 1,
+    s: 0,
+    parallax: { scroll, wrap, dim },
+  });
+  // A sky hangs on the camera; the actors' plane stays put.
+  assert.deepEqual(parallaxLayer(layer([0, 0]), [10, -2]).copies, [[13, 3]]);
+  assert.deepEqual(parallaxLayer(layer([1, 1]), [10, -2]).copies, [[3, 5]]);
+  // Half speed on x only.
+  assert.deepEqual(parallaxLayer(layer([0.5, 1]), [10, 0]).copies, [[8, 5]]);
+  // Wrapping x pulls the layer back within half a repeat of the camera, with one copy each side.
+  const wrapped = parallaxLayer(layer([1, 1], [true, false]), [21, 0]);
+  assert.deepEqual(wrapped.copies, [
+    [19, 5],
+    [11, 5],
+    [27, 5],
+  ]);
+  // Both axes wrapped: the eight neighbours.
+  assert.equal(parallaxLayer(layer([1, 1], [true, true]), [0, 0]).copies.length, 9);
+  // Dimming scales with the distance from the actors' plane, capped at 1.
+  assert.equal(parallaxLayer(layer([0.5, 0.5], undefined, 0.8), [0, 0]).dim, 0.4);
+  assert.equal(parallaxLayer(layer([2, 0], undefined, 0.8), [0, 0]).dim, 0.8);
+  assert.equal(parallaxLayer(layer([1, 1], undefined, 0.8), [0, 0]).dim, 0);
 });
