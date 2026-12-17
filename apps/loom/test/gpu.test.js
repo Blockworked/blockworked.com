@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
-import { parallaxLayer, pickActor } from "../public/gpu.js";
+import { Batch, parallaxLayer, pickActor } from "../public/gpu.js";
 
 function rect(id, z, layer) {
   return {
@@ -104,4 +104,42 @@ test("a parallax layer scrolls, wraps and dims against the camera as desktop doe
   assert.equal(parallaxLayer(layer([0.5, 0.5], undefined, 0.8), [0, 0]).dim, 0.4);
   assert.equal(parallaxLayer(layer([2, 0], undefined, 0.8), [0, 0]).dim, 0.8);
   assert.equal(parallaxLayer(layer([1, 1], undefined, 0.8), [0, 0]).dim, 0);
+});
+
+test("a trail's ghosts draw behind their actor in the trail color, and outlive a deleted actor", () => {
+  const actor = rect("r", 0, 0);
+  const ghost = ["r", -10, 5, 0, 0, 1, 1, 1, -1, -1, 0.25, "#00FF00"];
+  const world = { background: "#000000" };
+  const batch = new Batch();
+  const drawn = () => {
+    const out = [];
+    for (let i = 0; i < batch.count; i++) out.push(Array.from(batch.data.slice(i * 22, i * 22 + 12)));
+    return out.map(([x, y, , , , , , , r, g, b, a]) => [x, y, r, g, b, a]);
+  };
+  batch.fill({ actors: [actor], world, plugin_resources: [], ghosts: [ghost] }, {}, 800, 600);
+  assert.deepEqual(drawn(), [
+    [-10, 5, 0, 1, 0, 0.25],
+    [3, 5, 76 / 255, 151 / 255, 1, 1].map((v) => Math.fround(v)),
+  ]);
+  // Ghosts never take clicks.
+  assert.equal(pickActor({ actors: [actor], ghosts: [ghost] }, -10, 5), null);
+  // The actor is deleted; its ghost keeps fading where it was.
+  batch.fill({ actors: [], world, plugin_resources: [], ghosts: [ghost] }, {}, 800, 600);
+  assert.deepEqual(drawn(), [[-10, 5, 0, 1, 0, 0.25]]);
+  batch.fill({ actors: [], world, plugin_resources: [], ghosts: [] }, {}, 800, 600);
+  assert.equal(batch.count, 0);
+});
+
+test("a dimmed parallax layer's flat color mixes towards the background, but not in the editor", () => {
+  const actor = rect("r", 0, 0);
+  actor.components.push({ component: "Parallax", parallax: { scroll: [0, 0], wrap: [false, false], dim: 0.5 } });
+  const batch = new Batch();
+  const scene = { actors: [actor], world: { background: "#FFFFFF" }, plugin_resources: [] };
+  batch.fill(scene, { center: [2, 0] }, 800, 600);
+  const [x, , , , , , , , r, g, b] = batch.data;
+  assert.equal(x, 3, "a sky layer hangs on the camera");
+  assert.deepEqual([r, g, b], [(76 / 255 + 1) / 2, (151 / 255 + 1) / 2, 1].map(Math.fround));
+  batch.fill(scene, { center: [2, 0], editing: true }, 800, 600);
+  assert.equal(batch.data[0], 1);
+  assert.equal(batch.data[8], Math.fround(76 / 255));
 });

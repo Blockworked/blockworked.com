@@ -142,6 +142,29 @@ function validFloaters(text) {
     )
   );
 }
+// A trail ghost: actor, x, y, z, rotation, scale, stretch x and y, frame and
+// clip (-1 for none), alpha and the trail's color.
+function validGhosts(text) {
+  if (typeof text !== "string" || text.length > 262144) return false;
+  const list = JSON.parse(text);
+  return (
+    Array.isArray(list) &&
+    list.length <= 1024 &&
+    list.every(
+      (g) =>
+        Array.isArray(g) &&
+        g.length === 12 &&
+        typeof g[0] === "string" &&
+        g[0].length <= 64 &&
+        g.slice(1, 11).every(Number.isFinite) &&
+        [g[8], g[9]].every((i) => Number.isInteger(i) && i >= -1) &&
+        g[10] >= 0 &&
+        g[10] <= 0.5 &&
+        typeof g[11] === "string" &&
+        /^#[\da-f]{6}$/i.test(g[11]),
+    )
+  );
+}
 // Desktop's bars each take a tenth of the height, over the interface.
 function showScreen(chrome, [bar, wash, white]) {
   const [top, bottom, fade] = chrome.children;
@@ -178,7 +201,7 @@ export function playerView(container, project, signal, fail, onClick) {
     return views.tracing;
   }
   // A 2D view the player framed as desktop does: centre and pixels per unit.
-  function draw(actors, index, world = project.scenes[index].world, meshes, view, screen, floaters) {
+  function draw(actors, index, world = project.scenes[index].world, meshes, view, screen, floaters, ghosts) {
     const scene = project.scenes[index];
     if (previous !== scene) {
       ({ canvas, renderer, touches } = views.select(world));
@@ -202,7 +225,7 @@ export function playerView(container, project, signal, fail, onClick) {
       zoom = view[2];
     } else zoom = Math.min(4, Math.max(0.02, 0.84 * Math.min(w / width, h / height)));
     renderer.draw(
-      { actors, world, plugin_resources: project.plugin_resources },
+      { actors, world, plugin_resources: project.plugin_resources, ghosts },
       { center, zoom, selected: null, grid: false, shake: shake?.slice(3) },
     );
     let count = 0;
@@ -299,6 +322,8 @@ export async function playShared(container, project, signal, online, onFailure, 
   const keys = new Set();
   // The game asks for the pointer; a browser grants it only inside a click.
   let wantLock = false;
+  // A trail's ghosts, kept between the worker's updates.
+  let ghosts = [];
   const held = () => !!document.pointerLockElement && document.pointerLockElement === view.canvas;
   function release() {
     if (root.contains(document.pointerLockElement)) document.exitPointerLock();
@@ -373,6 +398,8 @@ export async function playShared(container, project, signal, online, onFailure, 
       if (data.view !== undefined && !validView(data.view)) return fail();
       if (data.screen !== undefined && !validScreen(data.screen)) return fail();
       if (data.floaters !== undefined && !validFloaters(data.floaters)) return fail();
+      if (data.ghosts !== undefined && !validGhosts(data.ghosts)) return fail();
+      if (data.ghosts !== undefined) ghosts = JSON.parse(data.ghosts);
       if (data.rumble !== undefined && !padRumble(data.rumble)) return fail();
       if (data.log !== undefined && !(Array.isArray(data.log) && data.log.every((l) => typeof l === "string")))
         return fail();
@@ -391,6 +418,7 @@ export async function playShared(container, project, signal, online, onFailure, 
         data.view && JSON.parse(data.view),
         data.screen && JSON.parse(data.screen),
         data.floaters && JSON.parse(data.floaters),
+        ghosts,
       );
       online?.frame(actors, data.scene, world);
       if (!playing) {
