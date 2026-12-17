@@ -25,10 +25,11 @@ import { usesTracing } from "../public/requirements.js";
 import { previewHtml, coverPng } from "./preview.js";
 import { approved, insertDraft, replayCreate, withdraw } from "./projects.js";
 import { PenaltyRoom, publishedGame } from "./rooms.js";
+import { EditRoom, SNAPSHOT_MAX, isLoro } from "./edit-rooms.js";
 import { agentRoute, agents, cleanAgents } from "./agents.js";
 import { enabled, allowed, desktopRoute, desktopUser, cleanDesktop } from "./desktop.js";
 
-export { PenaltyRoom };
+export { PenaltyRoom, EditRoom };
 
 const utf8 = new TextEncoder();
 const headers = {
@@ -326,6 +327,70 @@ async function roomRequest(req, env, url, user, csrf, id, action) {
   });
 }
 
+async function snapshotBody(req) {
+  if (req.headers.get("content-type") !== "application/octet-stream" || !req.body)
+    fail(415, "Share from Blockloom. Reload the editor and try again.");
+  const tooLarge = "Project too large to share. Remove unused assets and try again.";
+  if (Number(req.headers.get("content-length")) > SNAPSHOT_MAX) fail(413, tooLarge);
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req.body) {
+    size += chunk.byteLength;
+    if (size > SNAPSHOT_MAX) fail(413, tooLarge);
+    chunks.push(chunk);
+  }
+  const bytes = new Uint8Array(size);
+  size = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, size);
+    size += chunk.byteLength;
+  }
+  if (!isLoro(bytes)) fail(415, "Share from Blockloom. Reload the editor and try again.");
+  return bytes;
+}
+
+// Co-editing rooms. Anyone signed in with the link can join, up to the room's guest limit.
+async function editRequest(req, env, url, user, csrf, id, action) {
+  const create = req.method === "POST" && id === undefined;
+  const connect = req.method === "GET" && action === "socket" && roomId.test(id);
+  if (!create && !connect) missing();
+  if (url.origin !== env.SITE_URL || req.headers.get("origin") !== env.SITE_URL)
+    fail(403, "Open the project in Blockloom.");
+  if (connect) {
+    if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") fail(426, "Connect using WebSocket.");
+    const offered =
+      req.headers
+        .get("Sec-WebSocket-Protocol")
+        ?.split(",")
+        .map((s) => s.trim()) ?? [];
+    if (!offered.includes("loom.edit.v1") || !offered.includes("csrf." + csrf))
+      fail(403, "Session changed. Reload before joining.");
+  }
+  const account = await digest("loom-room:" + user.id);
+  const key = (create ? "edit-create:" : "edit-join:") + account;
+  if (!(await env.ROOM_LIMIT.limit({ key })).success)
+    fail(429, "Too many room requests. Try again in a minute.");
+  if (create) {
+    const snapshot = await snapshotBody(req);
+    const room = uuid();
+    const res = await env.EDITS.get(env.EDITS.idFromName(room)).fetch("https://room/create", {
+      method: "POST",
+      headers: { "X-Loom-User": account },
+      body: snapshot,
+    });
+    if (res.status !== 201) fail(503, "Sharing failed. Try again.");
+    return json({ room }, 201);
+  }
+  return env.EDITS.get(env.EDITS.idFromName(id)).fetch("https://room/socket", {
+    headers: {
+      Upgrade: "websocket",
+      "Sec-WebSocket-Protocol": "loom.edit.v1",
+      "X-Loom-User": account,
+      "X-Loom-Name": encodeURIComponent(user.name),
+    },
+  });
+}
+
 async function api(req, env, url) {
   const db = env.DB;
   const path = url.pathname.slice(5);
@@ -399,6 +464,7 @@ async function api(req, env, url) {
     missing();
   }
   if (resource === "rooms") return roomRequest(req, env, url, user, csrf, id, action);
+  if (resource === "edits") return editRequest(req, env, url, user, csrf, id, action);
   if (resource === "projects") {
     if (!id && get) {
       const rows = await db
