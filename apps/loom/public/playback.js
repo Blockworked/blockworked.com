@@ -129,3 +129,17 @@ export async function prepareViews(canvas, project, signal, renderer) {
     throw error;
   }
 }
+
+// Upgrade the known first-generation desktop character only in a playback
+// copy. This leaves account drafts, pinned snapshots and Undo unchanged.
+export async function withLegacySkin(project){
+  const id="mesh-2f931d7c703e485885e1116dcc333ce0";
+  const record=project.plugin_resources?.[0];
+  const model=record?.payload?.[id];
+  if(!model || model.skeleton || model.positions?.reduce((n,c)=>n+c.length,0)!==4651*12 ||
+    model.clips?.map(c=>c.name).join(",")!=="Idle,Walk,Run,Jump,Punch,Death" ||
+    model.clips.some(c=>c.frames.length!==11)) return project;
+  const {legacyHumanSkin}=await import("./renderer3d.js");
+  const payload={...record.payload,[id]:{...model,skeleton:legacyHumanSkin}};
+  return {...project,plugin_resources:[{...record,payload},...project.plugin_resources.slice(1)]};
+}

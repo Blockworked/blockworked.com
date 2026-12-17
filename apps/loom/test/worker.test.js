@@ -20,7 +20,7 @@ async function setup(t) {
       body: data === undefined ? undefined : JSON.stringify(data),
     });
     const text = await res.text();
-    assert.equal(res.status, expected, path + " " + text.slice(0, 170));
+    assert.ok([expected].flat().includes(res.status), path + " " + res.status + " " + text.slice(0, 170));
     assert.match(res.headers.get("cache-control"), /no-store/);
     return JSON.parse(text);
   }
@@ -94,6 +94,8 @@ test("only a creator's explicit publish releases a validated game without review
   assert.deepEqual(await request("discover"), []);
   const first = await request(publish, owner, "POST", consent, 201);
   assert.equal(first.state, "approved");
+  assert.equal((await request("games/" + id)).id, first.id);
+  assert.equal((await request("discover"))[0].gameId, id);
   assert.equal((await request("discover?kind=game"))[0].id, first.id);
   assert.deepEqual(await request("review", "reviewer"), []);
   await request("review/" + first.id, "reviewer", "POST", { state: "approved" }, 404);
@@ -101,7 +103,7 @@ test("only a creator's explicit publish releases a validated game without review
     (await db.prepare("SELECT reviewer_id FROM submissions").first()).reviewer_id,
     "system:game-publish",
   );
-  await request(publish, owner, "POST", consent, 409);
+  assert.deepEqual(await request(publish, owner, "POST", consent), first);
   await request(path, owner, "PUT", { ...game, title: "Private", revision: 1 });
   await request(publish, owner, "POST", consent, 409);
   assert.equal((await request("shared/" + first.id)).project.name, "Jump");
@@ -110,12 +112,15 @@ test("only a creator's explicit publish releases a validated game without review
     (await request("discover")).map((s) => s.id),
     [second.id],
   );
+  assert.equal((await request("games/" + id)).id, second.id);
+  assert.equal((await request("shared/" + first.id)).project.name, "Jump");
   const remove = "submissions/" + second.id + "/remove";
   await request(remove, owner, "POST", {}, 404);
   await request(remove, "other", "POST", {}, 404);
   assert.equal((await request(remove, "reviewer", "POST", {})).removed, 2);
   assert.deepEqual(await request("discover"), []);
   for (const release of [first, second]) await request("shared/" + release.id, null, "GET", undefined, 404);
+  await request("games/" + id, null, "GET", undefined, 404);
   assert.equal((await request(path, owner)).project.name, "Private");
   await request(publish, owner, "POST", { ...consent, revision: 2 }, 409);
   for (const [revision, field] of [
@@ -126,6 +131,10 @@ test("only a creator's explicit publish releases a validated game without review
     await request(publish, owner, "POST", { ...consent, revision: revision + 1 }, 422);
   }
   assert.deepEqual(await request("discover"), []);
+  await request(path, owner, "PUT", { ...game, revision: 4 });
+  const replacement = await request(publish, owner, "POST", { ...consent, revision: 5 }, 201);
+  assert.equal(replacement.gameUrl, first.gameUrl);
+  assert.equal((await request("games/" + id)).id, replacement.id);
 });
 
 test("a pending game needs fresh publication consent and keeps its original snapshot", async (t) => {
@@ -288,10 +297,22 @@ test("Media uploads are owner-only, atomic, immutable and collected with withdra
   await request(part + 0, owner, "PUT", { chunks: pages[0] }, 409);
   await request(path, owner, "PUT", save, 422);
   assert.equal((await request(path, owner)).revision, 1);
-  for (let i = 1; i < pages.length; i++) await request(part + i, owner, "PUT", { chunks: pages[i] });
+  await request(part + 2, owner, "PUT", { chunks: pages[2] });
+  const status = await request("uploads/" + upload, owner);
+  assert.deepEqual(status.parts, [0, 2]);
+  assert.ok(status.expiresAt > Date.now());
+  const { createHash } = await import("node:crypto");
+  assert.deepEqual(status.details[1], {
+    index: 2,
+    size: JSON.stringify(pages[2]).length,
+    sha256: createHash("sha256").update(JSON.stringify(pages[2])).digest("hex"),
+  });
+  await request(part + 1, owner, "PUT", { chunks: pages[1] });
   await request(path, owner, "PUT", { ...save, parts: 2 }, 422);
   await request(path, owner, "PUT", save);
   await request(part + 3, owner, "PUT", { chunks: ["aaaa"] }, 404);
+  await request("uploads/" + upload, owner, "GET", undefined, 404);
+  await request("uploads/" + upload, owner, "DELETE", undefined, 404);
   await request(path, "other", "GET", undefined, 404);
   const { id: release } = await request(
     path + "/publish",
@@ -322,4 +343,167 @@ test("Media uploads are owner-only, atomic, immutable and collected with withdra
   await db.prepare("UPDATE objects SET created_at=0").run();
   await worker.scheduled();
   assert.equal((await bucket.list()).objects.length, 0);
+});
+
+test("create receipts survive concurrent retries, edits and deletion without crossing owners", async (t) => {
+  const { request, db } = await setup(t);
+  const data = {
+    title: "Start",
+    project: await request("starter"),
+    kind: "game",
+    requestId: crypto.randomUUID(),
+  };
+  const create = () => request("projects", "creator", "POST", data, [200, 201]);
+  await request("projects", "creator", "POST", { ...data, requestId: "abc" }, 400);
+  const [first, second] = await Promise.all([create(), create()]);
+  assert.deepEqual(first, second);
+  assert.equal((await request("projects", "creator")).length, 1);
+  assert.notEqual((await request("projects", "other", "POST", data, 201)).id, first.id);
+  await request("projects", "creator", "POST", { ...data, title: "Changed" }, 409);
+  const path = "projects/" + first.id;
+  const edits = await Promise.all(
+    ["A", "B"].map((title) => request(path, "creator", "PUT", { ...data, title, revision: 1 }, [200, 409])),
+  );
+  assert.equal(edits.filter((r) => r.revision === 2).length, 1);
+  assert.equal((await request(path, "creator")).project.name, edits[0].revision ? "A" : "B");
+  assert.deepEqual(await request("projects", "creator", "POST", data), first);
+  assert.equal((await db.prepare("SELECT count(*) n FROM drafts").first()).n, 2);
+  await request(path, "creator", "DELETE", { revision: 2 });
+  await request("projects", "creator", "POST", data, 409);
+});
+
+test("stable app links and previews follow approval and fall back on withdrawal", async (t) => {
+  const { request, origin, mf } = await setup(t);
+  const data = { title: "Original", kind: "app", project: await request("starter") };
+  const { id } = await request("projects", "creator", "POST", data, 201);
+  const path = "projects/" + id;
+  const submit = (revision, status) =>
+    request(path + "/submit", "creator", "POST", { revision, shareSource: true }, status);
+  const review = (release, state) => request("review/" + release.id, "reviewer", "POST", { state });
+  const withdraw = (release) => request("submissions/" + release.id + "/withdraw", "creator", "POST", {});
+  const url = origin + "/?game=" + id;
+  const image = origin + "/preview/game/" + id + ".png";
+  const unavailable = async () => {
+    await request("games/" + id, null, "GET", undefined, 404);
+    for (const link of [url, image]) {
+      const response = await mf.dispatchFetch(link);
+      assert.equal(response.status, 404);
+      assert.match(response.headers.get("cache-control"), /no-store/);
+      assert.doesNotMatch(await response.text(), /Original|Hidden edit/);
+    }
+  };
+  const first = await submit(1, 201);
+  assert.equal(first.gameUrl, url);
+  assert.deepEqual(await submit(1, 200), first);
+  await unavailable();
+  await review(first, "approved");
+  assert.deepEqual(await submit(1, 200), { ...first, state: "approved" });
+  await request(path, "creator", "PUT", { ...data, revision: 1, title: "Hidden edit" });
+  const second = await submit(2, 201);
+  assert.equal((await request("games/" + id)).id, first.id);
+  const html = await (await mf.dispatchFetch(url)).text();
+  for (const value of [url, image, "Original"]) assert.ok(html.includes(value));
+  assert.doesNotMatch(html, /Hidden edit/);
+  assert.equal((await mf.dispatchFetch(image)).status, 200);
+  await review(second, "approved");
+  assert.equal((await request("games/" + id)).project.name, "Hidden edit");
+  assert.equal((await request("shared/" + first.id)).project.name, "Original");
+  await withdraw(second);
+  await submit(2, 409);
+  assert.equal((await request("games/" + id)).id, first.id);
+  await request(path, "creator", "PUT", { ...data, revision: 2 });
+  const third = await submit(3, 201);
+  await request(path, "creator", "PUT", { ...data, revision: 3 });
+  await submit(4, 409);
+  await review(third, "rejected");
+  await withdraw(await submit(4, 201));
+  assert.equal((await request("games/" + id)).id, first.id);
+  await withdraw(first);
+  await unavailable();
+});
+
+test("upload cancellation frees a slot and respects ownership and expiry", async (t) => {
+  const { request, db, mf } = await setup(t);
+  const begin = async () => (await request("uploads", "creator", "POST", {}, 201)).upload;
+  const path = "uploads/" + (await begin());
+  await request(path + "/0", "creator", "PUT", { chunks: ["aaaa"] });
+  for (const method of ["GET", "DELETE"]) await request(path, "other", method, undefined, 404);
+  for (let i = 0; i < 4; i++) await begin();
+  await request("uploads", "creator", "POST", {}, 429);
+  assert.deepEqual(await request(path, "creator", "DELETE"), { cancelled: true });
+  await request(path, "creator", "GET", undefined, 404);
+  const bucket = await mf.getR2Bucket("PROJECTS", "loom");
+  assert.equal((await bucket.list()).objects.length, 0);
+  const expired = "uploads/" + (await begin());
+  await db.prepare("UPDATE objects SET created_at=0").run();
+  for (const method of ["GET", "DELETE"]) await request(expired, "creator", method, undefined, 404);
+});
+
+test("packed creates replay after sealing and damaged replacement media never advances a release", async (t) => {
+  const { request, mf } = await setup(t);
+  const { library, pack } = await import("../public/model-data.js");
+  const { measure, parts } = await import("../public/media.js");
+  const project = await request("starter");
+  library(project, true)["audio-" + "0".repeat(32)] = {
+    name: "Tone",
+    audio: pack(new Int16Array(2048).fill(12)),
+  };
+  const batch = measure(project);
+  const [chunks] = parts(batch.media);
+  async function send() {
+    const { upload } = await request("uploads", "creator", "POST", {}, 201);
+    await request("uploads/" + upload + "/0", "creator", "PUT", { chunks });
+    return upload;
+  }
+  const data = {
+    title: "Packed",
+    kind: "game",
+    project: batch.manifest,
+    parts: 1,
+    upload: await send(),
+    requestId: crypto.randomUUID(),
+  };
+  const saved = await request("projects", "creator", "POST", data, 201);
+  assert.deepEqual(await request("projects", "creator", "POST", data), saved);
+  const path = "projects/" + saved.id;
+  const consent = { revision: 1, shareSource: true };
+  await request(path + "/publish", "creator", "POST", consent, 201);
+  const before = await request("games/" + saved.id);
+  const upload = await send();
+  const bucket = await mf.getR2Bucket("PROJECTS", "loom");
+  const part = (await bucket.list()).objects.find((o) => o.key.endsWith(upload + "/0"));
+  const { customMetadata } = await bucket.head(part.key);
+  assert.ok(customMetadata.sha256);
+  const damaged = JSON.stringify(chunks).replace(/[a-zA-Z]/, (c) => (c === "A" ? "B" : "A"));
+  await bucket.put(part.key, damaged, { customMetadata });
+  await request(path, "creator", "PUT", { ...data, upload, revision: 1 }, 422);
+  assert.equal((await request(path, "creator")).revision, 1);
+  assert.deepEqual(await request("games/" + saved.id), before);
+});
+
+test("collection caps each run and preserves pending, approved and private objects", async (t) => {
+  const { request, db, mf } = await setup(t);
+  const data = { title: "One", kind: "app", project: await request("starter") };
+  const { id } = await request("projects", "creator", "POST", data, 201);
+  const path = "projects/" + id;
+  const submit = (revision) =>
+    request(path + "/submit", "creator", "POST", { revision, shareSource: true }, 201);
+  const approved = await submit(1);
+  await request("review/" + approved.id, "reviewer", "POST", { state: "approved" });
+  await request(path, "creator", "PUT", { ...data, revision: 1, title: "Two" });
+  const pending = await submit(2);
+  await request(path, "creator", "PUT", { ...data, revision: 2, title: "Three" });
+  await db.prepare("UPDATE objects SET created_at=0").run();
+  await db
+    .prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<101)
+    INSERT INTO objects SELECT 'projects/stale-'||i,'unused',1 FROM n`,
+    )
+    .run();
+  const worker = await mf.getWorker("loom");
+  await worker.scheduled();
+  assert.equal((await db.prepare("SELECT count(*) n FROM objects").first()).n, 4);
+  assert.equal((await request("games/" + id)).project.name, "One");
+  assert.equal((await request("review/" + pending.id, "reviewer")).project.name, "Two");
+  assert.equal((await request(path, "creator")).project.name, "Three");
 });

@@ -9,6 +9,7 @@ import { validateSurface, validateEnvironment } from "./surface.js";
 import { validTerrain } from "./validate-terrain.js";
 import { solids, bodyComponent } from "../public/scene.js";
 import { maxPlayers } from "../public/multiplayer.js";
+import thirdPerson from "./third-person.json" with { type: "json" };
 import starter from "./starter.json" with { type: "json" };
 
 import { measure, withinBudget } from "../public/media.js";
@@ -109,13 +110,34 @@ function position(v) {
 function animationSpec(spec, threeD) {
   const fold = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
   const { clips, states, initial, crossfade, rig, skin } = spec;
+  if (spec.ragdoll) {
+    const r=spec.ragdoll;
+    object(r,"bones radius mass swing get_up");
+    check(threeD && list(r.bones,32).length>=2 && new Set(r.bones).size===r.bones.length);
+    for(const bone of r.bones) name(bone);
+    for(const [key,min,max] of [["radius",0.005,2],["mass",0.01,10000],["swing",0,180],["get_up",0,10]]){
+      number(r[key],max);check(r[key]>=min);
+    }
+  }
   check(rig === "" || (!threeD && typeof rig === "string" && /^rig-[a-f0-9]{32}$/.test(rig)));
   if (skin !== "") {
     check(!!rig);
     name(skin);
   }
   check(
-    list(clips, 16).length && same(spec, { clips, states, initial, crossfade, rig, skin, slot_tints: [] }),
+    list(clips, 16).length &&
+      same(spec, {
+        clips,
+        states,
+        initial,
+        crossfade,
+        rig,
+        skin,
+        slot_tints: [],
+        ...(threeD && spec.layers ? {layers:thirdPerson.animation.layers} : {}),
+        ...(threeD && spec.ik ? {ik:thirdPerson.animation.ik} : {}),
+        ...(threeD && spec.ragdoll ? {ragdoll:spec.ragdoll} : {}),
+      }),
   );
   number(crossfade, 10);
   check(crossfade >= 0);
@@ -302,6 +324,15 @@ function components(owner, threeD, scene) {
       case "Camera":
         check(threeD);
         validateSurface(c);
+        break;
+      case "PlayerCamera":
+        object(c, "component player_camera");
+        check(
+          threeD &&
+            same(c.player_camera, thirdPerson.camera) &&
+            items.some((p) => p?.camera?.view === "ThirdPerson" && p.component === "Camera"),
+          "Use the third-person player camera preset.",
+        );
         break;
       case "Terrain":
         check(threeD && validTerrain(c, items));
@@ -947,7 +978,15 @@ export function validateProject(project, { publish = false, description = "", de
   id(project.id);
   name(project.name);
   check(
-    project.icon === "" && same(project.android, starter.android) && same(project.settings, starter.settings),
+    project.icon === "" &&
+      same(project.android, starter.android) &&
+      (same(project.settings, starter.settings) ||
+        same(project.settings, {
+          ...starter.settings,
+          input: {
+            actions: [...starter.settings.input.actions, ...thirdPerson.actions],
+          },
+        })),
   );
   const scenes = list(project.scenes, 16);
   const names = new Set();
@@ -973,6 +1012,8 @@ export function validateProject(project, { publish = false, description = "", de
     paths.add(scene.path);
     check(["TwoD", "ThreeD"].includes(scene.world?.mode));
     sceneDocument(scene, actorIds);
+    const links=scene.actors.reduce((sum,a)=>sum+(a.components.find(c=>c.component==="Animation")?.animation.ragdoll?.bones.length??0),0);
+    check(links<=256,"Use at most 256 simulated ragdoll bones per scene.");
   }
   check(ids.has(project.default_scene) && ids.has(project.active_scene));
   const active = scenes.find((s) => s.id === project.active_scene);

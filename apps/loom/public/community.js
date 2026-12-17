@@ -9,6 +9,7 @@ const tab = params.get("tab");
 const main = $("main");
 const label = (item) => (item.kind === "game" ? "Game" : "App");
 const studio = (id) => "/studio?id=" + id;
+const gameLink = (id) => "/?game=" + id;
 const share = (id) => "/?share=" + id;
 let session;
 
@@ -261,7 +262,7 @@ function privateCard(item) {
   const game = item.kind === "game";
   // Creators can explicitly publish a game already waiting in the old review queue.
   const current = item.releases.find((r) => r.revision === item.revision);
-  if (published) actions.append(link("Share", "share-2", share(published.id), "button"));
+  if (published) actions.append(link("Share", "share-2", gameLink(item.id), "button"));
   if ((!current && !pending) || (game && current?.state === "pending")) {
     actions.append(
       button(game ? "Publish" : "Submit for review", "upload", () => {
@@ -448,14 +449,16 @@ function onlinePlay(item, play, stage, release) {
 async function projectPage(source, id) {
   const draft = source === "draft";
   const starter = source === "example";
-  const published = source === "share";
+  const published = source === "share" || source === "game";
   let item;
   if (starter) {
     const listing = (await api("examples?id=" + encodeURIComponent(id)))[0];
     if (!listing) throw new Error("Starter project unavailable.");
     item = { ...listing, project: await api("examples/" + listing.id) };
   } else {
-    item = await api((draft ? "projects/" : "shared/") + encodeURIComponent(id));
+    item = await api(
+      (draft ? "projects/" : source === "game" ? "games/" : "shared/") + encodeURIComponent(id),
+    );
   }
   document.title = item.title + " - Blockloom";
   const scene = el("div", "player", cover(item));
@@ -510,7 +513,8 @@ async function projectPage(source, id) {
     actions.append(
       button(multiplayer?.invite ? "Copy game link" : "Copy link", "link", async () => {
         await navigator.clipboard.writeText(
-          location.origin + (starter ? "/?example=" + item.id : share(item.id)),
+          location.origin +
+            (starter ? "/?example=" + item.id : source === "game" ? gameLink(id) : share(item.id)),
         );
         notice("Link copied.");
       }),
@@ -599,7 +603,9 @@ async function discover() {
   const [items, examples] = await Promise.all([api("discover?" + params), api("examples")]);
   main.replaceChildren(el("h1", "catalog-title", "Discover"), filters, search);
   if (items.length)
-    main.append(gallery(items.map((item) => card(item, share(item.id), label(item) + " by " + item.author))));
+    main.append(
+      gallery(items.map((item) => card(item, gameLink(item.gameId), label(item) + " by " + item.author))),
+    );
 
   const starters = examples.filter(
     (x) =>
@@ -671,7 +677,7 @@ async function open() {
       notice("Could not verify your account. Reload to try again.");
     }
   });
-  for (const source of ["share", "draft", "example"]) {
+  for (const source of ["share", "game", "draft", "example"]) {
     if (params.has(source)) return projectPage(source, params.get(source));
   }
   if (tab === "mine") await mine();

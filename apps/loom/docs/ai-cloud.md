@@ -1,0 +1,20 @@
+# Hosted cloud providers in Studio
+
+Claude API is available directly to signed-in adults in saved projects on the canary. Choose Claude API, enter a dedicated Anthropic Console key and confirm billing. Requests go straight to Anthropic. The first model request checks the key. Closing chat clears it. Other direct entries in [ai-cloud.js](../public/ai-cloud.js) remain blocked. Studio hides blocked entries and rejects connections before reading form values. The separate [OpenRouter connection](connected-agents.md#optional-cloud-models) offers multiple models using OpenRouter credits. Only the exact Anthropic Messages endpoint was added to Studio’s connection policy. Use local commands, or open a separate provider chat and manually transfer only what you choose to share.
+
+## Provider requirements
+
+- **Claude** spends the user's Console API credits. [Anthropic's browser guidance](https://platform.claude.com/docs/en/manage-claude/authentication) requires an explicit direct-access header and warns about exposed keys. Some organization policies block these requests. Confirm age eligibility, organizational authorization and key handling before enabling the [Messages API](https://platform.claude.com/docs/en/api/messages/create). [Claude Code credentials](https://code.claude.com/docs/en/legal-and-compliance) cannot be repurposed for Studio.
+- **Gemini API** would charge the user's Google project for the selected paid model. [Google's terms](https://ai.google.dev/gemini-api/terms) exclude clients likely to be accessed by minors. An adult checkbox cannot resolve this. Review audience, professional use, regional paid-service rules and [Google's restrictions on client-side keys](https://ai.google.dev/gemini-api/docs/api-key) before considering [generateContent](https://ai.google.dev/gemini-api/docs/generate-content).
+- **OpenCode Go and Zen** use distinct routes for the [Go subscription](https://opencode.ai/docs/go/) and [paid Console models](https://opencode.ai/docs/console/models/). The [inference API](https://opencode.ai/docs/console/api/inference) reserves free chat models for OpenCode. Clarify the [internal-use restriction](https://opencode.ai/legal/terms-of-service), [age eligibility](https://opencode.ai/legal/privacy-policy) and browser support for both routes. Studio never switches a Go request to paid Zen.
+- **ChatGPT / Codex** has no transport here. [Hosted plan use requires approval](https://developers.openai.com/siwc/quickstart). The [open-source and local flow](https://developers.openai.com/siwc/token-sharing-open-source) directs remotely hosted apps to apply separately. Do not collect Codex sessions or [OpenAI browser keys](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety).
+
+## Blocked API transports
+
+Activation requires a source change after review. Verify preflight, successful responses and error responses from the exact deployment origin before release. Only the reviewed API origin would need a Studio connect-src exception. Keep the player isolated. Remaining candidate origins are https://generativelanguage.googleapis.com and https://opencode.ai.
+
+Connect requires explicit consent and a user-owned key. It makes no request and cannot verify credit, quota or model access. The host must clear the input immediately. Each reply sends fixed instructions and the current message directly to the selected endpoint. No cookies, referrer, project, history, tools, automatic retries or fallback. Providers and upstream model hosts can process the message under their own policies. Never paste private project data or credentials into chat.
+
+The key stays in memory and is accessible to compromised page scripts. Disconnect, pagehide, session cancellation and HTTP 401/403 clear the session key and abort outstanding work. This cannot revoke the provider key or undo incurred charges. Revoke exposed keys with the provider.
+
+Run `node --test test/ai-cloud.test.js` from apps/loom. Tests check the shipped gates and load an isolated copy with fake fetch for request and response checks. They establish no live eligibility, CORS, inference or billing results.

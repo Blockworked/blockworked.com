@@ -43,6 +43,19 @@ export function installModels({ fields, change, getDraft, report, selected, sche
     <small class="game-wide"></small>
     <label class="game-wide">Animation<select></select></label>
     <button type="button" class="game-wide" name="generate">Animate from model</button>
+    <div class="animation-grid" data-ragdoll hidden>
+      <label class="game-wide"><input type="checkbox" name="rag"> Ragdoll physics</label>
+      <label>Mass (kg)<input name="mass" type="number" min="0.01" max="10000" step="any"></label>
+      <label>Radius (m)<input name="radius" type="number" min="0.005" max="2" step="any"></label>
+      <label>Swing (°)<input name="swing" type="number" min="0" max="180" step="any"></label>
+      <label>Get up (s)<input name="get_up" type="number" min="0" max="10" step="any"></label>
+      <details class="game-wide" data-bones><summary>Simulated bones</summary>
+        <small>Choose 2 to 32 bones. Other bones follow their nearest simulated parent.</small>
+        <div style="max-height:12rem;overflow:auto"></div>
+      </details>
+      <button type="button" name="ragKeys" class="game-wide">Add R to fall and T to get up</button>
+      <small class="game-wide" data-rag-info></small>
+    </div>
     <div class="animation-grid" data-timed>
       <label>Repeat<select name="repeat"><option>Loop</option><option>Once</option><option value="PingPong">Ping pong</option></select></label>
       <label>Marker frame<input name="frame" type="number" min="1" step="1" required></label>
@@ -130,6 +143,69 @@ export function installModels({ fields, change, getDraft, report, selected, sche
       f.generate.disabled = false;
     }
   };
+  const ragFields = ["mass", "radius", "swing", "get_up"];
+  f.rag.onchange = () =>
+    change((next) => {
+      const spec = animationOf(selected(next));
+      if (!f.rag.checked) {
+        delete spec.ragdoll;
+        return;
+      }
+      const v = look(next).visual,
+        skin = next.project.plugin_resources[0].payload[v.path].skeleton;
+      const major = skin.names.filter((n) => /hips|pelvis|spine|head$|arm|leg|thigh|shin|calf/i.test(n));
+      const bones = (major.length >= 2 ? major : skin.names).slice(0, 32);
+      spec.ragdoll = {
+        bones,
+        mass: 70,
+        radius: Math.max(0.005, Math.min(2, Number((v.scale[1] * 0.045).toFixed(4)))),
+        swing: 60,
+        get_up: 0.5,
+      };
+    });
+  for (const key of ragFields)
+    f[key].onchange = () => {
+      const input = f[key];
+      if (!input.checkValidity() || !Number.isFinite(input.valueAsNumber)) {
+        input.value = spec.ragdoll[key];
+        return;
+      }
+      change((next) => {
+        animationOf(selected(next)).ragdoll[key] = input.valueAsNumber;
+      });
+    };
+  const bonePicker = controls.querySelector("[data-bones]");
+  const choices = bonePicker.querySelector("div");
+  choices.onchange = (event) => {
+    const boxes = Array.from(choices.querySelectorAll("input:checked"));
+    if (boxes.length < 2 || boxes.length > 32) {
+      event.target.checked = !event.target.checked;
+      report(new Error("Choose between 2 and 32 simulated bones."));
+      return;
+    }
+    change((next) => {
+      animationOf(selected(next)).ragdoll.bones = boxes.map((box) => box.value);
+    });
+  };
+  f.ragKeys.onclick = () =>
+    change((next) => {
+      const actor = selected(next);
+      for (const [key, verb] of [
+        ["r", "go_limp"],
+        ["t", "get_up"],
+      ]) {
+        const kinds = [
+          { type: "WhenKeyPressed", key },
+          { type: "Verb", verb, args: [] },
+        ];
+        actor.strands.push({
+          id: crypto.randomUUID(),
+          x: 40,
+          y: 40 + actor.strands.length * 180,
+          instructions: kinds.map((kind) => ({ id: crypto.randomUUID(), kind })),
+        });
+      }
+    });
   f.remove.onclick = () =>
     change((next) => {
       const actor = selected(next);
@@ -191,6 +267,44 @@ export function installModels({ fields, change, getDraft, report, selected, sche
       : "OBJ or GLB for the selected actor";
     f.generate.hidden = animation.parentElement.hidden = !!spec || !model?.clips?.length;
     controls.querySelector("[data-timed]").hidden = !spec;
+    controls.querySelector("[data-ragdoll]").hidden = !(spec && model.skeleton?.names.length >= 2);
+    f.rag.checked = !!spec?.ragdoll;
+    bonePicker.hidden = !f.rag.checked;
+    if (f.rag.checked && model.skeleton) {
+      const names = model.skeleton.names;
+      if (choices.dataset.model !== visual.path) {
+        choices.dataset.model = visual.path;
+        choices.replaceChildren(
+          ...names.map((name) => {
+            const label = document.createElement("label"),
+              box = document.createElement("input");
+            label.style.display = "flex";
+            box.type = "checkbox";
+            box.value = name;
+            label.append(box, document.createTextNode(name));
+            return label;
+          }),
+        );
+      }
+      for (const box of choices.querySelectorAll("input"))
+        box.checked = spec.ragdoll.bones.includes(box.value);
+    }
+    for (const key of ragFields) {
+      f[key].parentElement.hidden = !f.rag.checked;
+      f[key].value = spec?.ragdoll?.[key] ?? "";
+    }
+    const taken = actor.strands.some(
+      (s) =>
+        s.instructions[0]?.kind.type === "WhenKeyPressed" && ["r", "t"].includes(s.instructions[0].kind.key),
+    );
+    f.ragKeys.hidden = !f.rag.checked || taken;
+    controls.querySelector("[data-rag-info]").textContent = f.rag.checked
+      ? spec.ragdoll.bones.length +
+        " simulated bones. " +
+        (taken ? "See the R or T key scripts in Code." : "Add keyboard controls or use existing scripts.")
+      : "";
+    if (!spec && model.skeleton?.names.length >= 2)
+      info.textContent += " · Choose Animate from model to set up ragdoll physics.";
     if (spec) {
       const clip = spec.clips[clipIndex];
       f.repeat.value = clip.loop_mode;

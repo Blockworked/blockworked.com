@@ -59,7 +59,8 @@ assert.equal(rpc.d1_databases[0].database_id, existing.d1_databases[0].database_
 // Inspect ignored generated files, too. The compressed module embeds Rust source paths.
 if (mode === "check-assets" || mode === "create-site") {
   const required = new Set(`
-    _headers asset-folders.js assets.css assets.js audio.js blend.js blockloom_web.bin blockloom_web.js
+    ai-providers.js ai-openrouter.js openrouter-callback.html openrouter-callback.js ai-cloud.js ai-local.js ai-puter.js
+    _headers loom-mcp.mjs agents.js studio-chat.js studio-client.js chat-intent.js asset-folders.js assets.css assets.js audio.js blend.js blockloom_web.bin blockloom_web.js
     bodies.js body-data.js browser.js clips.js cloud-data.js cloud-image.js cloud.css clouds.js
     code.html community.html community.js components.css components.js controller.js devices.css
     devices.js director-data.js director-links.js director.css director.js draft-store.js environment.js
@@ -77,7 +78,7 @@ if (mode === "check-assets" || mode === "create-site") {
     if (item.isDirectory()) continue;
     const path = join(item.parentPath, item.name);
     assert(item.isFile() && !item.name.startsWith(".") &&
-      (path === "public/_headers" || path === "public/blockloom_web.bin" ||
+      (path === "public/_headers" || path === "public/loom-mcp.mjs" || path === "public/blockloom_web.bin" ||
         /\.(html|js|css|woff2|txt|png)$/.test(item.name)), "Review unexpected asset " + path);
     if (item.parentPath === "public") required.delete(item.name);
     const raw = readFileSync(path);

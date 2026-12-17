@@ -177,3 +177,27 @@ test(
     assert.equal(crouch(10).say, "0");
   },
 );
+
+test("desktop third-person camera and input maps stay bounded", async () => {
+  const { default: preset } = await import("../src/third-person.json", { with: { type: "json" } });
+  const project = create();
+  project.settings.input.actions.push(...structuredClone(preset.actions));
+  const parts = project.actors[0].components;
+  parts.push({
+    component: "Camera",
+    camera: { view: "ThirdPerson", offset: [0, 0.6, 0], distance: 5, pitch: 15, fov: 75 },
+  });
+  parts.push({ component: "PlayerCamera", player_camera: structuredClone(preset.camera) });
+  validateProject(project, { publish: true });
+  const original = parts.at(-1).player_camera;
+  for (const invalid of [{ player: 9 }, { sensitivity: -1 }, { zoom_max: 1e8 }, { extra: true }]) {
+    parts.at(-1).player_camera = { ...original, ...invalid };
+    assert.throws(() => validateProject(project, { publish: true }));
+  }
+  parts.at(-1).player_camera = original;
+  project.settings.input.actions.at(-1).bindings[0].key = "unknown";
+  assert.throws(() => validateProject(project, { publish: true }));
+  project.settings.input.actions.splice(-1, 1, structuredClone(preset.actions.at(-1)));
+  parts.splice(-2, 1);
+  assert.throws(() => validateProject(project, { publish: true }));
+});

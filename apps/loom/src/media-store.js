@@ -35,16 +35,64 @@ export async function beginUpload(env, user, fail) {
   return id;
 }
 
-export async function pending(env, user, id, fail) {
+async function unfinished(env, user, id, fail) {
   if (typeof id !== "string" || !uuid.test(id)) fail(400, "Invalid upload.");
   const key = (await namespace(user)) + id;
-  if (
-    !(await env.DB.prepare("SELECT 1 FROM objects WHERE object_key=? AND sha256='' AND created_at>?")
-      .bind(key, Date.now() - ttl)
-      .first())
+  const row = await env.DB.prepare(
+    "SELECT created_at FROM objects WHERE object_key=? AND sha256='' AND created_at>?",
   )
-    fail(404, "Upload expired. Save again.");
-  return key;
+    .bind(key, Date.now() - ttl)
+    .first();
+  if (!row) fail(404, "Upload expired. Save again.");
+  return { key, expiresAt: row.created_at + ttl };
+}
+
+export async function pending(env, user, id, fail) {
+  return (await unfinished(env, user, id, fail)).key;
+}
+
+export async function uploadStatus(env, user, upload, fail) {
+  const { key, expiresAt } = await unfinished(env, user, upload, fail);
+  const prefix = key + "/";
+  const { objects } = await env.PROJECTS.list({ prefix, include: ["customMetadata"] });
+  const details = [];
+  for (const part of objects) {
+    const index = Number(part.key.slice(prefix.length));
+    let sha256 = part.customMetadata?.sha256;
+    if (!sha256) {
+      // Older clients may have started an upload before metadata was stored.
+      const object = await env.PROJECTS.get(part.key);
+      if (!object) fail(404, "Upload unavailable. Save again.");
+      sha256 = await digest(await object.text());
+    }
+    details.push({ index, size: part.size, sha256 });
+  }
+  details.sort((a, b) => a.index - b.index);
+  return { upload, expiresAt, parts: details.map((part) => part.index), details };
+}
+
+export async function cancelUpload(env, user, id, fail) {
+  const key = await pending(env, user, id, fail);
+  // Race the seal in D1. Keep a cleanup record for late in-flight R2 writes.
+  const cutoff = Date.now() - ttl;
+  const result = await env.DB.prepare(
+    "UPDATE objects SET created_at=? WHERE object_key=? AND sha256='' AND created_at>?",
+  )
+    .bind(cutoff, key, cutoff)
+    .run();
+  if (!result.meta.changes) fail(404, "Upload unavailable. Check your saved projects.");
+  const { objects } = await env.PROJECTS.list({ prefix: key + "/" });
+  await env.PROJECTS.delete([key, ...objects.map((part) => part.key)]);
+  return { cancelled: true };
+}
+
+export async function sealUpload(env, key, checksum, now, fail) {
+  const seal = await env.DB.prepare(
+    "UPDATE objects SET sha256=?,created_at=? WHERE object_key=? AND sha256='' AND created_at>?",
+  )
+    .bind(checksum, now, key, Date.now() - ttl)
+    .run();
+  if (!seal.meta.changes) fail(409, "Upload expired. Save again.");
 }
 
 export async function storePart(env, user, id, index, body, fail) {
@@ -60,8 +108,11 @@ export async function storePart(env, user, id, index, body, fail) {
     fail(422, "Invalid media part.");
   const text = JSON.stringify(chunks);
   if (text.length > partBytes) fail(413, "Media part too large.");
-  if (!(await env.PROJECTS.put(partKey(key, index), text, { onlyIf: { etagDoesNotMatch: "*" } })))
-    fail(409, "Media part already uploaded.");
+  const result = await env.PROJECTS.put(partKey(key, index), text, {
+    onlyIf: { etagDoesNotMatch: "*" },
+    customMetadata: { sha256: await digest(text) },
+  });
+  if (!result) fail(409, "Media part already uploaded.");
 }
 
 // Validate every byte once before sealing the revision. The decoder only
@@ -110,6 +161,8 @@ export async function checkParts(env, key, project, count, fail, expected) {
     if (!object || object.size > partBytes) fail(422, "Missing media part.");
     const text = await object.text();
     const hash = await digest(text);
+    if (object.customMetadata?.sha256 && object.customMetadata.sha256 !== hash)
+      fail(422, "Damaged media part. Start a new upload.");
     if (expected && expected[hashes.length] !== hash) fail(503, "Project integrity check failed.");
     hashes.push(hash);
     part = JSON.parse(text);

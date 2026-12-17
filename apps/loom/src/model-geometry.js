@@ -1,4 +1,6 @@
 import {
+  Vector3,
+  Quaternion,
   BufferGeometry,
   BufferAttribute,
   DataTexture,
@@ -7,6 +9,7 @@ import {
   LinearFilter,
   LinearMipmapLinearFilter,
 } from "three/webgpu";
+import headWeights from "./human-head.json" with { type: "json" };
 import { unpack, positionPrecision } from "../public/model-data.js";
 
 const coordinates = (chunks) => Float32Array.from(unpack(chunks, Int16Array), (n) => n / positionPrecision);
@@ -31,6 +34,10 @@ export function modelGeometry(visual, resources) {
   state.metalness = model.metalness / 255;
   state.roughness = model.roughness / 255;
   state.clips = model.clips;
+  if (model.skeleton) {
+    state.skin = unpack(model.skeleton.weights, Uint8Array);
+    state.bind = geo.attributes.position.array.slice();
+  }
   if (model.texture) {
     const { width, height, pixels, uv } = model.texture;
     const tex = new DataTexture(unpack(pixels, Uint8Array), width, height);
@@ -53,7 +60,7 @@ export function modelGeometry(visual, resources) {
   return geo;
 }
 
-export function animateModel(mesh, visual, timeMs, pose) {
+export function animateModel(mesh, visual, timeMs, pose, target, actor) {
   const geo = mesh.geometry,
     state = geo.userData;
   if (!state.ready) {
@@ -61,7 +68,62 @@ export function animateModel(mesh, visual, timeMs, pose) {
     Object.assign(mesh.material, { vertexColors: true, map: state.map ?? null });
     mesh.material.needsUpdate = true;
   }
-  if (!state.clips.length) return;
+  const doll = actor?.doll;
+  if (!state.clips.length && !state.skin) return;
+  if (doll && state.skin && doll.transforms.length) {
+    const dst = geo.attributes.position.array;
+    sample(state, visual, timeMs, doll.pose, dst);
+    const fallen = (state.fallen ??= new Float32Array(dst.length));
+    deform(
+      dst,
+      fallen,
+      state.skin,
+      doll.transforms,
+      visual.scale,
+      actor.components.find((c) => c.component === "Place").placement,
+    );
+    if (doll.blend < 1) {
+      sample(state, visual, timeMs, pose, dst);
+      for (let k = 0; k < dst.length; k++) dst[k] += (fallen[k] - dst[k]) * doll.blend;
+    } else dst.set(fallen);
+  } else sample(state, visual, timeMs, pose, geo.attributes.position.array);
+  const positions = geo.attributes.position;
+  if (target && visual.path === "mesh-2f931d7c703e485885e1116dcc333ce0" && positions.count === 4651)
+    aimHead(positions, visual.scale, actor, target);
+  positions.needsUpdate = true;
+  geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+}
+
+function deform(src, dst, skin, transforms, scale, p) {
+  const extent = new Vector3(...scale).multiplyScalar(p.scale);
+  if (p.stretch) extent.multiply(new Vector3(...p.stretch));
+  const links = transforms.map((t) => [new Vector3().fromArray(t), new Quaternion().fromArray(t, 3)]);
+  const v = new Vector3(),
+    part = new Vector3(),
+    sum = new Vector3();
+  for (let i = 0, j = 0; i < src.length; i += 3, j += 8) {
+    v.fromArray(src, i).multiply(extent);
+    sum.set(0, 0, 0);
+    let total = 0;
+    for (let k = j; k < j + 8; k += 2) {
+      const w = skin[k + 1],
+        link = links[skin[k]];
+      if (!w || !link) continue;
+      part.copy(v).applyQuaternion(link[1]).add(link[0]);
+      sum.addScaledVector(part, w);
+      total += w;
+    }
+    (total ? sum.divideScalar(total) : v).divide(extent).toArray(dst, i);
+  }
+}
+
+function sample(state, visual, timeMs, pose, dst) {
+  if (!state.clips.length) {
+    dst.set(state.bind);
+    return;
+  }
   if (!pose?.length) {
     const clip = state.clips.find((c) => c.name === visual.animation) ?? state.clips[0];
     if (state.current !== clip) {
@@ -70,7 +132,7 @@ export function animateModel(mesh, visual, timeMs, pose) {
     }
     pose = [[clip.name, ((timeMs - state.started) / 1000) % clip.duration, 1]];
   } else state.current = null;
-  const positions = geo.attributes.position;
+
   // Skinning is baked by the importer. Interpolate each sample in the shared
   // bind space, then rebuild normals once for the entire blended pose.
   const frames = (state.decoded ??= new Map());
@@ -94,15 +156,59 @@ export function animateModel(mesh, visual, timeMs, pose) {
       mix = t - index;
     total += weight;
     const share = weight / total;
-    const dst = positions.array;
+
     for (let i = 0; i < a.length; i++) {
       const value = a[i] + (b[i] - a[i]) * mix;
       dst[i] = share === 1 ? value : dst[i] + (value - dst[i]) * share;
     }
   }
-  if (!total) return;
-  positions.needsUpdate = true;
-  geo.computeVertexNormals();
-  geo.computeBoundingBox();
-  geo.computeBoundingSphere();
+  if (!total && state.bind) dst.set(state.bind);
+}
+
+// Apply the original skin weights after blending the baked clips. Work in
+// model metres because each axis uses a different quantization scale.
+function aimHead(vertices, scale, actor, target) {
+  const placement = (a) => a.components.find((c) => c.component === "Place").placement;
+  const p = placement(actor);
+  const [x, y, z] = placement(target).position.map((n, i) => n - p.position[i]);
+  const limit =
+    ((actor.components.find((c) => c.component === "Animation")?.animation?.ik?.look_limit ?? 0) * Math.PI) /
+    180;
+  if (!limit) return;
+  const angle = Math.atan2(-x, -z) - (p.rotation[1] * Math.PI) / 180;
+  const yaw = Math.atan2(Math.sin(angle), Math.cos(angle));
+  const pitch = Math.atan2(y - 0.35 * scale[1] * p.scale, Math.hypot(x, z));
+  const factor = Math.min(1, limit / Math.max(1e-6, Math.hypot(yaw, pitch)));
+  let cx = 0,
+    cy = Infinity,
+    cz = 0,
+    total = 0;
+  for (let j = 0; j < headWeights.length; j += 2) {
+    const i = headWeights[j],
+      w = headWeights[j + 1];
+    cx += w * vertices.getX(i);
+    cz += w * vertices.getZ(i);
+    total += w;
+    cy = Math.min(cy, vertices.getY(i));
+  }
+  cx /= total;
+  cz /= total;
+  const c = Math.cos(yaw * factor),
+    s = Math.sin(yaw * factor);
+  const a = Math.cos(pitch * factor),
+    b = Math.sin(pitch * factor);
+  for (let j = 0; j < headWeights.length; j += 2) {
+    const i = headWeights[j],
+      w = headWeights[j + 1] / 255;
+    const u = (vertices.getX(i) - cx) * scale[0],
+      v = (vertices.getY(i) - cy) * scale[1],
+      l = (vertices.getZ(i) - cz) * scale[2];
+    const r = b * v + a * l;
+    vertices.setXYZ(
+      i,
+      cx + (u + w * (c * u + s * r - u)) / scale[0],
+      cy + (v + w * (a * v - b * l - v)) / scale[1],
+      cz + (l + w * (c * r - s * u - l)) / scale[2],
+    );
+  }
 }

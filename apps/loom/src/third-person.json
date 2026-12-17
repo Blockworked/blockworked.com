@@ -1,0 +1,274 @@
+{
+  "actions": [
+    {
+      "name": "Move",
+      "bindings": [],
+      "kind": "Vector2",
+      "composite": {
+        "left": [
+          {
+            "binding": "Key",
+            "key": "a"
+          },
+          {
+            "binding": "Key",
+            "key": "left arrow"
+          },
+          {
+            "binding": "GamepadButton",
+            "button": "dpadleft"
+          },
+          {
+            "binding": "GamepadAxis",
+            "axis": "leftstickx",
+            "direction": -1
+          }
+        ],
+        "right": [
+          {
+            "binding": "Key",
+            "key": "d"
+          },
+          {
+            "binding": "Key",
+            "key": "right arrow"
+          },
+          {
+            "binding": "GamepadButton",
+            "button": "dpadright"
+          },
+          {
+            "binding": "GamepadAxis",
+            "axis": "leftstickx",
+            "direction": 1
+          }
+        ],
+        "up": [
+          {
+            "binding": "Key",
+            "key": "w"
+          },
+          {
+            "binding": "Key",
+            "key": "up arrow"
+          },
+          {
+            "binding": "GamepadButton",
+            "button": "dpadup"
+          },
+          {
+            "binding": "GamepadAxis",
+            "axis": "leftsticky",
+            "direction": 1
+          }
+        ],
+        "down": [
+          {
+            "binding": "Key",
+            "key": "s"
+          },
+          {
+            "binding": "Key",
+            "key": "down arrow"
+          },
+          {
+            "binding": "GamepadButton",
+            "button": "dpaddown"
+          },
+          {
+            "binding": "GamepadAxis",
+            "axis": "leftsticky",
+            "direction": -1
+          }
+        ]
+      },
+      "processors": [
+        {
+          "processor": "DeadZone",
+          "min": 0.15,
+          "max": 0.95
+        },
+        {
+          "processor": "Normalize"
+        }
+      ],
+      "map": "Gameplay"
+    },
+    {
+      "name": "Look",
+      "bindings": [],
+      "kind": "Vector2",
+      "composite": {
+        "left": [
+          {
+            "binding": "MouseDelta",
+            "axis": "x",
+            "direction": -1
+          },
+          {
+            "binding": "GamepadAxis",
+            "axis": "rightstickx",
+            "direction": -1
+          }
+        ],
+        "right": [
+          {
+            "binding": "MouseDelta",
+            "axis": "x",
+            "direction": 1
+          },
+          {
+            "binding": "GamepadAxis",
+            "axis": "rightstickx",
+            "direction": 1
+          }
+        ],
+        "up": [
+          {
+            "binding": "MouseDelta",
+            "axis": "y",
+            "direction": 1
+          },
+          {
+            "binding": "GamepadAxis",
+            "axis": "rightsticky",
+            "direction": 1
+          }
+        ],
+        "down": [
+          {
+            "binding": "MouseDelta",
+            "axis": "y",
+            "direction": -1
+          },
+          {
+            "binding": "GamepadAxis",
+            "axis": "rightsticky",
+            "direction": -1
+          }
+        ]
+      },
+      "processors": [
+        {
+          "processor": "DeadZone",
+          "min": 0.1,
+          "max": 1
+        }
+      ],
+      "map": "Gameplay"
+    },
+    {
+      "name": "Sprint",
+      "bindings": [
+        {
+          "binding": "Key",
+          "key": "shift"
+        },
+        {
+          "binding": "GamepadButton",
+          "button": "leftthumb"
+        }
+      ],
+      "map": "Gameplay"
+    },
+    {
+      "name": "Crouch",
+      "bindings": [
+        {
+          "binding": "Key",
+          "key": "control"
+        },
+        {
+          "binding": "Key",
+          "key": "c"
+        },
+        {
+          "binding": "GamepadButton",
+          "button": "east"
+        }
+      ],
+      "map": "Gameplay"
+    },
+    {
+      "name": "Interact",
+      "bindings": [
+        {
+          "binding": "Key",
+          "key": "e"
+        },
+        {
+          "binding": "GamepadButton",
+          "button": "west"
+        }
+      ],
+      "map": "Gameplay"
+    }
+  ],
+  "camera": {
+    "enabled": true,
+    "player": 0,
+    "look": true,
+    "sensitivity": 0.12,
+    "stick_speed": 180,
+    "invert_y": false,
+    "min_pitch": -80,
+    "max_pitch": 80,
+    "turn_body": false,
+    "smoothing": 0,
+    "collision": true,
+    "collision_radius": 0.25,
+    "min_distance": 0.6,
+    "zoom": true,
+    "zoom_min": 2,
+    "zoom_max": 12,
+    "zoom_speed": 1,
+    "dead_zone": [
+      0,
+      0
+    ],
+    "look_ahead": 0,
+    "look_ahead_smoothing": 0.25,
+    "eye_follows_stance": true
+  },
+  "animation": {
+    "layers": [
+      {
+        "name": "upper body",
+        "bones": [
+          "Spine"
+        ],
+        "weight": 1
+      }
+    ],
+    "ik": {
+      "feet": [
+        "LeftFoot",
+        "RightFoot"
+      ],
+      "hips": "Hips",
+      "foot_reach": 0.4,
+      "foot_height": 0.05555556,
+      "head": "Head",
+      "look_limit": 70
+    },
+    "ragdoll": {
+      "bones": [
+        "Hips",
+        "Spine1",
+        "Head",
+        "LeftArm",
+        "LeftForeArm",
+        "RightArm",
+        "RightForeArm",
+        "LeftUpLeg",
+        "LeftLeg",
+        "RightUpLeg",
+        "RightLeg"
+      ],
+      "radius": 0.08888889,
+      "mass": 70,
+      "swing": 60,
+      "get_up": 0.5
+    }
+  }
+}

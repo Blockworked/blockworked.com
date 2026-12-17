@@ -19,6 +19,7 @@ self.onmessage = async ({ data, ports: [port] }) => {
           vm.setTracingAvailable(!!data.tracing);
         }
         if (data.actor) vm.click(data.actor);
+        if (data.orbit) vm.orbit(...data.orbit);
         if (data.touch) vm.setTouches(data.touch);
         const keys = JSON.stringify(data.keys);
         const frame = Object.hasOwn(data, "guestKeys")

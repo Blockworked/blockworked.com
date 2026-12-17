@@ -13,7 +13,10 @@ const require = createRequire(join(community, "package.json"));
 const { Miniflare, convertV4MiniflareOptions } = require("miniflare");
 const { unstable_splitSqlQuery } = require("wrangler");
 
-export async function local(port = 0) {
+export async function local(
+  port = 0,
+  { connectedAgents = false, desktopPublish = false, browserAI = false } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), "loom-workers-"));
   function bundle(cwd, config, name) {
     const out = join(dir, name);
@@ -35,13 +38,14 @@ export async function local(port = 0) {
     return {
       name,
       modulesRoot: out,
-      modules: [{ type: "ESModule", path: join(out, "index.js") }],
+      modules: [{ type: "ESModule", path: join(out, name === "bridge" ? "cloudflare-identity.js" : "index.js") }],
       compatibilityDate: "2026-10-01",
       outboundService: () => new Response("No external requests in development", { status: 502 }),
     };
   }
   const loom = bundle(root, "wrangler.community.toml", "loom");
   const account = bundle(community, "wrangler.toml", "account");
+  const bridge = desktopPublish && bundle(root, "wrangler.identity-canary.toml", "bridge");
   const config = (port) => {
     const origin = "http://127.0.0.1:" + port;
     const communityUrl = "http://127.0.0.1:8794";
@@ -55,8 +59,19 @@ export async function local(port = 0) {
           r2Buckets: ["PROJECTS"],
           durableObjects: { ROOMS: { className: "PenaltyRoom", useSQLite: true } },
           ratelimits: { ROOM_LIMIT: { namespace_id: "31415927", simple: { limit: 12, period: 60 } } },
-          bindings: { SITE_URL: origin, COMMUNITY_URL: communityUrl },
-          serviceBindings: { ACCOUNT: { name: "account", entrypoint: "LoomIdentity" } },
+          bindings: {
+            SITE_URL: origin,
+            COMMUNITY_URL: communityUrl,
+            ...(browserAI === true ? { LOOM_BROWSER_AI: "local" } : {}),
+            ...(desktopPublish ? { LOOM_DESKTOP_PUBLISH: "1" } : {}),
+            ...(connectedAgents ? { LOOM_CONNECTED_AGENTS: "1" } : {}),
+          },
+          serviceBindings: {
+            ACCOUNT: {
+              name: desktopPublish ? "bridge" : "account",
+              entrypoint: "LoomIdentity",
+            },
+          },
           assets: {
             directory: join(root, "public"),
             binding: "ASSETS",
@@ -76,6 +91,20 @@ export async function local(port = 0) {
             LOCAL_AUTH_ENABLED: "true",
           },
         },
+        ...(bridge
+          ? [
+              {
+                ...bridge,
+                compatibilityFlags: ["nodejs_als"],
+                d1Databases: { DB: "account-db" },
+                bindings: {
+                  SITE_URL: communityUrl,
+                  LOOM_URL: origin,
+                  ADMINS: "local:reviewer",
+                },
+              },
+            ]
+          : []),
       ],
     });
   };

@@ -8,6 +8,7 @@ import {
   applyDirector,
 } from "./scene-frame.js";
 import { icon } from "./icons.js";
+import { withLegacySkin } from "./playback.js";
 import { playShared, playerView } from "./player.js";
 import { addFullscreen, button, element as el, notice } from "./ui.js";
 
@@ -30,6 +31,12 @@ function snapshot(actor, threeD, source) {
     .toWellFormed()
     .replace(/[\u0000-\u001f]/g, " ");
   const pack = (n) => (bounded(n) ? Math.round(n * 1000) / 1000 : Math.sign(n || 0) * 1e6);
+  const samples = (pose) =>
+    pose.map(([name, time, weight]) => [
+      component(source, "Animation").animation.clips.findIndex((c) => (c.rig_animation || c.name) === name),
+      pack(time),
+      pack(weight),
+    ]);
   return [
     ...values.map(pack),
     component(actor, "Render")?.visible !== false,
@@ -50,16 +57,9 @@ function snapshot(actor, threeD, source) {
           material?.emissive_energy ?? 0,
         ].map(pack)
       : []),
-    ...(threeD && actor.modelPose
-      ? [
-          actor.modelPose.map(([name, time, weight]) => [
-            component(source, "Animation").animation.clips.findIndex(
-              (c) => (c.rig_animation || c.name) === name,
-            ),
-            pack(time),
-            pack(weight),
-          ]),
-        ]
+    ...(threeD && actor.modelPose ? [samples(actor.modelPose)] : []),
+    ...(threeD && actor.modelPose && actor.doll?.transforms.length
+      ? [[pack(actor.doll.blend), samples(actor.doll.pose), actor.doll.transforms.map((t) => t.map(pack))]]
       : []),
     ...(look.tilemap
       ? [
@@ -73,7 +73,7 @@ function snapshot(actor, threeD, source) {
 // A remote host can animate the published actors, never replace a component or run a script.
 function applyFrame(actors, rows, threeD, source) {
   if (!Array.isArray(rows) || rows.length !== actors.length) return false;
-  for (const [i, row] of rows.entries()) {
+  for (let [i, row] of rows.entries()) {
     if (!Array.isArray(row) || !validTransformTail(row, threeD) || !row.slice(0, 7).every(bounded))
       return false;
     const [x, y, z, angle, scale, sx, sy, visible, tint, say] = row;
@@ -87,6 +87,20 @@ function applyFrame(actors, rows, threeD, source) {
     place.scale = scale;
     place.stretch = [sx, sy, threeD ? row[12] : 1];
     const look = component(actor, "Look").visual;
+    delete actor.doll;
+    if (threeD && [15, 20].includes(row.length) && Array.isArray(row.at(-1))) {
+      const spec = component(source[i], "Animation")?.animation;
+      if (look.shape !== "Model" || !spec?.ragdoll) return false;
+      const [blend, samples, transforms] = row.at(-1);
+      const pose = [];
+      for (const [index, time, weight] of samples) {
+        const clip = spec.clips[index];
+        if (!clip || time > clip.seconds + 0.001) return false;
+        pose.push([clip.rig_animation || clip.name, time, weight]);
+      }
+      actor.doll = { blend, pose, transforms };
+      row = row.slice(0, -1);
+    }
     const modelPose = threeD && Array.isArray(row.at(-1));
     if (modelPose && look.shape !== "Model") return false;
     if (look.shape === "Model") {
@@ -410,7 +424,7 @@ export function openGameRoom({ main, item, room, csrf, share, tracing }) {
               return;
             nextFrame = now + 1000 / 15;
             const threeD = sources[index].world.mode === "ThreeD";
-            const data = JSON.stringify({
+            const message = {
               type: "frame",
               ...(sources.length > 1 ? { scene: index } : {}),
               ...(threeD
@@ -431,7 +445,15 @@ export function openGameRoom({ main, item, room, csrf, share, tracing }) {
                   }
                 : {}),
               actors: frame.map((a, i) => snapshot(a, threeD, sources[index].actors[i])),
-            });
+            };
+            let data = JSON.stringify(message);
+            // Preserve the existing room budget even if many characters fall together.
+            if (data.length > 32768 && threeD) {
+              for (const row of message.actors) {
+                if ([15, 20].includes(row.length) && Array.isArray(row.at(-1))) row.pop();
+              }
+              data = JSON.stringify(message);
+            }
             if (data === lastFrame || data.length > 32768) return;
             socket.send(data);
             lastFrame = data;
@@ -441,7 +463,7 @@ export function openGameRoom({ main, item, room, csrf, share, tracing }) {
         if (signal.aborted) return;
         keys = gamepad(pad, scene, signal);
       } else {
-        const view = playerView(scene, item.project, signal, () =>
+        const view = playerView(scene, await withLegacySkin(item.project), signal, () =>
           disconnect("Graphics device lost. Reload to reconnect."),
         );
         await view.init();

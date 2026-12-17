@@ -67,6 +67,11 @@ test("invalid meshes and external resources are rejected before loading or publi
     (m) => (m.positions = ["0".repeat(72)]),
     (m) => (m.clips[0].duration = 0),
     (m) => (m.clips[0].frames[0] = ["ffff"]),
+    (m) => (m.skeleton.parents[0] = 0),
+    (m) => (m.skeleton.weights[0] = "ff" + m.skeleton.weights[0].slice(2)),
+    (m) => (m.skeleton.weights[0] = "00".repeat(24)),
+    (m) => (m.skeleton.bind[0][1] = Infinity),
+    (m) => m.skeleton.poses[0].pop(),
     (m) => (m.texture = { url: "/external.png" }),
   ]) {
     const other = structuredClone(project),
@@ -174,4 +179,23 @@ test("The native motor blend drives model playback and room samples stay bounded
     assert.ok(!validTransformTail([...row, [sample]], true));
   animation.clips[0].seconds = 12;
   assert.throws(() => validateProject(project, { publish: true }));
+});
+
+test("room ragdolls relay bounded numeric poses and unit rotations only", async () => {
+  const { validTransformTail } = await import("../public/scene-frame.js");
+  const pose = [[0, 0, 1]],
+    joint = [0, 0, 0, 0, 0, 0, 1];
+  const row = [...Array(13).fill(0), pose, [1, pose, [joint, joint]]];
+  assert.ok(validTransformTail(row, true));
+  for (const edit of [
+    (d) => d[2].push("external"),
+    (d) => (d[2][0][6] = 0),
+    (d) => (d[2] = Array(97).fill(joint)),
+    (d) => (d[1][0][0] = 16),
+    (d) => (d[0] = 1.2),
+  ]) {
+    const copy = structuredClone(row);
+    edit(copy.at(-1));
+    assert.equal(validTransformTail(copy, true), false);
+  }
 });

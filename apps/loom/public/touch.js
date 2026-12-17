@@ -1,11 +1,54 @@
 // Keep press order independent of browser pointer IDs. Reproject held fingers
 // each frame because the camera can move without any pointer events.
-export function gameTouches(canvas, signal, active) {
+export function hasOrbit(scene) {
+  return scene?.actors.some((a) =>
+    a.components.some((c) => c.component === "PlayerCamera" && c.player_camera.enabled),
+  );
+}
+
+export function gameTouches(canvas, signal, active, orbiting = () => false) {
+  let pointer,
+    dx = 0,
+    dy = 0,
+    zoomBy = 0;
+  function orbit() {
+    if (!dx && !dy && !zoomBy) return;
+    const change = [dx, dy, zoomBy];
+    dx = dy = zoomBy = 0;
+    return change;
+  }
+  on(canvas, "pointerdown", (e) => {
+    if (!active() || !orbiting() || !e.isPrimary || e.button !== 0) return;
+    pointer = e;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  on(canvas, "pointermove", (e) => {
+    if (e.pointerId !== pointer?.pointerId || !active() || !orbiting()) return;
+    dx += e.clientX - pointer.clientX;
+    dy += e.clientY - pointer.clientY;
+    pointer = e;
+  });
+  on(canvas, "lostpointercapture", (e) => {
+    if (e.pointerId === pointer?.pointerId) pointer = undefined;
+  });
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      if (!active() || !orbiting() || e.ctrlKey) return;
+      e.preventDefault();
+      zoomBy -= Math.sign(e.deltaY);
+    },
+    { signal, passive: false },
+  );
   const held = new Map();
   let started = false,
     dirty = false;
-  const on = (target, type, handler) => target.addEventListener(type, handler, { signal });
+  function on(target, type, handler) {
+    target.addEventListener(type, handler, { signal });
+  }
   function clear() {
+    pointer = undefined;
+    dx = dy = zoomBy = 0;
     held.clear();
     started = null;
     dirty = true;
@@ -52,7 +95,7 @@ export function gameTouches(canvas, signal, active) {
     started = dirty = false;
     return data;
   }
-  return { clear, sample };
+  return { clear, sample, orbit };
 }
 
 // Keep the world point under the initial midpoint between both fingers.

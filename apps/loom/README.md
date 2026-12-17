@@ -4,6 +4,7 @@
 the catalog, account projects, the GPUI Code editor and an editable 2D or 3D
 Game View. See [Cloudflare setup](docs/cloudflare.md) for deployment details.
 Production `loom.blockworked.com` is reserved for later.
+See [Connected agents](docs/connected-agents.md) for the canary proposal experiment.
 
 ## Using the canary
 
@@ -39,8 +40,10 @@ Production `loom.blockworked.com` is reserved for later.
 - In My projects, select Publish on a game and confirm Publish now. Anyone
   can immediately find it in Discover, play it and download its source.
   Apps use Submit for review and appear after a different reviewer approves.
-  Share links point to fixed revisions. Future saves stay private. Withdraw
-  disables one link and Discover shows the latest remaining public revision.
+  The Share link in My projects follows the latest approved revision.
+  Publishing history has a fixed link for each release. Future saves stay
+  private. Withdraw disables that release's link and the main link falls back
+  to the newest remaining public revision.
 
 ## Assets and flipbooks
 
@@ -160,6 +163,20 @@ in desktop mask order. Painting that terrain updates adjoining cells.
 
 ## 3D scenes
 
+Desktop creators can publish the third-person starter from Blockloom.
+In the web player, use WASD or the arrow keys to move, Space to jump,
+Shift to sprint, drag to orbit and scroll to zoom. The character follows the
+boulder with its head. On collision, the go-limp block switches control
+to jointed Rapier bodies that hit the ground and other objects. The get-up
+block blends back to animation where the character landed. Older releases
+of this starter load the missing skin at playback without changing the save.
+
+Desktop publishing converts local OBJ geometry and self-contained GLB files
+under the project’s assets folder into web meshes. GLB supports one shared
+skin and texture atlas per model, with linear or stepped animation curves.
+Bake morph targets and cubic curves before exporting. OBJ carries triangle
+geometry and vertex colors. External materials and textures are omitted.
+
 Choose **Create**, then **Scene** and **3D**, or open the
 [local 3D draft](https://loom.canary.blockworked.com/studio?mode=3d).
 The template uses metres, positive Y up and forward along negative Z.
@@ -229,13 +246,19 @@ uses physics and gate triggers.
   each. Idle, walk and run clips form a speed blend when at least two
   match. A jump clip can transition on the motor's grounded reading.
   Set marker frames starting at 1. Root travel uses forward and up in 3D.
-  The renderer blends sampled skinned vertex positions. Editing bones,
-  bone masks, 3D IK and ragdolls still require the desktop editor.
+  The renderer blends sampled skinned vertex positions. Author the rig
+  and its skin weights in your modeling tool.
+- For a skinned GLB, choose **Animate from model**, then **Ragdoll physics**.
+  Set the mass, radius, joint swing and get-up duration. Check **Simulated
+  bones** to adjust the automatic selection. Use **Add R to fall and T to
+  get up** to create two key scripts. Each skin supports up to 96 bones,
+  four influences per vertex and 2–32 simulated bones. A scene supports
+  up to 256 simulated bones. OBJ files contain no skeleton.
 - The self-hosted Three.js bundle loads for 3D and uses WebGPU with a
   WebGL2 fallback. The isolated public player runs the block VM and
   Rapier in Wasm. Only the host simulates online rooms. Guests receive
   the scene, transforms, poses, camera, lighting and environment changes.
-  Rooms limit a frame to 32 KiB. Large rig poses can exceed this limit.
+  Rooms limit a frame to 32 KiB. The host omits ragdoll transforms on frames that exceed this limit.
   The web player cannot run arbitrary plugin scripts.
 
 ## Physics in 2D and 3D
@@ -483,6 +506,28 @@ An administrator can select Remove game on a public game page. This rejects
 all currently public game revisions of that draft, including older links.
 The private draft remains editable. This action does not ban the creator
 or prevent publication of a new revision.
+
+### Publication and retry API
+
+- `POST /api/projects` accepts an optional JSON `requestId` UUID. Persist it
+  with the exact request body before sending. An identical retry by the same
+  owner returns the original `{id, revision: 1}` with HTTP 200, even for a
+  sealed upload. A changed body or deleted draft returns 409. Receipts stay
+  in D1 after deletion to prevent a delayed retry from recreating a draft.
+- `GET /api/uploads/:id` returns `upload`, `expiresAt` in Unix milliseconds,
+  sorted `parts` indexes and `details` entries with `index`, byte `size` and
+  hex `sha256` of the compact JSON chunks array. Compare hashes before
+  skipping parts. `DELETE` cancels an unfinished upload, releases its slot
+  and returns `{"cancelled":true}`. Both routes return 404 for another owner,
+  an expired upload or a sealed upload.
+- `POST /api/projects/:id/publish` and `/submit` return `id`, `state` and
+  `gameUrl` with HTTP 201. Repeating the same active release request with
+  source consent returns HTTP 200. Stale revisions and attempts to revive
+  rejected or withdrawn releases return 409.
+- `/?game=<draft UUID>`, `/api/games/:id` and `/preview/game/:id.png` resolve
+  the highest approved revision of that game or app. They return 404 when
+  none is public. The UUID is public and grants no draft access.
+  `/?share=<release UUID>` stays pinned, including in room invites.
 
 ## Shared player
 

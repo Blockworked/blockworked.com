@@ -3,7 +3,7 @@ import { openDraft } from "./draft-store.js";
 import { mountAssets } from "./assets.js";
 import { sceneLabel, openScenes } from "./scenes.js";
 import { gameAudio } from "./audio.js";
-import { playbackScenes } from "./playback.js";
+import { withLegacySkin, playbackScenes } from "./playback.js";
 import { maxPlayers, playerLimit } from "./multiplayer.js";
 import { $, localKey, notice, api, hasParts, exportFile } from "./ui.js";
 import { icon } from "./icons.js";
@@ -22,6 +22,7 @@ let saved, raw, info, game, account, active, modulePromise;
 // payload handles, including those still reachable through Undo and Redo.
 let media = new Map(),
   pendingMedia,
+  baselineMedia,
   savedMedia;
 const undoMedia = [],
   redoMedia = [];
@@ -135,6 +136,7 @@ async function save() {
   }
   info.revision = result.revision;
   saved = snapshot;
+  baselineMedia = snapshotMedia;
   savedMedia = hasParts(result) ? snapshotMedia : undefined;
   status();
 }
@@ -166,6 +168,7 @@ function getWasm() {
   return modulePromise;
 }
 async function startPreview(project, tracing) {
+  project=await withLegacySkin(project);
   const { Preview } = await getWasm();
   const vm = new Preview(JSON.stringify(separate(project).manifest));
   vm.setTracingAvailable(!!tracing);
@@ -191,7 +194,8 @@ async function startPreview(project, tracing) {
       audio.sync(vm.audio?.());
       return playback.actors(vm.sceneIndex(), frame, vm.environment?.());
     },
-    touches(data) {
+    touches(data, orbit) {
+      if (orbit) vm.orbit(...orbit);
       if (data) vm.setTouches(data);
     },
     click(id) {
@@ -408,6 +412,43 @@ window.loomWorkspace = {
   },
   connect(fn) {
     command = fn;
+    if (id && account?.user && account.connectedAgents === true) {
+      import("./agents.js")
+        .then(({ mountAgents }) =>
+          mountAgents({
+            id,
+            csrf: account.csrf,
+            candidate: params.get("candidate"),
+            getProject: () => JSON.parse(raw).project,
+            tool,
+            command,
+            project: (text) => decoded(text, media).project,
+            stop() {
+              if (playing) game?.stop();
+              devices?.stop();
+            },
+            snapshot() {
+              if (dirty() || pendingMedia || media !== baselineMedia)
+                throw Error("Unsaved changes. Save your draft and request a new proposal.");
+              if (
+                !Number.isSafeInteger(info.revision) ||
+                info.revision < 0 ||
+                main.classList.contains("covered")
+              )
+                throw Error("Editor unavailable. Finish editing and reopen this proposal.");
+              return { raw, media, revision: info.revision };
+            },
+          }),
+        )
+        .catch(() => {
+          if (params.has("candidate")) notice("Proposal unavailable. Check access and reopen the link.");
+        });
+    } else if (!id) {
+      import("./studio-chat.js").then(({mountChat}) => mountChat({
+        tool, getProject: () => JSON.parse(raw).project,
+        stop() { if (playing) game?.stop(); devices?.stop(); },
+      })).catch(() => notice("Chat unavailable. Reload Studio to retry."));
+    }
     $("#scene").disabled = false;
     multiplayer.disabled = false;
     resize();
@@ -651,6 +692,7 @@ async function open() {
     };
   }
   saved = raw;
+  baselineMedia = media;
   multiplayer.hidden = info.kind !== "game";
   document.title = info.title + " - Blockloom";
   $("#title").textContent = info.title;
