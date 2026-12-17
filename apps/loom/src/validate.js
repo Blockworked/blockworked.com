@@ -108,6 +108,35 @@ function position(v) {
   }
 }
 
+// Native 2D camera rules. The browser has no roll yet, and shake waits on its blocks.
+function camera2d(rules) {
+  object(rules, "lock_x lock_y bounds soft_edge zoom_height zoom pixel_snap rotation shake");
+  const { lock_x, lock_y, bounds, soft_edge, zoom_height, zoom, pixel_snap, rotation, shake } = rules;
+  for (const flag of [lock_x, lock_y, pixel_snap]) check(typeof flag === "boolean");
+  if (bounds !== null) {
+    object(bounds, "min max");
+    point(bounds.min, 2);
+    point(bounds.max, 2);
+    check(bounds.min[0] <= bounds.max[0] && bounds.min[1] <= bounds.max[1], "Invalid 2D camera bounds: keep min below max.");
+  }
+  number(soft_edge);
+  number(zoom_height);
+  check(soft_edge >= 0 && zoom_height >= 0);
+  if (zoom !== null) {
+    number(zoom);
+    check(zoom >= 0.05 && zoom <= 64);
+  }
+  check(rotation === 0, "Loom cannot turn the 2D view yet: set the 2D camera rotation to 0.");
+  object(shake, "max_offset max_angle frequency decay");
+  const { max_offset, max_angle, frequency, decay } = shake;
+  number(max_offset, 2000);
+  number(max_angle, 90);
+  number(frequency, 200);
+  number(decay, 100);
+  check(max_offset >= 0 && max_angle >= 0 && frequency >= 0.1 && decay >= 0);
+  return rules;
+}
+
 // Native PlayerCamera fields; the browser turns, zooms, smooths and pulls the view in from walls.
 function playerCamera(rig) {
   const flags = "enabled look invert_y turn_body collision zoom eye_follows_stance".split(" ");
@@ -490,8 +519,10 @@ function components(owner, threeD, scene) {
         break;
       case "Material":
       case "Light":
-      case "Camera":
         check(threeD);
+        validateSurface(c);
+        break;
+      case "Camera":
         validateSurface(c);
         break;
       case "Emitter":
@@ -504,7 +535,7 @@ function components(owner, threeD, scene) {
       case "PlayerCamera":
         object(c, "component player_camera");
         check(
-          threeD && playerCamera(c.player_camera) && items.some((p) => p?.component === "Camera"),
+          playerCamera(c.player_camera) && items.some((p) => p?.component === "Camera"),
           "Invalid player camera: give the actor a Camera and keep pitch within -89 to 89 and zoom within 0.1 to 1000",
         );
         break;
@@ -1437,6 +1468,14 @@ function sceneDocument(project, ids, materials) {
       illuminance,
       ambient_brightness,
     };
+  }
+  if (!threeD) {
+    // The 2D view's zoom and rules, framed by the player as desktop Play does.
+    object(camera, "position look_at zoom");
+    number(camera.zoom, 100);
+    check(camera.zoom >= 0.01, "Invalid world camera: use a zoom of 0.01 to 100.");
+    expected.camera = { ...starter.world.camera, zoom: camera.zoom };
+    expected.camera2d = camera2d(project.world.camera2d);
   }
   if (threeD) {
     const { vfx } = project.world;

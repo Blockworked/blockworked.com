@@ -64,6 +64,7 @@ self.onmessage = async ({ data, ports: [port] }) => {
         if (typeof data.pad === "string") vm.setGamepad(data.pad);
         if (typeof data.mouse === "string") vm.setMouseButtons(data.mouse);
         if (Object.hasOwn(data, "locked")) vm.setPointerLocked(data.locked === true);
+        if (Array.isArray(data.viewport)) vm.setViewport?.(...data.viewport);
         const keys = JSON.stringify(data.keys);
         const frame = Object.hasOwn(data, "guestKeys")
           ? vm.stepRoom(data.seconds, keys, JSON.stringify(data.guestKeys))
@@ -72,7 +73,7 @@ self.onmessage = async ({ data, ports: [port] }) => {
         const { meshes, buffers } = pluginMeshes(vm.takePluginMeshes?.());
         const log = vm.takeLog?.();
         port.postMessage(
-          { frame, scene: vm.sceneIndex(), environment: vm.environment?.(), audio: vm.audio?.(), pointerLock: vm.wantsPointerLock(), saves: vm.takeSaves(), meshes, log: log ? JSON.parse(log).slice(0, 32) : undefined },
+          { frame, scene: vm.sceneIndex(), view: vm.view2d?.(), environment: vm.environment?.(), audio: vm.audio?.(), pointerLock: vm.wantsPointerLock(), saves: vm.takeSaves(), meshes, log: log ? JSON.parse(log).slice(0, 32) : undefined },
           buffers,
         );
       } catch {

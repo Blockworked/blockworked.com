@@ -616,6 +616,11 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
         view.renderer.pluginMeshes?.(runtime.pluginMeshes());
         playCenter = framing?.center ?? center;
         playZoom = framing ? fitZoom(framing) : zoom;
+        const eye = scene.world.mode === "TwoD" && runtime.view?.(stage.clientWidth, stage.clientHeight);
+        if (eye) {
+          playCenter = [eye[0], eye[1]];
+          playZoom = eye[2];
+        }
       }
       if (gesture?.drag?.look) {
         renderer.fly(keys, Math.min(0.1, (time - lastFly) / 1000));
