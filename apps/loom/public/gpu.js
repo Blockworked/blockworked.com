@@ -653,7 +653,9 @@ export async function createRenderer(canvas, world) {
       const width = canvas.clientWidth,
         height = canvas.clientHeight;
       if (!width || !height) return;
-      const scale = Math.min(window.devicePixelRatio, renderer.limit / Math.max(width, height));
+      const scale =
+        Math.min(window.devicePixelRatio, renderer.limit / Math.max(width, height)) *
+        (scene.world?.render?.scale ?? 1);
       const w = Math.max(1, Math.round(width * scale)),
         h = Math.max(1, Math.round(height * scale));
       if (canvas.width !== w) canvas.width = w;
