@@ -70,6 +70,18 @@ function snapshot(actor, threeD, source) {
   ];
 }
 
+// Rooms send one row per published actor. Clones stay on the host, and a
+// deleted actor is sent hidden at its starting place.
+function roomActor(frame, source) {
+  const live = frame.find((actor) => actor.id === source.id);
+  if (live) return live;
+  const hidden = structuredClone(source);
+  hidden.say = "";
+  hidden.components = hidden.components.filter((c) => c.component !== "Render");
+  hidden.components.push({ component: "Render", visible: false });
+  return hidden;
+}
+
 // A remote host can animate the published actors, never replace a component or run a script.
 function applyFrame(actors, rows, threeD, source) {
   if (!Array.isArray(rows) || rows.length !== actors.length) return false;
@@ -444,7 +456,7 @@ export function openGameRoom({ main, item, room, csrf, share, tracing }) {
                     ],
                   }
                 : {}),
-              actors: frame.map((a, i) => snapshot(a, threeD, sources[index].actors[i])),
+              actors: sources[index].actors.map((source) => snapshot(roomActor(frame, source), threeD, source)),
             };
             let data = JSON.stringify(message);
             // Preserve the existing room budget even if many characters fall together.
