@@ -201,6 +201,16 @@ function rgb(hex) {
 }
 
 const mix = (from, to, t) => from.map((v, i) => v + (to[i] - v) * t);
+// A lightning flash `[level, pulse, color]` washes the background towards its
+// color in linear light, as desktop's `flash_environment` does.
+export function flashed(background, flash) {
+  if (!flash) return background;
+  const [level, pulse, color] = flash;
+  const wash = Math.min(1, Math.max(0, level * Math.min(pulse / 6, 1) * 0.6));
+  const linear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const encode = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+  return mix(background.map(linear), rgb(color).map(linear), wash).map(encode);
+}
 // Rust's round: halves away from zero.
 const round = (v) => Math.sign(v) * Math.round(Math.abs(v));
 
@@ -410,7 +420,7 @@ export class Batch {
     this.width = width;
     this.height = height;
     this.count = 0;
-    this.background = rgb(scene.world.background);
+    this.background = flashed(rgb(scene.world.background), scene.flash);
     if (grid) this.grid(zoom, center);
     let outline;
     // Keep a deleted actor's look while its trail's ghosts fade.
