@@ -1,3 +1,5 @@
+import { filterAnswer, screenMessage } from "./chat-filter.js";
+
 // Common commands work without a model. Only the host constructs project edits.
 export function intent(text) {
   const input = text.trim().replace(/[.!?]+$/, "");
@@ -40,6 +42,10 @@ export function collectible(project, task) {
 }
 
 export async function localReply(text, signal) {
+  // The on-device model may talk to children. Screen the message before the
+  // model sees it and every free-text answer before Studio shows it.
+  const refusal = screenMessage(text);
+  if (refusal) return { type: "answer", answer: refusal };
   const model = await LanguageModel.create({ signal });
   try {
     const response = await model.prompt(
@@ -47,7 +53,7 @@ export async function localReply(text, signal) {
         {
           role: "user",
           content:
-            "Help a Blockloom game creator. Return JSON. For a request to add one coin use type coin and points (default 1). For a list of actors use actors. For questions give a short plain-text answer. Decline other edits. Never claim you changed anything. You cannot see the project. User request: " +
+            "Help a Blockloom game creator, who may be a child. Return JSON. For a request to add one coin use type coin and points (default 1). For a list of actors use actors. For questions give a short, kind, age-appropriate plain-text answer about making games in Loom, under 400 characters. Never include links, contact details, questions about the creator or their personal information, or anything violent outside a game, sexual, hateful, about drugs or alcohol or about self-harm; decline those with a short answer. Decline other edits. Never claim you changed anything. You cannot see the project. User request: " +
             text,
         },
       ],
@@ -73,7 +79,7 @@ export async function localReply(text, signal) {
       typeof result.answer !== "string"
     )
       throw Error("Invalid on-device reply. Try rephrasing your message.");
-    if (result.type === "answer") return { type: "answer", answer: result.answer };
+    if (result.type === "answer") return { type: "answer", answer: filterAnswer(result.answer) };
     if (result.type === "actors") return { type: "actors" };
     return { type: result.type, points: result.points };
   } finally {
