@@ -12,6 +12,8 @@ export function playbackScenes(project) {
         .map((c) => [index, c]);
     }),
   );
+  // Render settings last for the whole run, across scene switches.
+  let render;
   return {
     scenes,
     actors(index, json, environment) {
@@ -20,7 +22,17 @@ export function playbackScenes(project) {
       if (!scene || !Array.isArray(actors) || actors.length !== scene.actors.length || actors.length > 128)
         throw new Error("Invalid scene frame");
       if (environment) {
-        const [post, fog, tracing, director, layers] = JSON.parse(environment);
+        const [post, fog, tracing, director, layers, settings] = JSON.parse(environment);
+        if (settings !== undefined) {
+          const [quality, scale, shadows] = settings;
+          if (
+            !["Low", "Medium", "High", "Ultra"].includes(quality) ||
+            !(scale >= 0.25 && scale <= 1) ||
+            (shadows !== null && !(shadows >= 1 && shadows <= 10000))
+          )
+            throw Error("Invalid render settings");
+          render = { quality, scale, shadows };
+        }
         scene.world = { ...scene.world, post, fog };
         if (director && scene.world.mode === "ThreeD") {
           if (!applyDirector(scene.world, director, layers)) throw Error("Invalid Director frame");
@@ -35,6 +47,7 @@ export function playbackScenes(project) {
         }
         if (tracing) scene.world.lighting = { ...scene.world.lighting, ray_tracing: tracing };
       }
+      if (render) scene.world.render = render;
       for (const [i, component] of staticParts[index]) actors[i].components.push(component);
       return actors;
     },

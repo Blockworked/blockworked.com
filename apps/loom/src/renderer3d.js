@@ -30,6 +30,13 @@ import {
   WebGPURenderer,
 } from "three/webgpu";
 
+const presets = {
+  Low: { map: 512, ratio: 1 },
+  Medium: { map: 1024, ratio: 1.5 },
+  High: { map: 1024, ratio: 2 },
+  Ultra: { map: 2048, ratio: 2 },
+};
+
 // Keep the authored 16:9 view inside portrait devices and narrow split panes.
 const framing = (aspect) => Math.min(1, (aspect * 9) / 16);
 const vector = (a) => new Vector3().fromArray(a);
@@ -95,6 +102,8 @@ export async function createScene(canvas) {
         ...(light.target?.position.toArray() ?? []),
         light.distance,
         light.angle,
+        shadow.mapSize.x,
+        shadow.camera.right,
       ].join("/");
       shadow.autoUpdate = false;
       shadow.needsUpdate ||= castersChanged || light.userData.shadowKey !== key;
@@ -221,7 +230,17 @@ export async function createScene(canvas) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h) return;
-    const dpr = Math.min(devicePixelRatio, 2, 4096 / Math.max(w, h));
+    // A game's render settings: the preset caps the pixel ratio and sizes the
+    // sun's shadow map, which sets how far its shadows reach at this sharpness.
+    const render = world.render;
+    const preset = presets[render?.quality] ?? presets.High;
+    const dpr = Math.min(devicePixelRatio, preset.ratio, 4096 / Math.max(w, h)) * (render?.scale ?? 1);
+    const reach = Math.min(render?.shadows ?? Infinity, (14 * preset.map) / 1024);
+    if (sun.shadow.mapSize.x !== preset.map) sun.shadow.mapSize.set(preset.map, preset.map);
+    if (sun.shadow.camera.right !== reach) {
+      Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach });
+      sun.shadow.camera.updateProjectionMatrix();
+    }
     const width = Math.floor(w * dpr),
       height = Math.floor(h * dpr);
     if (canvas.width !== width || canvas.height !== height) renderer.setSize(width, height, false);
