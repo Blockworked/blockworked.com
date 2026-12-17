@@ -21,12 +21,13 @@ self.onmessage = async ({ data, ports: [port] }) => {
         if (data.actor) vm.click(data.actor);
         if (data.orbit) vm.orbit(...data.orbit);
         if (data.touch) vm.setTouches(data.touch);
+        if (Object.hasOwn(data, "locked")) vm.setPointerLocked(data.locked === true);
         const keys = JSON.stringify(data.keys);
         const frame = Object.hasOwn(data, "guestKeys")
           ? vm.stepRoom(data.seconds, keys, JSON.stringify(data.guestKeys))
           : vm.step(data.seconds, keys);
         if (frame.length > 1024 * 1024) return fail();
-        port.postMessage({ frame, scene: vm.sceneIndex(), environment: vm.environment?.(), audio: vm.audio?.() });
+        port.postMessage({ frame, scene: vm.sceneIndex(), environment: vm.environment?.(), audio: vm.audio?.(), pointerLock: vm.wantsPointerLock() });
       } catch {
         fail();
       }

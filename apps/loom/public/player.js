@@ -111,6 +111,12 @@ export async function playShared(container, project, signal, online, onFailure) 
   const audio = gameAudio(project);
   lifecycle.signal.addEventListener("abort", audio.destroy);
   const keys = new Set();
+  // The game asks for the pointer; a browser grants it only inside a click.
+  let wantLock = false;
+  const held = () => !!document.pointerLockElement && document.pointerLockElement === view.canvas;
+  function release() {
+    if (root.contains(document.pointerLockElement)) document.exitPointerLock();
+  }
   let timer,
     frame,
     previous,
@@ -123,6 +129,7 @@ export async function playShared(container, project, signal, online, onFailure) 
     signal?.removeEventListener("abort", stop);
     cancelAnimationFrame(frame);
     clearTimeout(timer);
+    release();
     port.close();
     port2.close();
     first.reject(new DOMException("Playback cancelled", "AbortError"));
@@ -154,7 +161,7 @@ export async function playShared(container, project, signal, online, onFailure) 
     const touch = sample();
     return online
       ? { actor, seconds, touch, keys: online.keys(), guestKeys: online.guestKeys() }
-      : { actor, seconds, touch, orbit: view.orbit(), keys: [...keys] };
+      : { actor, seconds, touch, orbit: view.orbit(), keys: [...keys], locked: held() };
   }
   // A stalled VM cannot queue work. Only one frame is allowed in flight.
   function tick(now) {
@@ -172,6 +179,9 @@ export async function playShared(container, project, signal, online, onFailure) 
         (typeof data.environment !== "string" || data.environment.length > 8192)
       )
         return fail();
+      if (data.pointerLock !== undefined && typeof data.pointerLock !== "boolean") return fail();
+      wantLock = !online && data.pointerLock === true;
+      if (!wantLock || (document.pointerLockElement && !held())) release();
       const actors = playback.actors(data.scene, data.frame, data.environment);
       audio.sync(data.audio);
       const world = playback.scenes[data.scene].world;
@@ -192,8 +202,8 @@ export async function playShared(container, project, signal, online, onFailure) 
     root.addEventListener(
       "keydown",
       (event) => {
-        if (event.ctrlKey || event.metaKey || event.altKey || event.code === "Tab" || event.code === "Escape")
-          return;
+        // Escape reaches the game too: it is the pause key, and it also frees a held pointer.
+        if (event.ctrlKey || event.metaKey || event.altKey || event.code === "Tab") return;
         if (event.code.startsWith("Arrow") || event.code === "Space") event.preventDefault();
         if (keys.size < 64) keys.add(event.code);
       },
@@ -209,6 +219,18 @@ export async function playShared(container, project, signal, online, onFailure) 
       options,
     );
     window.addEventListener("blur", () => keys.clear(), options);
+    root.addEventListener(
+      "click",
+      () => {
+        if (!wantLock || held()) return;
+        try {
+          Promise.resolve(view.canvas.requestPointerLock()).catch(() => {});
+        } catch {
+          // The page may refuse the lock, as in a frame without permission. The game reads unlocked.
+        }
+      },
+      options,
+    );
   }
   signal?.addEventListener("abort", stop, { once: true });
   budget(30000);
