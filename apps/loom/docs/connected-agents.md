@@ -19,6 +19,18 @@ Only the current message is included in the model prompt. The editor sends
 structured tool arguments to Loom. Chat history and credentials stay in tab
 memory. Reloading clears them but does not revoke the server grant.
 
+Creators may be children, so the on-device model gets a strict filter in
+[chat-filter.js](../public/chat-filter.js). Studio checks the message before
+the model sees it and every free-text answer before showing it. Swearing,
+sexual content, slurs, drugs, alcohol and gambling, self-harm, real-world
+violence, requests for personal details or secrecy, links, email addresses and
+phone numbers are blocked, including spaced-out, accented and look-alike
+spellings. A blocked answer is replaced with a fixed line and never shown.
+Self-harm gets a fixed message pointing to a trusted adult. Answers over 500
+characters are dropped. The filter is word based and strict, so it misses
+meaning it can't spell out and sometimes blocks harmless words such as
+shiitake. Coin and actor requests are unchanged.
+
 ## Use your own AI chat
 
 Creators who already use ChatGPT, Claude or Gemini can choose **Chat → Your own
