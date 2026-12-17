@@ -42,6 +42,14 @@ function empty(title, message, ...actions) {
     el("div", "", el("h2", "", title), el("p", "", message), el("div", "tools", ...actions)),
   );
 }
+// What a reviewer tells the creator when rejecting or removing.
+function reasonField() {
+  const note = Object.assign(el("textarea"), {
+    maxLength: 500,
+    placeholder: "Only the creator sees this.",
+  });
+  return { note, field: el("label", "", "Reason for the creator (optional)", note) };
+}
 function modal(title, fields, action, glyph, fn, style = "primary") {
   const parent = $("dialog[open]");
   const dialog = parent ? el("dialog", "", el("form")) : $("dialog");
@@ -214,6 +222,8 @@ function gallery(items) {
 function releaseRow(release) {
   const status = release.state === "approved" ? "published" : release.state;
   const row = el("div", "line", el("span", "", "v" + release.revision + " " + status));
+  if (release.state === "rejected" && release.review_note)
+    row.append(el("span", "", "Reason: " + release.review_note));
   if (release.state === "approved") row.append(link("Share", "share-2", share(release.id), "button"));
   if (["pending", "approved"].includes(release.state))
     row.append(
@@ -364,18 +374,23 @@ async function review() {
       ? gallery(
           queue.map((item) => {
             const decide = (state, action, glyph) =>
-              button(action, glyph, () =>
+              button(action, glyph, () => {
+                const reason = state === "rejected" ? reasonField() : null;
                 modal(
                   action + " this revision?",
-                  [el("p", "", item.title + " by " + item.author), el("p", "", item.description)],
+                  [
+                    el("p", "", item.title + " by " + item.author),
+                    el("p", "", item.description),
+                    ...(reason ? [reason.field] : []),
+                  ],
                   action,
                   glyph,
                   async () => {
-                    await api("review/" + item.id, "POST", { state });
+                    await api("review/" + item.id, "POST", reason ? { state, note: reason.note.value } : { state });
                     await review();
                   },
-                ),
-              );
+                );
+              });
             return card(
               item,
               null,
@@ -526,6 +541,7 @@ async function projectPage(source, id) {
         "Remove game",
         "trash-2",
         () => {
+          const reason = reasonField();
           modal(
             "Remove “" + item.title + "”?",
             [
@@ -534,11 +550,12 @@ async function projectPage(source, id) {
                 "",
                 "All published game revisions will leave Discover and their links will stop working. The creator keeps the private draft.",
               ),
+              reason.field,
             ],
             "Remove game",
             "trash-2",
             async () => {
-              await api("submissions/" + item.id + "/remove", "POST", {});
+              await api("submissions/" + item.id + "/remove", "POST", { note: reason.note.value });
               location.replace("/");
             },
             "danger",

@@ -117,7 +117,11 @@ test("only a creator's explicit publish releases a validated game without review
   const remove = "submissions/" + second.id + "/remove";
   await request(remove, owner, "POST", {}, 404);
   await request(remove, "other", "POST", {}, 404);
-  assert.equal((await request(remove, "reviewer", "POST", {})).removed, 2);
+  await request(remove, "reviewer", "POST", { note: 5 }, 422);
+  const art = "Uses someone else's art.";
+  assert.equal((await request(remove, "reviewer", "POST", { note: "  " + art + "\n" })).removed, 2);
+  const notes = (await request("projects", owner)).find((d) => d.id === id).releases.map((r) => r.review_note);
+  assert.deepEqual(notes, [art, art]);
   assert.deepEqual(await request("discover"), []);
   for (const release of [first, second]) await request("shared/" + release.id, null, "GET", undefined, 404);
   await request("games/" + id, null, "GET", undefined, 404);
@@ -415,7 +419,21 @@ test("stable app links and previews follow approval and fall back on withdrawal"
   const third = await submit(3, 201);
   await request(path, "creator", "PUT", { ...data, revision: 3 });
   await submit(4, 409);
-  await review(third, "rejected");
+  const reject = (note, status) =>
+    request("review/" + third.id, "reviewer", "POST", { state: "rejected", note }, status);
+  await reject("x".repeat(501), 422);
+  await reject("Hidden\u0007bell", 422);
+  await reject("The menu button does nothing.\nTry it on a phone.");
+  const releases = (await request("projects", "creator")).find((d) => d.id === id).releases;
+  assert.deepEqual(
+    releases.map((r) => [r.revision, r.state, r.review_note]),
+    [
+      [3, "rejected", "The menu button does nothing.\nTry it on a phone."],
+      [2, "withdrawn", null],
+      [1, "approved", null],
+    ],
+  );
+  assert.doesNotMatch(JSON.stringify(await request("discover")), /menu button/);
   await withdraw(await submit(4, 201));
   assert.equal((await request("games/" + id)).id, first.id);
   await withdraw(first);
