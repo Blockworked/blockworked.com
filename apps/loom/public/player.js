@@ -190,6 +190,22 @@ export function smokePuffs(text, alpha) {
     return;
   return list.length ? { list, alpha } : null;
 }
+// Blockloom's lightning flash, `[level, pulse, color]`: the 2D background
+// washes towards the color as desktop's does.
+export function lightningFlash(text) {
+  if (typeof text !== "string" || text.length > 256) return;
+  const flash = JSON.parse(text);
+  if (
+    !Array.isArray(flash) ||
+    flash.length !== 3 ||
+    !(flash[0] >= 0 && flash[0] <= 1) ||
+    !(flash[1] >= 0 && flash[1] <= 1000) ||
+    typeof flash[2] !== "string" ||
+    !/^#[\da-f]{6}$/i.test(flash[2])
+  )
+    return;
+  return flash[0] > 0 ? flash : null;
+}
 // Desktop's bars each take a tenth of the height, over the interface.
 function showScreen(chrome, [bar, wash, white]) {
   const [top, bottom, fade] = chrome.children;
@@ -226,7 +242,7 @@ export function playerView(container, project, signal, fail, onClick) {
     return views.tracing;
   }
   // A 2D view the player framed as desktop does: centre and pixels per unit.
-  function draw(actors, index, world = project.scenes[index].world, meshes, view, screen, floaters, ghosts, smoke) {
+  function draw(actors, index, world = project.scenes[index].world, meshes, view, screen, floaters, ghosts, smoke, flash) {
     const scene = project.scenes[index];
     if (previous !== scene) {
       ({ canvas, renderer, touches } = views.select(world));
@@ -250,7 +266,7 @@ export function playerView(container, project, signal, fail, onClick) {
       zoom = view[2];
     } else zoom = Math.min(4, Math.max(0.02, 0.84 * Math.min(w / width, h / height)));
     renderer.draw(
-      { actors, world, plugin_resources: project.plugin_resources, ghosts, smoke },
+      { actors, world, plugin_resources: project.plugin_resources, ghosts, smoke, flash },
       { center, zoom, selected: null, grid: false, shake: shake?.slice(3) },
     );
     let count = 0;
@@ -351,6 +367,8 @@ export async function playShared(container, project, signal, online, onFailure, 
   let ghosts = [];
   // Its smoke puffs, likewise.
   let smoke = null;
+  // And its lightning flash.
+  let flash = null;
   const held = () => !!document.pointerLockElement && document.pointerLockElement === view.canvas;
   function release() {
     if (root.contains(document.pointerLockElement)) document.exitPointerLock();
@@ -431,6 +449,12 @@ export async function playShared(container, project, signal, online, onFailure, 
         smoke = smokePuffs(data.smoke, data.smokeAlpha);
         if (smoke === undefined) return fail();
       }
+      if (data.flash !== undefined) {
+        flash = lightningFlash(data.flash);
+        if (flash === undefined) return fail();
+      }
+      if (data.thunder !== undefined && !(data.thunder instanceof Int16Array && data.thunder.length <= 220500))
+        return fail();
       if (data.rumble !== undefined && !padRumble(data.rumble)) return fail();
       if (data.log !== undefined && !(Array.isArray(data.log) && data.log.every((l) => typeof l === "string")))
         return fail();
@@ -439,7 +463,7 @@ export async function playShared(container, project, signal, online, onFailure, 
       wantLock = !online && data.pointerLock === true;
       if (!wantLock || (document.pointerLockElement && !held())) release();
       const actors = playback.actors(data.scene, data.frame, data.environment);
-      audio.sync(data.audio);
+      audio.sync(data.audio, data.thunder);
       const world = playback.scenes[data.scene].world;
       draw(
         actors,
@@ -451,6 +475,7 @@ export async function playShared(container, project, signal, online, onFailure, 
         data.floaters && JSON.parse(data.floaters),
         ghosts,
         smoke,
+        flash,
       );
       online?.frame(actors, data.scene, world);
       if (!playing) {

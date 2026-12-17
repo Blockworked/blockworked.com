@@ -137,6 +137,35 @@ function camera2d(rules) {
   return rules;
 }
 
+// A 2D world's lightning, as desktop keeps it: the player washes the
+// background with each strike's flash and plays the built-in thunder.
+function lightning(settings) {
+  object(
+    settings,
+    "storm rate region_min region_max intensity color decay flash_height range sky_pulse thunder thunder_volume thunder_sound seed",
+  );
+  const { storm, rate, region_min, region_max, intensity, decay, flash_height, range, sky_pulse, thunder } = settings;
+  check(typeof storm === "boolean" && typeof thunder === "boolean");
+  number(rate, 600);
+  check(rate >= 0);
+  point(region_min, 3);
+  point(region_max, 3);
+  check(region_min.every((v, i) => v <= region_max[i]), "Invalid lightning region: keep min below max.");
+  number(intensity, 1e12);
+  check(intensity >= 0);
+  color(settings.color);
+  number(decay, 10);
+  check(decay >= 0.01);
+  number(flash_height, 10000);
+  number(range);
+  number(sky_pulse, 1000);
+  number(settings.thunder_volume, 100);
+  check(flash_height >= 0 && range >= 1 && sky_pulse >= 0 && settings.thunder_volume >= 0);
+  check(settings.thunder_sound === "", "Loom plays the built-in thunder only for now.");
+  check(Number.isInteger(settings.seed) && settings.seed >= 0 && settings.seed <= 0xffffffff);
+  return settings;
+}
+
 // Native PlayerCamera fields; the browser turns, zooms, smooths and pulls the view in from walls.
 function playerCamera(rig) {
   const flags = "enabled look invert_y turn_body collision zoom eye_follows_stance".split(" ");
@@ -1577,6 +1606,7 @@ function sceneDocument(project, ids, materials) {
     check(camera.zoom >= 0.01, "Invalid world camera: use a zoom of 0.01 to 100.");
     expected.camera = { ...starter.world.camera, zoom: camera.zoom };
     expected.camera2d = camera2d(project.world.camera2d);
+    expected.lightning = lightning(project.world.lightning);
   }
   if (threeD) {
     const { vfx } = project.world;

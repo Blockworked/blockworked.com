@@ -129,6 +129,13 @@ function makeBuffer(context, item) {
   return buffer;
 }
 
+function pcmBuffer(context, samples) {
+  const buffer = context.createBuffer(1, samples.length, rate);
+  const channel = buffer.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
+  return { samples, buffer };
+}
+
 export function soundPreview(button) {
   let context, current;
   function stop() {
@@ -213,7 +220,11 @@ export function gameAudio(project) {
     context = null;
     disabled = true;
   }
-  function sync(json) {
+  // Blockloom's built-in thunder: its voices have an empty name, and the
+  // worker sends its samples once, before the first frame that plays it.
+  let thunder;
+  function sync(json, thunderSamples) {
+    if (thunderSamples) thunder = thunderSamples;
     if (json == null || disabled) return;
     const state = parseState(json);
     const keep = new Set(state.map(([id]) => id));
@@ -224,7 +235,7 @@ export function gameAudio(project) {
       active.delete(id);
     }
     for (const [id, name, gain, pitch, loop, pan] of state) {
-      if (!assets.has(name)) continue;
+      if (name === "" ? !thunder : !assets.has(name)) continue;
       if (!context) {
         try {
           context = new AudioContext();
@@ -237,10 +248,12 @@ export function gameAudio(project) {
       let voice = active.get(id);
       const fresh = !voice;
       if (fresh) {
-        if (!buffers.has(name)) buffers.set(name, makeBuffer(context, assets.get(name)));
+        if (name === "") {
+          if (buffers.get("")?.samples !== thunder) buffers.set("", pcmBuffer(context, thunder));
+        } else if (!buffers.has(name)) buffers.set(name, makeBuffer(context, assets.get(name)));
         const node = context.createBufferSource();
         voice = { node, gain: context.createGain(), pan: context.createStereoPanner() };
-        node.buffer = buffers.get(name);
+        node.buffer = name === "" ? buffers.get("").buffer : buffers.get(name);
         node.loop = loop;
         node.connect(voice.gain).connect(voice.pan).connect(output);
         active.set(id, voice);
