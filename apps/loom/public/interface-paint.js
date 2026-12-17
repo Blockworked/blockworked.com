@@ -43,6 +43,20 @@ const ROLES = {
   window: "region",
 };
 const finite = (n) => typeof n === "number" && Number.isFinite(n);
+// The browser's own font size over the usual 16px, 1 to 2: someone who
+// asked their browser for bigger text gets it in the game's screens too.
+// Read once a second, as it rarely changes.
+let textRead = -Infinity,
+  textSize = 1;
+function textScale() {
+  const now = performance.now();
+  if (now - textRead > 1000) {
+    textRead = now;
+    const root = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
+    textSize = finite(root) ? Math.min(2, Math.max(1, root)) : 1;
+  }
+  return textSize;
+}
 const numbers = (v, n) => Array.isArray(v) && v.length === n && v.every(finite);
 const text = (v, max = 4096) => (typeof v === "string" ? v.slice(0, max) : "");
 const READER = "loom-screen-reader";
@@ -418,9 +432,10 @@ export function interfaceLayer(layer, area, act, signal) {
   }
 
   return {
-    // The game's view in CSS pixels, with the device pixel ratio.
+    // The game's view in CSS pixels, with the device pixel ratio and how
+    // much bigger the person wants text.
     viewport() {
-      return [layer.clientWidth, layer.clientHeight, devicePixelRatio || 1];
+      return [layer.clientWidth, layer.clientHeight, devicePixelRatio || 1, textScale()];
     },
     // `[x, y, down, inside]` in CSS pixels over the view.
     pointer() {

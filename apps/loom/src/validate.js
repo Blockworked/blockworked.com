@@ -732,7 +732,7 @@ function components(owner, threeD, scene) {
 const screenKeys =
   "version nodes theme tokens classes stylesheets scale reference_size safe_area components animations inputs";
 const nodeKeys =
-  "name widget place spacing style class fx transition tooltip world_actor bindings actions variants page instance_of instance legacy children";
+  "name widget place spacing style class fx transition tooltip world_actor bindings actions variants page instance_of instance legacy access children";
 const interfaceMessage = "Invalid interface: export a fresh copy from Blockloom";
 // A packed interface file: a game names its screens and stylesheets by file
 // name, and the file travels in the Library.
@@ -746,12 +746,25 @@ function interfaceFile(v, extension) {
     interfaceMessage,
   );
 }
+// What a screen reader hears of a widget: one short line, and a role from
+// the player's own list.
+const spokenRoles = "Heading Button Link Image Text Group Status Alert Decoration".split(" ");
+function spokenAs(access) {
+  object(access, "", "label role");
+  const { label = "", role } = access;
+  check(
+    typeof label === "string" && [...label].length <= 200 && !/[\u0000-\u001f\u007f-\u009f]/.test(label),
+    "Spoken names are one line of at most 200 characters",
+  );
+  check(role === undefined || spokenRoles.includes(role), interfaceMessage);
+}
 function interfaceNodes(nodes, depth, budget) {
   for (const node of list(nodes, 256)) {
     check(depth < 32 && --budget.left >= 0, "Interface too large: use up to 512 widgets nested 32 deep");
     object(node, "", nodeKeys);
     name(node.name ?? "widget");
     check(!Object.hasOwn(node, "widget") || (node.widget && typeof node.widget === "object"), interfaceMessage);
+    if (Object.hasOwn(node, "access")) spokenAs(node.access);
     if (Object.hasOwn(node, "children")) interfaceNodes(node.children, depth + 1, budget);
     if (Object.hasOwn(node, "instance")) {
       object(node.instance, "", "component inputs slots");
