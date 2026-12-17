@@ -319,6 +319,12 @@ function components(owner, threeD, scene) {
       case "Constraint":
         validateJoints(c, owner, scene);
         break;
+      case "Parent":
+        object(c, "component parent offset");
+        id(c.parent);
+        check(c.parent !== owner.id && scene.actors.some((a) => a.id === c.parent));
+        if (c.offset !== null) point(c.offset, 3);
+        break;
       case "Material":
       case "Light":
       case "Camera":
@@ -929,6 +935,21 @@ function definition(d) {
   check(branches <= 16 && d.pieces.some((p) => p.kind === "Label"));
 }
 
+// A child follows its parent each frame, so a loop would never settle.
+function validateParents(actors) {
+  const parent = new Map();
+  for (const a of actors) {
+    const link = a.components.find((c) => c.component === "Parent");
+    if (link) parent.set(a.id, link.parent);
+  }
+  for (const start of parent.keys()) {
+    let at = start;
+    for (let n = 0; parent.has(at); n++) {
+      at = parent.get(at);
+      check(at !== start && n <= parent.size, "Parent loop: hang the actor off one that isn't under it");
+    }
+  }
+}
 function actor(a, threeD, scene) {
   object(a, "id name components strands floating_values comments variables lists dicts block_defs");
   id(a.id);
@@ -1077,5 +1098,6 @@ function sceneDocument(project, ids) {
     ids.add(a.id);
   }
   validateSceneBodies(project.actors, threeD);
+  validateParents(project.actors);
   check(project.actors.length > 0 && count.Terrain <= 4 && count.Light <= 8 && count.Camera <= 1);
 }
