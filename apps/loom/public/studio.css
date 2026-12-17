@@ -401,6 +401,9 @@
   border-radius: 10px 10px 2px 10px;
 }
 .chat-permission { font-size: 14px; }
+#studio-chat .chat-permission textarea { display: block; width: 100%; box-sizing: border-box; min-height: 0; margin-block: 6px; font-size: 13px; }
+#studio-chat .chat-permission a { font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+#studio-chat .chat-permission p { margin: 6px 0; }
 #studio-chat form { display: flex; align-items: flex-end; gap: 8px; }
 #studio-chat textarea { min-height: 64px; max-height: 22dvh; font-size: 14px; }
 @media (max-width: 900px) {

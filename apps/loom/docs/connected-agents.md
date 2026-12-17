@@ -19,6 +19,24 @@ Only the current message is included in the model prompt. The editor sends
 structured tool arguments to Loom. Chat history and credentials stay in tab
 memory. Reloading clears them but does not revoke the server grant.
 
+## Use your own AI chat
+
+Creators who already use ChatGPT, Claude or Gemini can choose **Chat → Your own
+AI chat** in a saved account project. It works in any browser and on every Loom
+deployment because Studio makes no provider request, offers no provider login
+and needs no connection policy change. Studio shows a prompt with fixed
+instructions and only the current message, never the project, history or any
+Loom credential. Copy it into the provider's own site in another tab, then
+paste the reply back. The provider's own plan, free allowance and terms apply.
+
+Studio treats the pasted text as data. It accepts one JSON object, optionally
+inside one Markdown code fence, and the same intent checks as other models
+reject prose, extra fields and out-of-range values. Studio then builds the coin
+itself and the usual project connection, private preview, undoable Apply and
+separate Save follow. Cancel or close chat to stop without changes. Run
+`node --test test/ai-handoff.test.js` from `apps/loom` to check the prompt,
+the paste parser and the built-in command baseline.
+
 ## Optional cloud models
 
 Adults with a saved account project can choose **Chat → OpenRouter** and approve a
