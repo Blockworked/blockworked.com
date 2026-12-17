@@ -206,6 +206,43 @@ export function lightningFlash(text) {
     return;
   return flash[0] > 0 ? flash : null;
 }
+// Blockloom's 2D rain, snow and leaves, seven floats a mote: kind (0 rain,
+// 1 snow, 2 leaf, 3 splash), left and top as screen fractions, width and
+// height in pixels, clockwise radians and alpha.
+export function weatherMotes(motes) {
+  if (!(motes instanceof Float32Array) || motes.length % 7 || motes.length > 480 * 7) return;
+  for (let i = 0; i < motes.length; i += 7) {
+    const [kind, x, y, w, h, turn, alpha] = motes.subarray(i, i + 7);
+    if (
+      ![0, 1, 2, 3].includes(kind) ||
+      !(x >= -0.1 && x <= 1.1 && y >= -0.1 && y <= 1.1) ||
+      !(w > 0 && w <= 40 && h > 0 && h <= 40) ||
+      !Number.isFinite(turn) ||
+      !(alpha >= 0 && alpha <= 1)
+    )
+      return;
+  }
+  return motes.length ? motes : null;
+}
+// Desktop's mote colors: rain, snow, leaf and splash.
+const MOTE_COLORS = ["191,217,255", "255,255,255", "217,128,38", "204,230,255"];
+// Draws the motes as desktop's UI nodes: from their top left corner, turned
+// about their middle, rain square and the rest rounded.
+export function drawMotes(context, width, height, motes) {
+  context.clearRect(0, 0, width, height);
+  for (let i = 0; i < (motes?.length ?? 0); i += 7) {
+    const [kind, x, y, w, h, turn, alpha] = motes.subarray(i, i + 7);
+    context.save();
+    context.translate(x * width + w / 2, y * height + h / 2);
+    context.rotate(turn);
+    context.fillStyle = `rgba(${MOTE_COLORS[kind]},${alpha})`;
+    context.beginPath();
+    if (kind === 0) context.rect(-w / 2, -h / 2, w, h);
+    else context.roundRect(-w / 2, -h / 2, w, h, Math.min(w, h) / 2);
+    context.fill();
+    context.restore();
+  }
+}
 // Desktop's bars each take a tenth of the height, over the interface.
 function showScreen(chrome, [bar, wash, white]) {
   const [top, bottom, fade] = chrome.children;
@@ -242,7 +279,7 @@ export function playerView(container, project, signal, fail, onClick) {
     return views.tracing;
   }
   // A 2D view the player framed as desktop does: centre and pixels per unit.
-  function draw(actors, index, world = project.scenes[index].world, meshes, view, screen, floaters, ghosts, smoke, flash) {
+  function draw(actors, index, world = project.scenes[index].world, meshes, view, screen, floaters, ghosts, smoke, flash, motes) {
     const scene = project.scenes[index];
     if (previous !== scene) {
       ({ canvas, renderer, touches } = views.select(world));
@@ -269,6 +306,19 @@ export function playerView(container, project, signal, fail, onClick) {
       { actors, world, plugin_resources: project.plugin_resources, ghosts, smoke, flash },
       { center, zoom, selected: null, grid: false, shake: shake?.slice(3) },
     );
+    if (motes || weather.dataset.drawn) {
+      const scale = devicePixelRatio || 1;
+      const width = Math.round(w * scale),
+        height = Math.round(h * scale);
+      if (weather.width !== width || weather.height !== height) {
+        weather.width = width;
+        weather.height = height;
+      }
+      const context = weather.getContext("2d");
+      context.setTransform(scale, 0, 0, scale, 0, 0);
+      drawMotes(context, w, h, motes);
+      weather.dataset.drawn = motes ? "1" : "";
+    }
     let count = 0;
     for (const actor of actors) {
       if (!actor.say || component(actor, "Render")?.visible === false) continue;
@@ -311,6 +361,9 @@ export function playerView(container, project, signal, fail, onClick) {
       );
     }
   }
+  // Under the interface, as desktop's weather nodes are.
+  const weather = document.createElement("canvas");
+  weather.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none";
   const overlay = document.createElement("div");
   overlay.style.cssText = "position:absolute;inset:0";
   const chrome = document.createElement("div");
@@ -324,7 +377,7 @@ export function playerView(container, project, signal, fail, onClick) {
   }
   const floating = document.createElement("div");
   floating.style.cssText = "position:absolute;inset:0;pointer-events:none;overflow:hidden";
-  root.append(canvas, overlay, speech, floating, chrome, speechSheet());
+  root.append(canvas, weather, overlay, speech, floating, chrome, speechSheet());
   container.replaceChildren(root);
   return {
     root,
@@ -369,6 +422,8 @@ export async function playShared(container, project, signal, online, onFailure, 
   let smoke = null;
   // And its lightning flash.
   let flash = null;
+  // And its 2D weather.
+  let motes = null;
   const held = () => !!document.pointerLockElement && document.pointerLockElement === view.canvas;
   function release() {
     if (root.contains(document.pointerLockElement)) document.exitPointerLock();
@@ -453,6 +508,10 @@ export async function playShared(container, project, signal, online, onFailure, 
         flash = lightningFlash(data.flash);
         if (flash === undefined) return fail();
       }
+      if (data.motes !== undefined) {
+        motes = weatherMotes(data.motes);
+        if (motes === undefined) return fail();
+      }
       if (data.thunder !== undefined && !(data.thunder instanceof Int16Array && data.thunder.length <= 220500))
         return fail();
       if (data.rumble !== undefined && !padRumble(data.rumble)) return fail();
@@ -476,6 +535,7 @@ export async function playShared(container, project, signal, online, onFailure, 
         ghosts,
         smoke,
         flash,
+        motes,
       );
       online?.frame(actors, data.scene, world);
       if (!playing) {
