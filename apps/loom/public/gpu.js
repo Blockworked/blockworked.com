@@ -111,8 +111,10 @@ function shapes(scene) {
     const angle = (placement.rotation[2] * Math.PI) / 180;
     const [sx, sy] = placement.stretch ?? [1, 1];
     const size = map ? mapSize(map) : visual.size;
-    const w = (circle ? visual.radius : size[0] / 2) * Math.abs(sx * placement.scale);
-    const h = (circle ? visual.radius : size[1] / 2) * Math.abs(sy * placement.scale);
+    // A running sprite pop squashes and stretches the drawn size only.
+    const [px, py] = actor.pop ?? [1, 1];
+    const w = (circle ? visual.radius : size[0] / 2) * Math.abs(sx * placement.scale) * px;
+    const h = (circle ? visual.radius : size[1] / 2) * Math.abs(sy * placement.scale) * py;
     if (!(w > 0 && h > 0)) continue;
     visible.push({
       actor,
