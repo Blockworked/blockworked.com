@@ -511,6 +511,23 @@ function components(owner, threeD, scene) {
       case "Constraint":
         validateJoints(c, owner, scene);
         break;
+      case "Sprite": {
+        // Blockloom 2D sprite settings Loom draws: flips, order and Y-sort.
+        check(!threeD);
+        object(c, "component sprite");
+        const v = c.sprite;
+        object(
+          v,
+          "flip_x flip_y order y_sort slice stack palette palette_index outline_width outline_color glow casts_shadow",
+        );
+        check([v.flip_x, v.flip_y, v.y_sort].every((b) => typeof b === "boolean"));
+        check(Number.isInteger(v.order) && Math.abs(v.order) <= 40);
+        check(Number.isInteger(v.palette_index) && v.palette_index >= 0 && v.palette_index <= 255);
+        color(v.outline_color);
+        check(v.slice === null && v.stack === null && v.palette === "");
+        check(v.outline_width === 0 && v.glow === 0 && v.casts_shadow === false);
+        break;
+      }
       case "Parent":
         object(c, "component parent offset");
         id(c.parent);

@@ -53,3 +53,25 @@ test("a stretched circle leaves its corners open to picks underneath", () => {
   assert.equal(pickActor(scene, 5.9, 5.9), a);
   assert.equal(pickActor(scene, 2, 3.9), null);
 });
+
+test("a Sprite's order and Y-sort decide which overlapping actor draws on top", () => {
+  const sprite = (order, y_sort = false) => ({
+    component: "Sprite",
+    sprite: { flip_x: false, flip_y: false, order, y_sort },
+  });
+  const a = rect("a", 0, 0);
+  const b = rect("b", 0.005, 0);
+  const scene = { actors: [a, b] };
+  assert.equal(pickActor(scene, 3, 5), b);
+  a.components.push(sprite(1));
+  assert.equal(pickActor(scene, 3, 5), a, "one order step beats a small z lead");
+  a.components.pop();
+  // Same depth and order: lower on screen draws in front.
+  b.components[0].placement.position[2] = 0;
+  a.components.push(sprite(0, true));
+  b.components.push(sprite(0, true));
+  a.components[0].placement.position[1] = 4.5;
+  assert.equal(pickActor(scene, 3, 5), a);
+  a.components[0].placement.position[1] = 5.5;
+  assert.equal(pickActor(scene, 3, 5), b);
+});
