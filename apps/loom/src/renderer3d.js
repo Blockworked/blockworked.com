@@ -6,6 +6,7 @@ import { materialFor, applySurface, gameCamera, lights } from "./surface3d.js";
 import { navigation } from "./navigation.js";
 import { terrainGeometry, terrainPoint, updateGrass, syncGrass } from "./terrain3d.js";
 import { modelGeometry, animateModel } from "./model-geometry.js";
+import { particles } from "./particles3d.js";
 export { importGeometry } from "./model-import.js";
 // Loaded only for a 3D scene. The VM supplies data, never shader or asset URLs.
 import {
@@ -80,6 +81,7 @@ export async function createScene(canvas) {
   const nav = navigation(canvas, scene, camera, cast, pick);
   const env = createEnvironment(renderer, scene, camera);
   const syncLights = lights(scene);
+  const sparks = particles(scene);
   let animated = false;
   // Camera navigation, selection and color edits need no new shadow passes.
   // A shadow belongs to a light, so also track its pose and projection.
@@ -272,6 +274,7 @@ export async function createScene(canvas) {
         mesh.userData.wasVisible = mesh.visible;
       }
     }
+    animated = sparks.sync(actors, camera) || animated;
     const rt = light.ray_tracing;
     const filter = canTrace && rt.enabled && rt.samples > 1 && rt.denoiser !== "None";
     if (canTrace && rt.enabled) {
@@ -370,6 +373,7 @@ export async function createScene(canvas) {
       for (const mesh of meshes.values()) remove(mesh);
       syncLights([], meshes);
       sheets.prune(true);
+      sparks.dispose();
       tracer?.dispose();
       env.dispose();
       nav.dispose();

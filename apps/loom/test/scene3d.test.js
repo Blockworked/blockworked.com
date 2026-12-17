@@ -208,3 +208,94 @@ test("3D players keep a custom first-person or third-person camera", async () =>
   for (const changes of [{ min_pitch: 50, max_pitch: 10 }, { smoothing: -1 }, { dead_zone: [0] }, { player: 1.5 }])
     assert.throws(() => validateProject(custom("ThirdPerson", changes)), /player camera/);
 });
+
+test("3D emitters keep their native particles, within what the browser draws", () => {
+  const spec = (changes = {}) => ({
+    rate: 0,
+    lifetime: 2,
+    speed: 1,
+    spread: 60,
+    gravity_scale: 0.5,
+    size_start: 0.3,
+    size_end: 0.1,
+    color_start: "#FFFFFF",
+    color_end: "#FF5A1F",
+    max: 128,
+    wind: 1,
+    shape: { shape: "Sphere", radius: 0.5, surface: false },
+    direction: "Facing",
+    bursts: [{ time: 0, count: 16, cycles: 1, interval: 1 }],
+    modules: [{ module: "Drag", amount: 0.5 }, { module: "Attractor", target: "Player", strength: 10, radius: 0, kill_radius: 0 }],
+    render: {
+      blend: "Additive",
+      facing: "Velocity",
+      stretch: 0.05,
+      lit: false,
+      soft: 0,
+      intensity: 2,
+      flipbook: { image: "", columns: 1, rows: 1, fps: 0, random_start: false, blend: true },
+      size: { keys: [{ t: 0, v: 1 }] },
+      color: { keys: [{ t: 0, color: "#FFFFFF", alpha: 1 }] },
+      alpha: { keys: [{ t: 0, v: 1 }, { t: 1, v: 0 }] },
+      rotation: { keys: [{ t: 0, v: 0 }] },
+      spin: 0,
+      random_rotation: false,
+      size_random: 0,
+      translucency: 0,
+    },
+    ribbon: {
+      enabled: false,
+      source: "Particles",
+      points: 16,
+      step: 0.25,
+      tessellation: 2,
+      width: 0.2,
+      width_curve: { keys: [{ t: 0, v: 1 }, { t: 1, v: 0 }] },
+      color: { keys: [] },
+      face_camera: true,
+      intensity: 1,
+      heads: true,
+    },
+    sim: "Auto",
+    duration: 2,
+    ...changes,
+  });
+  const scene = (emitter, emitters = 1, edit = () => {}) => {
+    const p = project3D();
+    for (let i = 0; i < emitters; i++) {
+      const brazier = structuredClone(p.actors[1]);
+      brazier.id = `brazier${i}`;
+      brazier.name = `Brazier ${i}`;
+      brazier.components = brazier.components.filter((c) => c.component !== "Body");
+      brazier.components.push({ component: "Emitter", emitter });
+      p.actors.push(brazier);
+    }
+    edit(p);
+    p.scenes[0].actors = p.actors;
+    return p;
+  };
+  validateProject(scene(spec()), { publish: true });
+  validateProject(scene(spec(), 1, (p) => (p.scenes[0].world.vfx.budget = 5000)));
+  const render = (changes) => spec({ render: { ...spec().render, ...changes } });
+  for (const bad of [
+    spec({ lifetime: 0 }),
+    spec({ color_end: "orange" }),
+    spec({ shape: { shape: "MeshSurface" } }),
+    spec({ ribbon: { ...spec().ribbon, enabled: true } }),
+    spec({ modules: [{ module: "Drag", amount: 500 }] }),
+    render({ lit: true }),
+    render({ soft: 1 }),
+    render({ alpha: { keys: [{ t: 1, v: 0 }, { t: 0, v: 1 }] } }),
+    render({ flipbook: { ...spec().render.flipbook, image: "image-0" } }),
+  ])
+    assert.throws(() => validateProject(scene(bad)), /emitter/);
+  assert.throws(() => validateProject(scene(spec(), 33)));
+  assert.throws(
+    () => validateProject(scene(spec(), 1, (p) => (p.scenes[0].world.vfx.budget = 0))),
+    /particle budget/,
+  );
+  const flat = structuredClone(starter);
+  flat.actors[0].components.push({ component: "Emitter", emitter: spec() });
+  flat.scenes[0].actors = flat.actors;
+  assert.throws(() => validateProject(flat), /emitter/);
+});
