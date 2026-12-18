@@ -2,8 +2,9 @@
 // Blockwork downloads, and takes reviewed submissions from signed-in accounts.
 
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { catalogApi, MACROS, macroBrowse, macroPage, MODELS } from "./catalog.ts";
+import { catalogApi, MACROS, macroBrowse, macroPage, MODELS, PLUGINS } from "./catalog.ts";
 import { modelBrowse, modelPage } from "./model-catalog.ts";
+import { pluginBrowse, pluginPage } from "./plugin-catalog.ts";
 import { catalogUpload, createPage, myCatalogSubmissions, reviewCatalog } from "./catalog-publishing.ts";
 import { webLateGithubHook } from './weblate-hooks.ts';
 import { translationSite, translationLink } from './translation-site.ts';
@@ -55,6 +56,7 @@ export interface Env {
   SITE_URL: string;
   MACRO_PUBLISH_ENABLED?: string;
   MODEL_PUBLISH_ENABLED?: string;
+  PLUGIN_PUBLISH_ENABLED?: string;
   /** blockworked.com, which the shared top nav links to. */
   MAIN_SITE_URL?: string;
   LIBRARY_NAME: string;
@@ -253,6 +255,10 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   if (method === "GET" && (m = /^\/models\/([a-z0-9-]{1,64})$/.exec(path))) {
     return modelPage(env, user, admin, m[1], url.searchParams.get("version"));
   }
+  if (method === "GET" && path === "/plugins") return pluginBrowse(env, user, admin, url);
+  if (method === "GET" && (m = /^\/plugins\/([a-z0-9._-]{1,128})$/.exec(path))) {
+    return pluginPage(env, user, admin, m[1], url.searchParams.get("version"));
+  }
   if (method === "GET" && (m = path.match(/^\/renders\/([0-9a-f]{64})\/([A-Za-z0-9_-]{1,64})\.(dark|light)\.(png|webp)$/))) {
     return renderFile(env, admin, m[1], m[2], m[3], m[4] as "png" | "webp");
   }
@@ -307,12 +313,13 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   }
   if (method === "POST" && path === "/auth/logout") return logout(req, env);
 
-  if (path === "/submit" || path === "/me" || /^\/submit\/(pack|macro|model)$/.test(path)) {
+  if (path === "/submit" || path === "/me" || /^\/submit\/(pack|macro|model|plugin)$/.test(path)) {
     if (!user) return new Response(null, { status: 302, headers: { Location: `/login?next=${encodeURIComponent(path)}` } });
     if (path === "/me" && method === "GET") return mySubmissions(env, user, admin);
     if (path === "/submit" && method === "GET") return createPage(user, admin);
     if (path === "/submit/macro") return catalogUpload(req, env, user, admin, MACROS);
     if (path === "/submit/model") return catalogUpload(req, env, user, admin, MODELS);
+    if (path === "/submit/plugin") return catalogUpload(req, env, user, admin, PLUGINS);
     if (path !== "/me" && method === "POST") return submit(req, env, user, admin);
     if (path === "/submit/pack" && method === "GET") return submitForm(env, user, admin);
     return new Response("Method not allowed", { status: 405 });
@@ -322,6 +329,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
     if (!admin || !user) return message(user, admin, tp("Not found"), tp("There's nothing here."), 404);
     if (path === "/admin/macros/publish") return catalogUpload(req, env, user, admin, MACROS, true);
     if (path === "/admin/models/publish") return catalogUpload(req, env, user, admin, MODELS, true);
+    if (path === "/admin/plugins/publish") return catalogUpload(req, env, user, admin, PLUGINS, true);
     if ((m = /^\/admin\/catalog\/submissions\/(\d{1,12})(\/file)?$/.exec(path))) {
       return reviewCatalog(req, env, user, Number(m[1]), Boolean(m[2]));
     }
@@ -451,8 +459,8 @@ async function mySubmissions(env: Env, user: User, admin: boolean): Promise<Resp
     )
     .join("");
   const response = page(tp("My submissions"), user, admin, `<h1>${t("My submissions")}</h1>
-    <h2>${t("Macros and detection models")}</h2>
-    ${catalog || `<p class="muted">${t("You haven't submitted a macro or detection model.")}</p>`}
+    <h2>${t("Macros, models and plugins")}</h2>
+    ${catalog || `<p class="muted">${t("You haven't submitted a macro, model or plugin.")}</p>`}
     <h2>${t("Block packs")}</h2>
     ${list || `<p class="muted">${t("You haven't submitted any packs.")}</p>`}`);
   response.headers.set("Cache-Control", "no-store");

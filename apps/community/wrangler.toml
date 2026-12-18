@@ -44,6 +44,7 @@ SUPPORT_STAFF = ""
 COOKIE_DOMAIN = "blockworked.com"
 # Cloudflare Turnstile's public site key; with the TURNSTILE_SECRET secret it turns the check on (docs/moderation.md).
 TURNSTILE_SITE_KEY = "0x4AAAAAAGGtFlAfqmSw4b2L"
+PLUGIN_PUBLISH_ENABLED = "true"
 
 [[d1_databases]]
 binding = "DB"
@@ -102,6 +103,7 @@ SUPPORT_STAFF = ""
 COOKIE_DOMAIN = "canary.blockworked.com"
 MACRO_PUBLISH_ENABLED = "true"
 MODEL_PUBLISH_ENABLED = "true"
+PLUGIN_PUBLISH_ENABLED = "true"
 
 [[env.canary.d1_databases]]
 binding = "DB"

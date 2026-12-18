@@ -194,15 +194,19 @@ msgid "Models"
 msgstr ""
 
 #: src/browse.ts
+msgid "Plugins"
+msgstr ""
+
+#: src/browse.ts
 msgid "Catalog"
 msgstr ""
 
-#: src/browse.ts src/catalog.ts src/model-catalog.ts src/pages.ts src/site-nav.ts
+#: src/browse.ts src/catalog.ts src/model-catalog.ts src/pages.ts src/plugin-catalog.ts src/site-nav.ts
 msgid "Community"
 msgstr ""
 
 #: src/browse.ts
-msgid "Find block packs, macros, and detection models for Blockwork."
+msgid "Find block packs, macros, detection models, and Blockloom plugins."
 msgstr ""
 
 #: src/browse.ts src/translate.ts
@@ -252,7 +256,7 @@ msgstr ""
 msgid "Pack"
 msgstr ""
 
-#: src/browse.ts src/catalog-publishing.ts src/catalog.ts src/comments.ts src/email-change.ts src/index.ts src/language-proposals.ts src/local-auth.ts src/model-catalog.ts src/oauth.ts src/passkeys.ts src/profile.ts src/support.ts src/totp.ts src/translate.ts
+#: src/browse.ts src/catalog-publishing.ts src/catalog.ts src/comments.ts src/email-change.ts src/index.ts src/language-proposals.ts src/local-auth.ts src/model-catalog.ts src/oauth.ts src/passkeys.ts src/plugin-catalog.ts src/profile.ts src/support.ts src/totp.ts src/translate.ts
 msgid "Not found"
 msgstr ""
 
@@ -276,7 +280,7 @@ msgstr ""
 msgid "See how they work"
 msgstr ""
 
-#: src/browse.ts src/catalog.ts src/model-catalog.ts
+#: src/browse.ts src/catalog.ts src/model-catalog.ts src/plugin-catalog.ts
 msgid "Versions"
 msgstr ""
 
@@ -385,6 +389,14 @@ msgstr ""
 msgid "Submit a detection model"
 msgstr ""
 
+#: src/catalog-publishing.ts src/plugin-catalog.ts
+msgid "Publish a plugin"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Submit a plugin"
+msgstr ""
+
 #: src/catalog-publishing.ts src/index.ts src/pages.ts src/translate.ts
 msgid "Create"
 msgstr ""
@@ -413,6 +425,14 @@ msgstr ""
 msgid "Share an ONNX model that finds objects on screen."
 msgstr ""
 
+#: src/catalog-publishing.ts
+msgid "Plugin"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Share a Blockloom plugin archive built with plugin-publish."
+msgstr ""
+
 #: src/catalog-publishing.ts src/index.ts src/pages.ts
 msgid "My submissions"
 msgstr ""
@@ -429,6 +449,22 @@ msgstr ""
 msgid "Input size in pixels"
 msgstr ""
 
+#: src/catalog-publishing.ts src/plugin-catalog.ts
+msgid "License"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Categories, separated by commas (optional)"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Homepage (optional)"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Repository (optional)"
+msgstr ""
+
 #: src/catalog-publishing.ts
 msgid "Upload a single exported macro with a manual trigger, waits or log messages. Review the export for credentials and local settings before uploading."
 msgstr ""
@@ -438,15 +474,7 @@ msgid "Upload a YOLO-style .onnx detection model, like one trained from Blockwor
 msgstr ""
 
 #: src/catalog-publishing.ts
-msgid "Use the same listing name and a new version to update a listing you own. After approval, anyone can download the file and see your account name."
-msgstr ""
-
-#: src/catalog-publishing.ts
-msgid "Listing name in URL"
-msgstr ""
-
-#: src/catalog-publishing.ts
-msgid "Version"
+msgid "Upload a Blockloom plugin .zip built with plugin-publish or plugin-seal, with plugin.json at its root. Review the package for credentials and local settings before uploading."
 msgstr ""
 
 #: src/catalog-publishing.ts
@@ -455,6 +483,26 @@ msgstr ""
 
 #: src/catalog-publishing.ts
 msgid "Model file"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Plugin archive"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Use the same listing name and a new version to update a listing you own. After approval, anyone can download the file and see your account name."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Plugin ID in URL (like com.example.plugin)"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Listing name in URL"
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Version"
 msgstr ""
 
 #: src/catalog-publishing.ts
@@ -474,7 +522,15 @@ msgid "Choose a model file no larger than 64 MiB."
 msgstr ""
 
 #: src/catalog-publishing.ts
+msgid "Choose a plugin file no larger than 256 MiB."
+msgstr ""
+
+#: src/catalog-publishing.ts
 msgid "Choose a file and try again."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Enter a reverse-domain plugin ID like com.example.plugin and a version such as 1.0.0."
 msgstr ""
 
 #: src/catalog-publishing.ts
@@ -491,6 +547,10 @@ msgstr ""
 
 #: src/catalog-publishing.ts
 msgid "That file isn't an ONNX model: export the model with format=onnx and try again."
+msgstr ""
+
+#: src/catalog-publishing.ts
+msgid "Upload a .zip with plugin.json at its root: format 1, a matching id and version, a name, a license, a valid tier and capabilities, 64-character file hashes, and safe paths."
 msgstr ""
 
 #: src/catalog-publishing.ts
@@ -513,12 +573,12 @@ msgstr ""
 msgid "Rejected"
 msgstr ""
 
-#: src/catalog-publishing.ts src/index.ts
-msgid "Macros and detection models"
+#: src/catalog-publishing.ts
+msgid "Catalog submissions"
 msgstr ""
 
 #: src/catalog-publishing.ts
-msgid "No macros or detection models waiting for review."
+msgid "No catalog submissions waiting for review."
 msgstr ""
 
 #: src/catalog-publishing.ts
@@ -577,11 +637,11 @@ msgstr ""
 msgid "No macros found."
 msgstr ""
 
-#: src/catalog.ts src/model-catalog.ts src/translate.ts
+#: src/catalog.ts src/model-catalog.ts src/plugin-catalog.ts src/translate.ts
 msgid "Previous"
 msgstr ""
 
-#: src/catalog.ts src/model-catalog.ts src/translate.ts
+#: src/catalog.ts src/model-catalog.ts src/plugin-catalog.ts src/translate.ts
 msgid "Next"
 msgstr ""
 
@@ -611,7 +671,7 @@ msgstr ""
 msgid "All macros"
 msgstr ""
 
-#: src/catalog.ts src/model-catalog.ts
+#: src/catalog.ts src/model-catalog.ts src/plugin-catalog.ts
 #, python-brace-format
 msgid "Download {version}"
 msgstr ""
@@ -624,7 +684,7 @@ msgstr ""
 msgid "Runs when you choose Run in Blockwork."
 msgstr ""
 
-#: src/catalog.ts
+#: src/catalog.ts src/plugin-catalog.ts
 msgid "Setup"
 msgstr ""
 
@@ -884,7 +944,11 @@ msgid "Submit a pack"
 msgstr ""
 
 #: src/index.ts
-msgid "You haven't submitted a macro or detection model."
+msgid "Macros, models and plugins"
+msgstr ""
+
+#: src/index.ts
+msgid "You haven't submitted a macro, model or plugin."
 msgstr ""
 
 #: src/index.ts
@@ -1673,6 +1737,56 @@ msgstr ""
 
 #: src/passkeys.ts
 msgid "You can register up to 10 passkeys."
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "No special capabilities declared."
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "Categories"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "Homepage"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "Repository"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "Tier"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "Capabilities"
+msgstr ""
+
+#: src/plugin-catalog.ts
+#, python-brace-format
+msgid "{files} files"
+msgstr ""
+
+#: src/plugin-catalog.ts
+#, python-brace-format
+msgid "{contributions} contributions"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "No plugins found."
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "That plugin version doesn't exist."
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "All plugins"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "Add it from Blockloom's plugin catalog, or install it with plugin-install."
 msgstr ""
 
 #: src/profile.ts
