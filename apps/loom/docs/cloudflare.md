@@ -2,7 +2,11 @@
 
 The public canary address is `https://loom.canary.blockworked.com`. Run commands from
 `apps/loom`. The standalone editor and local development configs have no canary
-bindings. No workflow deploys this directory on push.
+bindings. No workflow deploys this directory on push. For routine canary
+updates, run `./scripts/deploy.mjs deploy canary loom` from the repository root
+(see [deployment](../../../docs/deployment.md)); it builds the editor, runs the
+asset and Cloudflare checks, applies pending D1 migrations, and deploys the
+identity bridge then the site Worker.
 
 | Purpose | Canary resource |
 | --- | --- |

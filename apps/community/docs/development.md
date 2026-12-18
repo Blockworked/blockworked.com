@@ -75,6 +75,17 @@ never the site's cookie:
 
 ## Deploying
 
+For routine releases, use the root deploy script (see
+[deployment](../../../docs/deployment.md)):
+
+```sh
+./scripts/deploy.mjs deploy canary community
+./scripts/deploy.mjs deploy prod community
+```
+
+It checks repository switches and branch state, runs the existing workflows,
+and waits for the deploy run. The manual steps below cover first-time setup.
+
 1. `npx wrangler d1 create blockwork-library` and put the id in
    `wrangler.toml`; `npx wrangler r2 bucket create blockwork-library`.
 2. Set `SITE_URL` and `ADMINS` in `wrangler.toml`. Adding an admin or

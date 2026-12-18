@@ -20,6 +20,9 @@ can't be fetched; a local build renders a fallback instead.
 
 ## Deploying
 
+From the repository root, run `./scripts/deploy.mjs plan canary` or
+`./scripts/deploy.mjs deploy prod website` (see [deployment](../../docs/deployment.md)).
+
 Website changes on `master` run the [website workflow](../../.github/workflows/website.yml),
 which builds the site and publishes `dist/` to GitHub Pages. It can also be re-run by hand from the
 Actions tab (useful after a Blockwork release, to refresh the changelog page).
