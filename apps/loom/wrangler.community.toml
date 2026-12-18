@@ -36,9 +36,17 @@ crons = ["23 3 * * *"]
 name = "ROOMS"
 class_name = "PenaltyRoom"
 
+[[durable_objects.bindings]]
+name = "EDITS"
+class_name = "EditRoom"
+
 [[migrations]]
 tag = "v1-penalty-rooms"
 new_sqlite_classes = ["PenaltyRoom"]
+
+[[migrations]]
+tag = "v2-edit-rooms"
+new_sqlite_classes = ["EditRoom"]
 
 [[ratelimits]]
 name = "ROOM_LIMIT"

@@ -10,6 +10,7 @@ bindings. No workflow deploys this directory on push.
 | Project metadata | D1 `blockloom-projects-canary`, binding `DB` |
 | Private project bytes | R2 `blockloom-projects-canary`, binding `PROJECTS` |
 | Multiplayer rooms | SQLite Durable Object `PenaltyRoom` on the site Worker, binding `ROOMS` |
+| Co-editing rooms | SQLite Durable Object `EditRoom` on the site Worker, binding `EDITS` |
 | Room creation and join attempts | Worker rate limiter `ROOM_LIMIT`, separate keys per account and operation |
 | Account RPC | `blockloom-identity-canary#LoomIdentity`, binding `ACCOUNT` |
 | Existing sign-in UI | `https://community.canary.blockworked.com` |
@@ -128,6 +129,24 @@ that a fabricated cookie still produces a signed-out session. Check the editor,
 Game View and private drafts with disposable canary data. Never automate logins
 using production sessions. Check migration and schema compatibility separately
 before rolling back a Worker version. Keep both data stores intact.
+
+## Co-editing
+
+The `v2-edit-rooms` migration adds the `EditRoom` class. Sharing a project
+from the browser editor posts a Loro snapshot (at most 24 MiB) to
+`/api/edits`, which returns a room UUID for the invite link. Any signed-in
+account with the link can join, up to eight guests. Creation and upgrades use
+the same origin, session token and `ROOM_LIMIT` checks as match rooms, with
+the `loom.edit.v1` WebSocket protocol and separate rate-limit keys.
+
+The room never decodes edits. It stores the host's latest snapshot in 1 MiB
+parts plus every Loro update since, numbers each update, and relays it to
+every other peer. A joiner receives the snapshot, then the stored updates.
+Past 8 MiB of updates the room asks the host for a fresh snapshot and drops
+what it covers. At 32 MiB it refuses further updates until the host sends one.
+Frames are capped at 1 MiB and 60 per second per peer. Rooms end after 30
+minutes idle, 12 hours, or when the host ends sharing. Rooms store hashed
+account IDs and project contents, so treat invite links as sensitive.
 
 ## Production remains separate
 

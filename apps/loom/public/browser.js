@@ -43,3 +43,8 @@ export function studioState(undo, redo, modal) {
 export function studioDark() {
   return window.parent.document.documentElement.dataset.theme === "dark";
 }
+
+// Co-editing updates from this editor, for the studio's relay socket.
+export function sendEdits(bytes) {
+  if (isStudio()) window.parent.loomWorkspace.sendEdits(bytes);
+}
