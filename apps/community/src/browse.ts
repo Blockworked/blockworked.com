@@ -206,7 +206,7 @@ function packFilters(f: Filters): string {
     </div>`;
 }
 
-type CatalogPath = "/" | "/macros" | "/models";
+type CatalogPath = "/" | "/macros" | "/models" | "/plugins";
 
 function searchField(query: string): string {
   const label = t("Search Community");
@@ -219,6 +219,7 @@ function catalogTabs(active: CatalogPath): string {
     { href: "/", label: t("Block packs") },
     { href: "/macros", label: t("Macros") },
     { href: "/models", label: t("Models") },
+    { href: "/plugins", label: t("Plugins") },
   ];
   return `<nav class="catalog-tabs" aria-label="${t('Catalog')}">${links.map(({href, label}) =>
     `<a href="${href}"${href === active ? ' aria-current="page"' : ''}>${label}</a>`).join("")}</nav>`;
@@ -226,7 +227,7 @@ function catalogTabs(active: CatalogPath): string {
 
 export function catalogHeader(path: CatalogPath, query: string, filters = ""): string {
   return `<section class="hero catalog-intro"><h1>${t("Community")}</h1>
-    <p>${t("Find block packs, macros, and detection models for Blockwork.")}</p></section>
+    <p>${t("Find block packs, macros, detection models, and Blockloom plugins.")}</p></section>
     ${catalogTabs(path)}
     <form class="catalog-search" method="get" action="${path}" role="search">
       <div class="catalog-search-row">${searchField(query)}<button class="primary">${t("Search")}</button></div>

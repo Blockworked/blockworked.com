@@ -20,7 +20,7 @@ const packs = [
 const names = (f: string) => filterPacks(packs, readFilters(new URLSearchParams(f))).map((p) => p.pack_id);
 
 test("Community shares the masthead and search across catalog tabs", () => {
-  for (const path of ["/", "/macros", "/models"] as const) {
+  for (const path of ["/", "/macros", "/models", "/plugins"] as const) {
     const html = catalogHeader(path, '"<test>"');
     assert.match(html, /<h1>Community<\/h1>/);
     assert.ok(html.includes(`href="${path}" aria-current="page"`));

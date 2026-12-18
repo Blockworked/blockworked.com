@@ -1,19 +1,23 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { User } from "./auth.ts";
-import { catalogDownload, MACROS, macroPreview, MODELS, objectKey, SLUG, verifiedCatalogObject, VERSION, type Kind } from "./catalog.ts";
+import { catalogDownload, MACROS, macroPreview, MODELS, objectKey, PLUGINS, validSlug, verifiedCatalogObject, VERSION, type Kind } from "./catalog.ts";
 import { t, tp } from "./i18n.ts";
 import type { Env } from "./index.ts";
 import { inspectMacro, type MacroMetadata } from "./macro-release.ts";
 import { looksLikeOnnx, modelDetails, modelMetadata, type ModelMetadata } from "./model-catalog.ts";
+import { inspectPlugin, pluginDetails, type PluginMetadata } from "./plugin-catalog.ts";
 import { note, passedTurnstile, screen, TURNSTILE_FAILED, turnstileWidget } from "./moderation.ts";
 import { notify } from "./notifications.ts";
 import { esc, message, page } from "./pages.ts";
 
-const title = (spec: Kind, direct: boolean) => spec.kind === "macro"
-  ? (direct ? tp("Publish a macro") : tp("Submit a macro"))
-  : (direct ? tp("Publish a model") : tp("Submit a detection model"));
-const enabled = (env: Env, spec: Kind) => (spec.kind === "macro" ? env.MACRO_PUBLISH_ENABLED : env.MODEL_PUBLISH_ENABLED) === "true";
+const title = (spec: Kind, direct: boolean): string => {
+  if (spec.kind === "macro") return direct ? tp("Publish a macro") : tp("Submit a macro");
+  if (spec.kind === "model") return direct ? tp("Publish a model") : tp("Submit a detection model");
+  return direct ? tp("Publish a plugin") : tp("Submit a plugin");
+};
+const enabled = (env: Env, spec: Kind) =>
+  (spec.kind === "macro" ? env.MACRO_PUBLISH_ENABLED : spec.kind === "model" ? env.MODEL_PUBLISH_ENABLED : env.PLUGIN_PUBLISH_ENABLED) === "true";
 const pathOf = (kind: Kind["kind"], slug: string, version: string) => `/${kind}s/${slug}?version=${version}`;
 const reviewPath = (id: number) => `/admin/catalog/submissions/${id}`;
 const redirect = (location: string) => new Response(null, { status: 303, headers: { Location: location } });
@@ -32,6 +36,7 @@ export function createPage(user: User, admin: boolean): Response {
       <article class="block-item"><h2><a href="/submit/pack">${t("Block pack")}</a></h2><p>${t("Share custom blocks exported as a pack from Blockwork.")}</p></article>
       <article class="block-item"><h2><a href="/submit/macro">${t("Macro")}</a></h2><p>${t("Share a workflow exported from Blockwork.")}</p></article>
       <article class="block-item"><h2><a href="/submit/model">${t("Detection model")}</a></h2><p>${t("Share an ONNX model that finds objects on screen.")}</p></article>
+      <article class="block-item"><h2><a href="/submit/plugin">${t("Plugin")}</a></h2><p>${t("Share a Blockloom plugin archive built with plugin-publish.")}</p></article>
     </div><p><a href="/me">${t("My submissions")}</a></p>`);
 }
 
@@ -42,20 +47,34 @@ function modelFields() {
     <p><label>${t("Input size in pixels")}<br><input required type="number" name="input_size" min="32" max="2048" step="32" value="640"></label></p>`;
 }
 
+function pluginFields() {
+  return `<p><label>${t("Name")}<br><input required type="text" name="name" maxlength="80"></label></p>
+    <p><label>${t("Description")}<br><textarea name="description" maxlength="1000"></textarea></label></p>
+    <p><label>${t("License")}<br><input required type="text" name="license" maxlength="120" placeholder="MIT"></label></p>
+    <p><label>${t("Categories, separated by commas (optional)")}<br><input type="text" name="categories" maxlength="240"></label></p>
+    <p><label>${t("Homepage (optional)")}<br><input type="text" name="homepage" maxlength="300" placeholder="https://"></label></p>
+    <p><label>${t("Repository (optional)")}<br><input type="text" name="repository" maxlength="300" placeholder="https://"></label></p>`;
+}
+
 async function uploadForm(env: Env, user: User, admin: boolean, spec: Kind, direct: boolean) {
   const heading = title(spec, direct);
+  const intro = spec.kind === "macro"
+    ? t("Upload a single exported macro with a manual trigger, waits or log messages. Review the export for credentials and local settings before uploading.")
+    : spec.kind === "model"
+      ? t("Upload a YOLO-style .onnx detection model, like one trained from Blockwork's detector trainer export.")
+      : t("Upload a Blockloom plugin .zip built with plugin-publish or plugin-seal, with plugin.json at its root. Review the package for credentials and local settings before uploading.");
+  const slugPattern = spec.kind === "plugin" ? "[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_-]*)+" : "[a-z0-9]+(?:-[a-z0-9]+)*";
+  const fileLabel = spec.kind === "macro" ? t("Macro file") : spec.kind === "model" ? t("Model file") : t("Plugin archive");
   return page(heading, user, admin, `
     ${direct ? "" : `<p class="crumbs"><a href="/submit">${t("Create")}</a></p>`}
     <h1>${esc(heading)}</h1>
-    <p>${spec.kind === "macro"
-      ? t("Upload a single exported macro with a manual trigger, waits or log messages. Review the export for credentials and local settings before uploading.")
-      : t("Upload a YOLO-style .onnx detection model, like one trained from Blockwork's detector trainer export.")}</p>
+    <p>${intro}</p>
     ${direct ? "" : `<p>${t("Use the same listing name and a new version to update a listing you own. After approval, anyone can download the file and see your account name.")}</p>`}
     <form method="post" enctype="multipart/form-data">
-      <p><label>${t("Listing name in URL")}<br><input required type="text" name="slug" maxlength="64" pattern="[a-z0-9]+(?:-[a-z0-9]+)*"></label></p>
+      <p><label>${spec.kind === "plugin" ? t("Plugin ID in URL (like com.example.plugin)") : t("Listing name in URL")}<br><input required type="text" name="slug" maxlength="${spec.kind === "plugin" ? 128 : 64}" pattern="${slugPattern}"></label></p>
       <p><label>${t("Version")}<br><input required type="text" name="version" maxlength="20" placeholder="1.0.0"></label></p>
-      ${spec.kind === "model" ? modelFields() : ""}
-      <p><label>${spec.kind === "macro" ? t("Macro file") : t("Model file")}<br><input required type="file" name="${spec.kind}" accept=".${spec.extension}"></label></p>
+      ${spec.kind === "model" ? modelFields() : spec.kind === "plugin" ? pluginFields() : ""}
+      <p><label>${fileLabel}<br><input required type="file" name="${spec.kind}" accept=".${spec.extension}"></label></p>
       ${admin ? "" : await turnstileWidget(env)}
       <p><button class="primary">${direct ? t("Publish") : t("Submit for review")}</button></p>
     </form>`);
@@ -104,36 +123,49 @@ export async function catalogUpload(req: Request, env: Env, user: User, admin: b
   const fail = (text: string, status = 400) => message(user, admin, title(spec, direct), text, status);
   const verdict = await screen(env, req, user, "pack");
   if (!verdict.ok) return fail(verdict.error, verdict.status);
-  const tooBig = spec.kind === "macro" ? tp("Choose a macro file no larger than 256 KiB.") : tp("Choose a model file no larger than 64 MiB.");
+  const tooBig = spec.kind === "macro"
+    ? tp("Choose a macro file no larger than 256 KiB.")
+    : spec.kind === "model" ? tp("Choose a model file no larger than 64 MiB.") : tp("Choose a plugin file no larger than 256 MiB.");
   let form: FormData;
   try {
-    form = await boundedForm(req, spec.maxBytes + (spec.kind === "macro" ? 8192 : 65536));
+    form = await boundedForm(req, spec.maxBytes + (spec.kind === "macro" ? 8192 : spec.kind === "model" ? 65536 : 131072));
   } catch (error) {
     if (error instanceof UploadTooLarge) return fail(tooBig, 413);
     return fail(tp("Choose a file and try again."));
   }
   if (!admin && !await passedTurnstile(env, req, form.get("cf-turnstile-response"))) return fail(TURNSTILE_FAILED, 403);
   const slug = form.get("slug"), version = form.get("version"), file = form.get(spec.kind);
-  if (typeof slug !== "string" || slug.length > 64 || !SLUG.test(slug) || typeof version !== "string" || !VERSION.test(version)) {
-    return fail(tp("Enter a lowercase listing name with hyphens and a version such as 1.0.0."));
+  if (typeof slug !== "string" || typeof version !== "string" || !validSlug(slug, spec) || !VERSION.test(version)) {
+    return fail(spec.kind === "plugin"
+      ? tp("Enter a reverse-domain plugin ID like com.example.plugin and a version such as 1.0.0.")
+      : tp("Enter a lowercase listing name with hyphens and a version such as 1.0.0."));
   }
   if (!(file instanceof File) || !file.size || file.size > spec.maxBytes) return fail(tooBig, file instanceof File && file.size ? 413 : 400);
-  let metadata;
+  let metadata: MacroMetadata | ModelMetadata | PluginMetadata;
   if (spec.kind === "macro") {
-    metadata = inspectMacro(new Uint8Array(await file.arrayBuffer()));
-    if (!metadata) return fail(tp("Export a manual macro with literal Wait and Log blocks, default settings, and no external dependencies, credentials or local paths."));
-  } else {
-    metadata = modelMetadata(form);
-    if (!metadata) return fail(tp("Give the model a name, its labels in class order and an input size that's a multiple of 32."));
+    const inspected = inspectMacro(new Uint8Array(await file.arrayBuffer()));
+    if (!inspected) return fail(tp("Export a manual macro with literal Wait and Log blocks, default settings, and no external dependencies, credentials or local paths."));
+    metadata = inspected;
+  } else if (spec.kind === "model") {
+    const inspected = modelMetadata(form);
+    if (!inspected) return fail(tp("Give the model a name, its labels in class order and an input size that's a multiple of 32."));
     if (!looksLikeOnnx(new Uint8Array(await file.slice(0, 17).arrayBuffer()))) {
       return fail(tp("That file isn't an ONNX model: export the model with format=onnx and try again."));
     }
+    metadata = inspected;
+  } else {
+    const inspected = await inspectPlugin(new Uint8Array(await file.arrayBuffer()), slug, version, form);
+    if (!inspected) {
+      return fail(tp("Upload a .zip with plugin.json at its root: format 1, a matching id and version, a name, a license, a valid tier and capabilities, 64-character file hashes, and safe paths."));
+    }
+    metadata = inspected;
   }
   const now = Date.now();
   const submission = [spec.kind, slug, version, user.id, now];
   const submissionConflict = () => fail(tp("Choose an available listing and version, or wait for your pending submissions to be reviewed."), 409);
   if (!direct && !await env.DB.prepare(`SELECT 1 ${pendingUploadAllowed}`).bind(...submission).first()) return submissionConflict();
   const sha = await hashFile(file);
+  if (spec.kind === "plugin") (metadata as PluginMetadata).archive_sha256 = sha;
   await saveFile(env, file, sha, spec);
   if (direct) {
     const [, inserted] = await env.DB.batch([
@@ -188,7 +220,9 @@ function nameOf(row: Submission): string {
 }
 
 function kindLabel(kind: Kind["kind"]): string {
-  return kind === "macro" ? t("Macro") : t("Detection model");
+  if (kind === "macro") return t("Macro");
+  if (kind === "model") return t("Detection model");
+  return t("Plugin");
 }
 
 function statusLabel(status: Submission["status"]): string {
@@ -224,8 +258,8 @@ export async function catalogQueue(env: Env): Promise<string> {
   </article>`).join("");
   const visible = entries(false);
   const hidden = entries(true);
-  return `<h2>${t("Macros and detection models")}</h2>
-    ${visible || `<p class="muted">${t("No macros or detection models waiting for review.")}</p>`}
+  return `<h2>${t("Catalog submissions")}</h2>
+    ${visible || `<p class="muted">${t("No catalog submissions waiting for review.")}</p>`}
     ${hidden ? `<h3>${t("From shadowbanned accounts")}</h3>${hidden}` : ""}`;
 }
 
@@ -237,7 +271,7 @@ export async function reviewCatalog(req: Request, env: Env, actor: User, id: num
   if (req.method !== "GET" && (req.method !== "POST" || file)) return new Response("Method not allowed", { status: 405 });
   const row = await env.DB.prepare(`${reviewSelect} WHERE s.id = ?`).bind(id).first<ReviewSubmission>();
   if (!row) return missing(actor);
-  const spec = row.kind === "macro" ? MACROS : MODELS;
+  const spec = row.kind === "macro" ? MACROS : row.kind === "model" ? MODELS : PLUGINS;
   if (file) return catalogDownload(env, row, spec);
   if (req.method === "POST") {
     if (req.headers.get("Origin") !== new URL(env.SITE_URL).origin) return new Response("Cross-site request refused", { status: 403 });
@@ -277,8 +311,10 @@ export async function reviewCatalog(req: Request, env: Env, actor: User, id: num
 }
 
 function catalogReviewPage(actor: User, row: ReviewSubmission, error = "", status = 200): Response {
-  const metadata = JSON.parse(row.metadata) as MacroMetadata | ModelMetadata;
-  const details = "preview" in metadata ? macroPreview(metadata) : modelDetails(metadata);
+  const metadata = JSON.parse(row.metadata) as MacroMetadata | ModelMetadata | PluginMetadata;
+  const details = row.kind === "macro"
+    ? macroPreview(metadata as MacroMetadata)
+    : row.kind === "model" ? modelDetails(metadata as ModelMetadata) : pluginDetails(metadata as PluginMetadata);
   const response = page(tp("Review"), actor, true, `<p class="crumbs"><a href="/admin">${t("Review")}</a></p>
     <h1>${esc(metadata.name)} <span class="version">${esc(row.version)}</span></h1>
     <p class="muted meta"><span>${kindLabel(row.kind)}</span><span>${esc(row.slug)}</span>

@@ -9,10 +9,12 @@ import { MAX_MACRO_BYTES, type MacroMetadata } from "./macro-release.ts";
 import { capabilityList, esc, message, page } from "./pages.ts";
 
 export const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+// Blockloom's reverse-domain plugin id: lowercase segments starting with a letter.
+export const PLUGIN_ID = /^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+$/;
 export const VERSION = /^(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})$/;
 // What each catalog section stores: its kind column, API path, file and size cap.
 export interface Kind {
-  kind: "macro" | "model";
+  kind: "macro" | "model" | "plugin";
   api: string;
   extension: string;
   maxBytes: number;
@@ -20,8 +22,12 @@ export interface Kind {
 }
 export const MACROS: Kind = { kind: "macro", api: "/api/catalog/v1/macros", extension: "macro", maxBytes: MAX_MACRO_BYTES, noun: "macro" };
 export const MODELS: Kind = { kind: "model", api: "/api/catalog/v1/models", extension: "onnx", maxBytes: 64 * 1024 * 1024, noun: "model" };
-const kind = MACROS.kind;
-const api = MACROS.api;
+export const PLUGINS: Kind = { kind: "plugin", api: "/api/catalog/v1/plugins", extension: "zip", maxBytes: 256 * 1024 * 1024, noun: "plugin" };
+
+/** Plugin ids are reverse-domain; other catalog listings use hyphenated slugs. */
+export function validSlug(slug: string, spec: Kind): boolean {
+  return spec.kind === "plugin" ? slug.length <= 128 && PLUGIN_ID.test(slug) : slug.length <= 64 && SLUG.test(slug);
+}
 
 export interface ReleaseRow {
   slug: string;
@@ -118,9 +124,32 @@ export function filters(url: URL) {
   };
 }
 
+/** Blockloom's HTTP registry index for visible plugin releases, with every version. */
+export async function pluginIndex(env: Env) {
+  const { results } = await env.DB.prepare(`${visible} ORDER BY a.slug, r.id`).bind("plugin").all<ReleaseRow>();
+  const packages: Record<string, Record<string, Record<string, unknown>>> = {};
+  for (const row of results) {
+    let metadata: { manifest?: unknown; content_hash?: unknown };
+    try {
+      metadata = JSON.parse(row.metadata) as { manifest?: unknown; content_hash?: unknown };
+    } catch {
+      continue;
+    }
+    if (!metadata || typeof metadata !== "object" || !metadata.manifest || typeof metadata.content_hash !== "string") continue;
+    if (!PLUGIN_ID.test(row.slug) || !VERSION.test(row.version)) continue;
+    (packages[row.slug] ??= {})[row.version] = {
+      manifest: metadata.manifest,
+      archive: `${row.slug}/versions/${row.version}/download`,
+      archive_sha256: row.sha256,
+      content_hash: metadata.content_hash,
+    };
+  }
+  return { packages };
+}
+
 export async function catalogApi(req: Request, env: Env, url: URL): Promise<Response | null> {
   const path = url.pathname;
-  const spec = [MACROS, MODELS].find(k => path === k.api || path.startsWith(k.api + "/"));
+  const spec = [MACROS, MODELS, PLUGINS].find(k => path === k.api || path.startsWith(k.api + "/"));
   if (!spec) return null;
   const api = spec.api;
   const Noun = spec.noun[0].toUpperCase() + spec.noun.slice(1);
@@ -129,8 +158,9 @@ export async function catalogApi(req: Request, env: Env, url: URL): Promise<Resp
     const { query, pageNumber } = filters(url);
     return json(await latest(env, query, pageNumber, spec));
   }
+  if (spec.kind === "plugin" && path === api + "/index.json") return json(await pluginIndex(env));
   const [, slug, selection, version, file, extra] = path.slice(api.length).split("/");
-  if (!slug || slug.length > 64 || !SLUG.test(slug) || extra !== undefined) {
+  if (!slug || !validSlug(slug, spec) || extra !== undefined) {
     return json({ error: `${Noun} not found: check the listing name or search the catalog.` }, 404);
   }
   if (selection === undefined) {
@@ -187,7 +217,7 @@ export async function macroPage(env: Env, user: User | null, admin: boolean, slu
     <h1>${esc(metadata.name)} <span class="version">${selected.version}</span></h1>
     <p class="muted">${authorLink(publisher.name, publisher.id, false)}</p>
     <p>${esc(metadata.description)}</p>
-    <p><a class="button primary" href="${api}/${slug}/versions/${selected.version}/download">${t("Download {version}", { version: selected.version })}</a></p>
+    <p><a class="button primary" href="${MACROS.api}/${slug}/versions/${selected.version}/download">${t("Download {version}", { version: selected.version })}</a></p>
     <p class="muted mono">SHA-256 ${selected.sha256}</p>
     <h2>${t("Trigger")}</h2><p>${t("Runs when you choose Run in Blockwork.")}</p>
     ${macroPreview(metadata)}
