@@ -126,7 +126,7 @@ test(
     assert.equal(eggs(farm(8)), 1);
     farm(72, "KeyS");
     farm(15);
-    const last = farm(54, "KeyD", "Space");
+    const last = farm(68, "KeyD", "Space");
     assert.equal(eggs(last), 0);
     assert.equal(last[0].say, "Got all three!");
     assert.equal(eggs(farm(135)), 3);

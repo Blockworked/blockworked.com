@@ -1,3 +1,5 @@
+import { addGpuiDefaults } from "./gpui-defaults.js";
+import { start3D } from "../public/scene.js";
 import { strict as assert } from "node:assert";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
@@ -276,4 +278,20 @@ test("Interface strings retain publication restrictions and Inspector edits stay
     () => validateProject(draft((p, a) => (a.components[3].physics.extra = "unrecognized"))),
     /Unsupported/,
   );
+});
+
+test("GPUI lighting and cloud defaults round-trip without enabling unsupported fields", () => {
+  for (const sample of [starter, start3D(structuredClone(starter))]) {
+    const game = structuredClone(sample);
+    game.scenes[0].actors = game.actors;
+    const world = game.scenes.find((s) => s.id === game.active_scene).world;
+    addGpuiDefaults(world);
+    game.world = world;
+    validateProject(game);
+    world.clouds.blockiness = 1;
+    assert.throws(() => validateProject(game));
+    world.clouds.blockiness = 0;
+    world.lighting2d.bounce = 5;
+    assert.throws(() => validateProject(game));
+  }
 });

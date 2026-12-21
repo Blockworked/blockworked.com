@@ -6,6 +6,13 @@ Game View. See [Cloudflare setup](docs/cloudflare.md) for deployment details.
 Production `loom.blockworked.com` is reserved for later.
 See [Connected agents](docs/connected-agents.md) for the canary proposal experiment.
 
+## Playable builds from Blockloom
+
+The [hosted Web build guide](docs/hosted-games.md) covers the shared WebGPU
+player, scene downloads and desktop publishing. This format requires a
+registered player. The Studio import and editing instructions below apply
+to editable projects.
+
 ## Using the canary
 
 - Select a project card in Discover or My projects to open its play page.

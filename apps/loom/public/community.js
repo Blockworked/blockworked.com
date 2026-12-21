@@ -265,10 +265,19 @@ function privateCard(item) {
     item,
     "/?draft=" + item.id,
     metadata(label(item), status),
-    link("Edit", "pencil", studio(item.id), "button primary"),
-    button("Details", "settings", () => projectForm(item)),
+    ...(item.hosted
+      ? [link("Play", "play", "/?draft=" + item.id, "button primary")]
+      : [
+          link("Edit", "pencil", studio(item.id), "button primary"),
+          button("Details", "settings", () => projectForm(item)),
+        ]),
   );
   const actions = node.querySelector(".buttons");
+  if (item.hosted && item.releases.length) {
+    node.append(
+      el("details", "history", el("summary", "", "Publishing history"), ...item.releases.map(releaseRow)),
+    );
+  }
   const game = item.kind === "game";
   // Creators can explicitly publish a game already waiting in the old review queue.
   const current = item.releases.find((r) => r.revision === item.revision);
@@ -281,7 +290,9 @@ function privateCard(item) {
           "label",
           "consent",
           consent,
-          "I agree to share the complete project, including scripts, comments, data and unused assets.",
+          item.hosted
+            ? "I agree to share this build, including its compiled scripts, data and unused assets."
+            : "I agree to share the complete project, including scripts, comments, data and unused assets.",
         );
         modal(
           game ? "Publish game?" : "Submit for review",
@@ -302,7 +313,7 @@ function privateCard(item) {
           async () => {
             await api("projects/" + item.id + (game ? "/publish" : "/submit"), "POST", {
               revision: item.revision,
-              shareSource: consent.checked,
+              ...(item.hosted ? { shareBuild: consent.checked } : { shareSource: consent.checked }),
             });
             await mine();
             if (game) notice("Game published. Choose Share to open its public page.");
@@ -386,7 +397,11 @@ async function review() {
                   action,
                   glyph,
                   async () => {
-                    await api("review/" + item.id, "POST", reason ? { state, note: reason.note.value } : { state });
+                    await api(
+                      "review/" + item.id,
+                      "POST",
+                      reason ? { state, note: reason.note.value } : { state },
+                    );
                     await review();
                   },
                 );
@@ -477,22 +492,90 @@ async function projectPage(source, id) {
   }
   document.title = item.title + " - Blockloom";
   const scene = el("div", "player", cover(item));
+  const saveInfo = el("p");
+  saveInfo.role = "status";
+  const saves = item.build
+    ? (await import("./hosted-saves.js")).gameStorage(item, draft, session.saveProfile)
+    : null;
+  const report = (message) => {
+    saveInfo.textContent = message;
+  };
+  const saveHint = draft
+    ? "Preview saves stay in this browser, separate from published games."
+    : session.user
+      ? "Saves stay in this browser for your account."
+      : "Guest saves stay in this browser, separate from signed-in saves.";
+  report(saveHint);
+  const clear = button("Clear saves", "trash-2", () => {
+    modal(
+      "Clear saves for this game?",
+      [el("p", "", "This deletes all save slots for this game in this browser. You cannot undo this.")],
+      "Clear saves",
+      "trash-2",
+      async () => {
+        await saves.clear();
+        clear.hidden = true;
+        report("Saves cleared.");
+      },
+      "danger",
+    );
+  });
+  clear.hidden = true;
+  async function showSaves() {
+    if (!saves) return;
+    const entries = await saves.read().catch(() => null);
+    clear.hidden = !!controller || !entries?.size;
+  }
   let controller, dispose;
+  showSaves();
+  const status = el("span");
+  status.role = "status";
+  const reset = (message = "") => {
+    controller?.abort();
+    dispose?.();
+    dispose = controller = null;
+    showSaves();
+    scene.replaceChildren(cover(item));
+    play.replaceChildren(icon("play"), message ? "Retry" : multiplayer ? "Play solo" : "Play");
+    status.textContent = message;
+    if (multiplayer) multiplayer.online.disabled = false;
+  };
   const play = button(
     "Play",
     "play",
     async () => {
-      if (controller) {
-        controller.abort();
-        dispose?.();
-        controller = null;
-        scene.replaceChildren(cover(item));
-        play.replaceChildren(icon("play"), multiplayer ? "Play solo" : "Play");
-        if (multiplayer) multiplayer.online.disabled = false;
-        return;
-      }
+      if (controller) return reset();
       if (multiplayer) multiplayer.online.disabled = true;
       controller = new AbortController();
+      const { signal } = controller;
+      if (item.build) {
+        clear.hidden = true;
+        report(saveHint);
+        play.replaceChildren(icon("square"), "Cancel");
+        const retrying = !!status.textContent;
+        status.textContent = "Loading player…";
+        try {
+          const { playHosted } = await import("./hosted.js");
+          if (signal.aborted) return;
+          playHosted(
+            scene,
+            item,
+            draft,
+            signal,
+            () => {
+              play.replaceChildren(icon("square"), "Stop");
+              status.textContent = "";
+            },
+            reset,
+            retrying,
+            saves,
+            report,
+          );
+        } catch (error) {
+          if (!signal.aborted) reset(error.message);
+        }
+        return;
+      }
       try {
         const { playShared } = await import("./player.js");
         dispose = await playShared(scene, item.project, controller.signal, null, null, source + ":" + id);
@@ -509,9 +592,10 @@ async function projectPage(source, id) {
   );
   window.addEventListener("pagehide", () => controller?.abort(), { once: true });
   const controls = el("div", "tools", play);
+  if (item.build) controls.append(status);
   const stage = el("div", "play-stage", scene, controls);
   const penaltiesGame = starter && item.id === "penalty-kicks";
-  const enabled = published && item.kind === "game" && item.project.multiplayer?.enabled;
+  const enabled = published && item.kind === "game" && item.project?.multiplayer?.enabled;
   const multiplayer =
     penaltiesGame || enabled ? onlinePlay(item, play, stage, enabled ? item.id : null) : null;
   if (multiplayer) {
@@ -520,10 +604,10 @@ async function projectPage(source, id) {
   }
   addFullscreen(stage, controls);
   const actions = el("div", "tools");
-  if (!published) {
+  if (!published && !item.build) {
     actions.append(link("Edit", "pencil", draft ? studio(item.id) : "/studio?example=" + item.id, "button"));
   }
-  actions.append(button("Download source", "download", () => exportFile(item.project)));
+  if (!item.build) actions.append(button("Download source", "download", () => exportFile(item.project)));
   if (!draft) {
     actions.append(
       button(multiplayer?.invite ? "Copy game link" : "Copy link", "link", async () => {
@@ -568,7 +652,7 @@ async function projectPage(source, id) {
   const author = draft ? session.user.name : starter ? "Blockworked" : item.author;
   const credit = label(item) + " by " + author;
   const byline = published ? credit : metadata(credit, draft ? "Private draft" : "Starter project");
-  const requirement = deviceRequirement(item.project, stage);
+  const requirement = item.build ? null : deviceRequirement(item.project, stage);
   const info = el(
     "section",
     "",
@@ -579,6 +663,7 @@ async function projectPage(source, id) {
     ...(penaltiesGame
       ? [el("p", "", "Use the arrow keys to aim or move the keeper. Press Space to kick.")]
       : []),
+    ...(item.build ? [el("p", "", "This Web build needs WebGPU."), saveInfo, clear] : []),
     ...(requirement ? [requirement] : []),
     actions,
   );

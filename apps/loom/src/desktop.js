@@ -355,6 +355,9 @@ export function allowed(req, url) {
   if (path === "/api/projects") return method === "GET" || method === "POST";
   if (/^\/api\/projects\/[a-f0-9-]{36}$/.test(path)) return method === "GET" || method === "PUT";
   if (/^\/api\/projects\/[a-f0-9-]{36}\/(publish|submit)$/.test(path)) return method === "POST";
+  if (path === "/api/builds" || path === "/api/builds/check") return method === "POST";
+  if (/^\/api\/builds\/[a-f0-9-]{36}\/(opening|scene)-[a-f0-9]{64}\.pack$/.test(path))
+    return method === "PUT";
   if (path === "/api/uploads") return method === "POST";
   if (/^\/api\/uploads\/[a-f0-9-]{36}$/.test(path)) return method === "GET" || method === "DELETE";
   return method === "PUT" && /^\/api\/uploads\/[a-f0-9-]{36}\/\d{1,2}$/.test(path);

@@ -1,0 +1,110 @@
+# Playable Web builds
+
+Blockloom's **Publish to Loom** dialog has two formats. An editable project opens
+in Studio. **Use playable Web build** runs the desktop game's Web export in an
+isolated frame. Use it for games with supported scripts, plugins and streamed
+scenes. It requires WebGPU and an engine registered for that exact build.
+Switching formats for an existing link requires publishing as a new game.
+
+1. Choose **Use playable Web build** and **Check again**. The local exporter
+   compiles the project. The compatibility request sends the player filename
+   and size. No project assets leave the computer during this check.
+2. Choose **Test privately** to upload a draft and open its private play link.
+   Check the menu, scene switches, controls and loading behavior on the target device.
+3. Review the files in the game's assets folder. A playable release exposes
+   the packaged game data, compiled scripts and assets, including unused files.
+   Keep secrets and private files out of the build. Confirm sharing and publish.
+4. Save future revisions privately or publish an update to the same game link.
+   In **My projects**, expand **Publishing history** to copy a fixed link or
+   withdraw a revision. Withdrawal requires the signed-in browser. A game link
+   follows the newest remaining public release.
+
+The website runs one game per sandboxed frame. Browser editing, source
+download and Loom multiplayer rooms
+are available only for compatible editable projects. Hosted games use the
+registered player's Web capabilities. A project-specific engine plugin needs
+a separately reviewed and registered player.
+
+## Browser saves
+
+The game decides what to save. Use **Save variable** or the corresponding
+script call for progress that should survive Stop and a browser restart.
+The game can also use named slots, plugin storage and saved surfaces.
+Players can choose **Clear saves** after stopping to erase this game's
+progress in the current browser.
+
+Loom stores saves in IndexedDB on this device. Signed-in players and guests
+have separate records. Private previews use a separate record from releases.
+A game's fixed links and latest release share saves, so keep the project ID,
+variable names and actor IDs stable across updates. A new game link starts
+fresh. Clearing site data or ending a private browser session can erase saves.
+There is no cross-device sync.
+
+The parent page selects the viewer and game before opening a private save
+channel to the sandbox. It sends only that game's entries and accepts changes
+to variable slots, plugin data and surfaces. Each record is limited to 512
+entries and 4 MiB of UTF-8 keys and values. A rejected write leaves the last
+committed data intact. Loom warns if storage is blocked, full or unavailable.
+Older players without `connect_saves` only keep progress until Stop.
+
+## Registering a player
+
+Use only an operator-built, trusted Blockloom release. Stage its Web player
+and export a small game with `streamScenes=true`. From this directory's
+parent, run the following with a separate output directory.
+
+```sh
+node scripts/stage-engine.mjs "/path/to/Trusted (Web)" /tmp/loom-stage
+```
+
+The optional third argument is the matching Blockloom `blockloom-core/src`
+directory. The script verifies the compressed player digest and assembles
+the launcher from the matching source template and Loom bridge. It writes
+two objects under `engines/`. Install both in the environment's private
+`PROJECTS` R2 bucket at those exact keys before enabling that release.
+The staging script only writes local files. Keep older player hashes available
+while games reference them. Never register a player supplied by a creator.
+
+## Transport and isolation
+
+- The desktop grant or browser session can check a player at
+  `POST /api/builds/check`. `POST /api/builds` reserves an owner-bound upload.
+  Each `PUT /api/builds/{upload}/{filename}` sends an opening or scene pack
+  as raw bytes. R2 checks SHA-256 before accepting the immutable object.
+- The manifest is limited to 1 MiB, 128 later scenes and 16,384 deferred files.
+  Each compressed part can be up to 96 MiB and the game upload up to 128 MiB.
+  The player limits each expanded archive to 512 MiB.
+- The existing draft and release tables pin the manifest and its parts.
+  A conditional save checks revision, ownership and completeness. Public
+  links resolve approved snapshots only. A private preview checks the owner
+  and revision on every request. The existing cleanup job collects abandoned
+  uploads and unreferenced objects. The engine is stored separately.
+- The website uses a two-entry engine cache. Only game files named by the
+  manifest can cross the frame's private message channel. The opaque frame
+  has no direct network or account storage access. The launcher verifies
+  compressed hashes, rejects replacements for player code and loads compiled
+  WebAssembly scripts inside the sandbox. A failed scene stays pending until
+  Retry succeeds. Stop aborts outstanding requests.
+
+## Local checks
+
+The local harness uses disposable D1, R2 and identity bindings. Set
+`LOOM_TEST_BUILD` to the absolute path of a trusted hosted export. Optionally
+set `LOOM_TEST_SECOND` to a second export using the same player. Set `CHROMIUM`
+to a WebGPU-capable Chromium executable if needed.
+
+```sh
+node scripts/build-3d.mjs --image-only
+node --test test/hosted.test.js test-browser/hosted.test.js test-browser/save-storage.test.js
+node scripts/test-hosted-desktop.mjs "$LOOM_TEST_BUILD"
+```
+
+The last command uses the sibling Blockloom checkout to exercise its Rust
+publisher, two revisions and browser withdrawal against a local server.
+
+For the saved-variable test, set `BLOCKLOOM_SHELL` to the absolute path of
+the matching desktop shell and `BLOCKLOOM_PLAYERS` to its staged players
+directory. Run `node --test test-browser/hosted-saves.test.js`. This exports a
+small game and checks progress across a real Chromium restart, updated and
+fixed links, worker and direct simulation, separate profiles, blocked
+storage and confirmed deletion.

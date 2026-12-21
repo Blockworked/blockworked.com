@@ -107,10 +107,10 @@ test("Games publish immediately and apps wait for review across separate session
   await click(visitor, "Play");
   await visitor.getByRole("button", { name: "Stop", exact: true }).waitFor();
   await visitor.getByLabel("Playing project").waitFor();
-  const running = await visitor.locator(".player canvas").elementHandle();
+  const running = await visitor.getByLabel("Playing project").elementHandle();
   await click(visitor, "Fullscreen");
   await visitor.waitForFunction(() => document.fullscreenElement?.classList.contains("play-stage"));
-  await visitor.waitForFunction(() => document.querySelector(".player canvas").clientWidth === innerWidth);
+  await visitor.waitForFunction((canvas) => canvas.clientWidth === innerWidth, running);
   await click(visitor, "Exit fullscreen");
   await visitor.waitForFunction(() => !document.fullscreenElement);
   await visitor.waitForFunction((canvas) => document.activeElement === canvas, running);

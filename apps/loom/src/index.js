@@ -1,3 +1,5 @@
+import { checkPlayer, completedBuild, startBuild, uploadBuildPart, validateBuild } from "./hosted-build.js";
+import { engine, built, gamePart } from "./engines.js";
 import {
   group,
   digest,
@@ -175,6 +177,10 @@ async function stored(env, key) {
 }
 async function read(env, key, metadata) {
   const value = await stored(env, key);
+  if (built(key)) {
+    if (!metadata) fail(422, "Open this game in the desktop player.");
+    return json({ ...metadata, build: value });
+  }
   if (!packed(key)) return metadata ? json({ ...metadata, project: value }) : value;
   return metadata ? streamProject(env, key, metadata, value, headers) : value.project;
 }
@@ -196,46 +202,75 @@ async function store(env, user, data, id) {
     if (current.revision !== data.revision) conflict();
   }
   const [title, kind, description] = listing(data);
-  const project = data.project;
-  const reuse = data.reuse === true;
-  if (reuse && (!current || !packed(current.object_key) || data.upload !== undefined)) conflict();
-  const detached = reuse || data.upload !== undefined;
-  validate(project, false, "", detached);
-  project.name = title;
-  if (utf8.encode(JSON.stringify(project)).length > documentBytes)
-    fail(413, "Scene and script data exceeds 8 MiB without media.");
-  const previous = reuse ? await stored(env, current.object_key) : null;
-  const key = reuse
-    ? group(current.object_key) + "~" + uuid()
-    : detached
-      ? await pending(env, user, data.upload, fail)
-      : "projects/" + uuid();
-  let media;
-  if (detached) {
-    try {
-      media = await checkParts(
-        env,
-        key,
-        project,
-        previous?.hashes.length ?? data.parts,
-        fail,
-        previous?.hashes,
-      );
-    } catch (e) {
-      if (e instanceof Response) throw e;
-      fail(422, "Invalid project media. Reimport the original assets.");
+  const hosted = data.build !== undefined;
+  if (current && hosted !== built(current.object_key))
+    fail(409, "Project format changed. Publish as a new game.");
+  let key,
+    text,
+    preview,
+    register = false;
+  if (hosted) {
+    if (kind !== "game" || data.project !== undefined || data.reuse !== undefined)
+      fail(422, "Hosted builds require a game. Publish as a new game.");
+    key = await completedBuild(env, user, data.upload, data.build, fail);
+    text = JSON.stringify(data.build);
+    preview = JSON.stringify({
+      background: "#252e3e",
+      polygons: [
+        [
+          [
+            [-60, -92],
+            [96, 0],
+            [-60, 92],
+          ],
+          "#c1cde1",
+        ],
+      ],
+      shapes: [],
+    });
+  } else {
+    const project = data.project;
+    const reuse = data.reuse === true;
+    if (reuse && (!current || !packed(current.object_key) || data.upload !== undefined)) conflict();
+    const detached = reuse || data.upload !== undefined;
+    validate(project, false, "", detached);
+    project.name = title;
+    if (utf8.encode(JSON.stringify(project)).length > documentBytes)
+      fail(413, "Scene and script data exceeds 8 MiB without media.");
+    const previous = reuse ? await stored(env, current.object_key) : null;
+    key = reuse
+      ? group(current.object_key) + "~" + uuid()
+      : detached
+        ? await pending(env, user, data.upload, fail)
+        : "projects/" + uuid();
+    let media;
+    if (detached) {
+      try {
+        media = await checkParts(
+          env,
+          key,
+          project,
+          previous?.hashes.length ?? data.parts,
+          fail,
+          previous?.hashes,
+        );
+      } catch (e) {
+        if (e instanceof Response) throw e;
+        fail(422, "Invalid project media. Reimport the original assets.");
+      }
     }
+    text = JSON.stringify(detached ? { project, hashes: media.hashes } : project);
+    preview = cover(project, media);
+    register = !detached || reuse;
   }
-  const text = JSON.stringify(detached ? { project, hashes: media.hashes } : project);
   const now = Date.now();
-  const meta = [title, kind, description, cover(project, media), key, now];
+  const meta = [title, kind, description, preview, key, now];
   const projectId = id || uuid();
   const checksum = await digest(text);
-  if (!detached || reuse)
-    await db.prepare("INSERT INTO objects VALUES (?,?,?)").bind(key, checksum, now).run();
+  if (register) await db.prepare("INSERT INTO objects VALUES (?,?,?)").bind(key, checksum, now).run();
   const result = await env.PROJECTS.put(key, text, { onlyIf: { etagDoesNotMatch: "*" } });
   if (!result) fail(409, "Upload already used. Save again.");
-  if (detached && !reuse) await sealUpload(env, key, checksum, now, fail);
+  if (!register) await sealUpload(env, key, checksum, now, fail);
   // A conditional write also protects against concurrent uploads from another tab.
   const saved = id
     ? await db
@@ -398,6 +433,8 @@ async function api(req, env, url) {
   const db = env.DB;
   const path = url.pathname.slice(5);
   const get = req.method === "GET";
+  const player = /^engines\/(player-[a-f0-9]{64}\.pack)(\/frame)?$/.exec(path);
+  if (get && player) return engine(env, player[1], player[2], missing);
   if (get && path === "examples") {
     const id = url.searchParams.get("id");
     const listings = id === null ? examples : [findExample(id)].filter(Boolean);
@@ -430,11 +467,14 @@ async function api(req, env, url) {
     return json(rows.results);
   }
   const [resource, id, action, extra] = path.split("/");
-  if (extra !== undefined || (id !== undefined && !/^[a-f0-9-]{36}$/.test(id))) missing();
-  if (get && (resource === "shared" || resource === "games") && id && !action) {
-    const row = await approved(db, id, resource === "games", publicFields + ",object_key");
+  if (extra !== undefined || (id !== undefined && path !== "builds/check" && !/^[a-f0-9-]{36}$/.test(id)))
+    missing();
+  if (get && (resource === "shared" || resource === "games") && id && (!action || resource === "shared")) {
+    const row = await approved(db, id, resource === "games", publicFields + ",object_key,s.draft_id AS gameId");
     if (!row) missing();
+    if (action) return gamePart(env, row, action, url.searchParams.get("revision"), missing);
     const { object_key, ...release } = row;
+    if (!built(object_key)) delete release.gameId;
     return read(env, object_key, release);
   }
   const bearer = req.headers.has("authorization");
@@ -442,6 +482,7 @@ async function api(req, env, url) {
   if (get && path === "session")
     return json({
       user: user && { name: user.name, admin: user.admin },
+      saveProfile: user ? await digest("loom-local-saves:" + user.id) : "guest",
       csrf,
       community: env.COMMUNITY_URL,
       ...(user && env.LOOM_CONNECTED_AGENTS === "1" ? { connectedAgents: true } : {}),
@@ -455,6 +496,19 @@ async function api(req, env, url) {
       req.headers.get("x-loom-csrf") !== csrf)
   ) {
     fail(403, "Session changed. Reload before saving.");
+  }
+  if (path === "builds/check" && req.method === "POST") {
+    const { player } = await body(req, 1024);
+    if (!/^player-[a-f0-9]{64}\.pack$/.test(player?.file) || typeof player.file !== "string") missing();
+    await checkPlayer(env, player, fail);
+    return json({ supported: true });
+  }
+  if (resource === "builds") {
+    if (!id && req.method === "POST")
+      return json(await startBuild(env, user, await body(req, 1024 * 1024), fail), 201);
+    if (id && action && req.method === "PUT")
+      return json(await uploadBuildPart(env, user, id, action, req, fail));
+    missing();
   }
   if (resource === "uploads") {
     if (id && !action && get) return json(await uploadStatus(env, user, id, fail));
@@ -471,7 +525,9 @@ async function api(req, env, url) {
   if (resource === "projects") {
     if (!id && get) {
       const rows = await db
-        .prepare(`SELECT ${draftFields} FROM drafts WHERE owner_id=? ORDER BY updated_at DESC`)
+        .prepare(
+          `SELECT ${draftFields},object_key LIKE 'builds/%' AS hosted FROM drafts WHERE owner_id=? ORDER BY updated_at DESC`,
+        )
         .bind(user.id)
         .all();
       const releases = await db
@@ -494,6 +550,7 @@ async function api(req, env, url) {
     const draft = await owned(db, id, user);
     if (!draft) missing();
     const { object_key, ...metadata } = draft;
+    if (action && get) return gamePart(env, draft, action, url.searchParams.get("revision"), missing);
     if (!action && get) return read(env, object_key, metadata);
     if (req.method === "POST" && (action === "publish" || action === "submit")) {
       const data = await body(req);
@@ -502,8 +559,16 @@ async function api(req, env, url) {
       // A stale client's review request must never make a game public.
       if (game !== (action === "publish"))
         fail(409, "Reload My projects to confirm how to share this revision.");
-      if (data.shareSource !== true) fail(422, "Confirm sharing the entire project source.");
-      validate(await read(env, object_key), true, draft.description, packed(object_key));
+      if (built(object_key)) {
+        if (!game || data.shareBuild !== true)
+          fail(422, "Confirm sharing this playable build and its assets.");
+        const build = await stored(env, object_key);
+        validateBuild(build, fail);
+        await checkPlayer(env, build.player, fail);
+      } else {
+        if (data.shareSource !== true) fail(422, "Confirm sharing the entire project source.");
+        validate(await read(env, object_key), true, draft.description, packed(object_key));
+      }
       const now = Date.now();
       // The existing approved-state constraint requires an actor. Distinguish
       // automatic publication from a human review without changing old rows.
@@ -535,13 +600,17 @@ async function api(req, env, url) {
           draft.kind,
         )
         .first();
-      const active = release ?? await db
-        .prepare(`SELECT s.id,s.state FROM submissions s JOIN drafts d ON d.id=s.draft_id
+      const active =
+        release ??
+        (await db
+          .prepare(
+            `SELECT s.id,s.state FROM submissions s JOIN drafts d ON d.id=s.draft_id
           WHERE d.id=? AND d.owner_id=? AND d.revision=? AND d.object_key=?
             AND s.revision=d.revision AND s.object_key=d.object_key AND s.kind=d.kind
-            AND (s.state='approved' OR (s.kind='app' AND s.state='pending'))`)
-        .bind(id, user.id, draft.revision, object_key)
-        .first();
+            AND (s.state='approved' OR (s.kind='app' AND s.state='pending'))`,
+          )
+          .bind(id, user.id, draft.revision, object_key)
+          .first());
       if (!active) fail(409, "Check pending releases or save a new revision before sharing.");
       return json({ ...active, gameUrl: env.SITE_URL + "/?game=" + id }, release ? 201 : 200);
     }
@@ -632,7 +701,8 @@ function reviewNote(data) {
   if (typeof note !== "string") fail(422, "The reason must be text.");
   const text = note.trim();
   if (text.length > 500) fail(422, "Keep the reason under 500 characters.");
-  if (/[\u0000-\u0009\u000b-\u001f\u007f]/.test(text)) fail(422, "The reason can't contain control characters.");
+  if (/[\u0000-\u0009\u000b-\u001f\u007f]/.test(text))
+    fail(422, "The reason can't contain control characters.");
   return text || null;
 }
 
@@ -644,7 +714,12 @@ async function publicListing(env, source, id) {
   }
   if ((source === "share" || source === "game") && /^[a-f0-9-]{36}$/.test(id)) {
     const latest = source === "game";
-    return approved(env.DB, id, latest, (latest ? "draft_id AS id" : "id") + ",title,kind,description,author,cover");
+    return approved(
+      env.DB,
+      id,
+      latest,
+      (latest ? "draft_id AS id" : "id") + ",title,kind,description,author,cover",
+    );
   }
   return null;
 }
@@ -765,7 +840,8 @@ export default {
               csp.replace("connect-src 'self';", "connect-src 'self' " + socket + ";"),
             );
         }
-        if (source === "game" && !item) return new Response(page.body, { status: 404, headers: page.headers });
+        if (source === "game" && !item)
+          return new Response(page.body, { status: 404, headers: page.headers });
         return page;
       }
       if (providerDocument(req, env, url)) return await providerStudio(req, env);

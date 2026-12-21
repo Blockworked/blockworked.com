@@ -58,7 +58,13 @@ export function validateEnvironment(world, expected) {
   expected.fog = structuredClone(expected.fog);
   if (Object.hasOwn(expected, "cloud_layers")) expected.cloud_layers = world.cloud_layers;
   if (Object.hasOwn(expected, "clouds") && world.mode === "ThreeD") {
-    if (!validWeatherClouds(world.clouds, starter.world.clouds))
+    const clouds = { ...world.clouds };
+    for (const key of Object.keys(expected.clouds)) {
+      if (Object.hasOwn(starter.world.clouds, key)) continue;
+      if (clouds[key] !== expected.clouds[key]) throw new Error("Unsupported cloud setting: restore its default.");
+      delete clouds[key];
+    }
+    if (!validWeatherClouds(clouds, starter.world.clouds))
       throw new Error("Invalid environment setting: check the cloud weather.");
     expected.clouds = world.clouds;
   }
