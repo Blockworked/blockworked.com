@@ -25,6 +25,21 @@ are available only for compatible editable projects. Hosted games use the
 registered player's Web capabilities. A project-specific engine plugin needs
 a separately reviewed and registered player.
 
+## Controls and replay
+
+After Escape releases the mouse, click inside the game to capture it again.
+If the browser declines, the game stays open. Click again after a moment.
+
+On a phone, **Fullscreen** requests landscape when supported. Games with touch
+input can use it directly. With a compatible player, **Controls** adds an
+optional WASD stick and Q, E, F, Esc, Shift and Space keys. They send the same
+keys to every game. Games that need other keys may still need a keyboard.
+
+Public game packs can stay in this browser across visits. Private preview
+packs stay in memory for the current page only. Each reuse needs an online
+access check for the requested revision and file. Retry downloads a fresh
+copy. Blocking cache storage still allows play.
+
 ## Browser saves
 
 The game decides what to save. Use **Save variable** or the corresponding
@@ -79,7 +94,8 @@ while games reference them. Never register a player supplied by a creator.
   links resolve approved snapshots only. A private preview checks the owner
   and revision on every request. The existing cleanup job collects abandoned
   uploads and unreferenced objects. The engine is stored separately.
-- The website uses a two-entry engine cache. Only game files named by the
+- The website keeps two engines and up to 256 MiB or 256 public game parts
+  in separate caches. Only game files named by the
   manifest can cross the frame's private message channel. The opaque frame
   has no direct network or account storage access. The launcher verifies
   compressed hashes, rejects replacements for player code and loads compiled

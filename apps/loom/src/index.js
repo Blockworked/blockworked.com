@@ -472,7 +472,7 @@ async function api(req, env, url) {
   if (get && (resource === "shared" || resource === "games") && id && (!action || resource === "shared")) {
     const row = await approved(db, id, resource === "games", publicFields + ",object_key,s.draft_id AS gameId");
     if (!row) missing();
-    if (action) return gamePart(env, row, action, url.searchParams.get("revision"), missing);
+    if (action) return gamePart(env, row, action, url.searchParams.get("revision"), missing, req);
     const { object_key, ...release } = row;
     if (!built(object_key)) delete release.gameId;
     return read(env, object_key, release);
@@ -550,7 +550,7 @@ async function api(req, env, url) {
     const draft = await owned(db, id, user);
     if (!draft) missing();
     const { object_key, ...metadata } = draft;
-    if (action && get) return gamePart(env, draft, action, url.searchParams.get("revision"), missing);
+    if (action && get) return gamePart(env, draft, action, url.searchParams.get("revision"), missing, req);
     if (!action && get) return read(env, object_key, metadata);
     if (req.method === "POST" && (action === "publish" || action === "submit")) {
       const data = await body(req);

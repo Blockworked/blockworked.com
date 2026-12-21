@@ -133,6 +133,18 @@ test(
     await context.addCookies([{ url: origin, name: "session", value: sessions.creator }]);
     await play(first.url, 3);
     await save(await play(origin + "/?draft=" + first.id, 3), 23);
+    const preview = page.waitForResponse(/projects\/.*\/opening-.*\.pack/);
+    await button("Play").click();
+    assert.equal((await preview).status(), 304);
+    await button("Stop").waitFor();
+    await position(page.frames()[1], 23);
+    assert.equal(
+      await page.evaluate(async () => {
+        const cache = await caches.open("loom-games-v1");
+        return (await cache.keys()).some((key) => key.url.includes("/projects/"));
+      }),
+      false,
+    );
     await play(first.url, 3);
     await context.clearCookies();
     await context.addCookies([{ url: origin, name: "session", value: sessions.other }]);
@@ -144,6 +156,11 @@ test(
     await page.getByRole("dialog").waitFor({ state: "hidden" });
     await play(first.url, 3);
     await page.addInitScript(() => {
+      Object.defineProperty(window, "caches", {
+        get() {
+          throw new Error("cache disabled");
+        },
+      });
       Object.defineProperty(window, "indexedDB", {
         get() {
           throw new Error("storage disabled");

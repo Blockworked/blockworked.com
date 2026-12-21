@@ -84,11 +84,17 @@ export function exportFile(project) {
   setTimeout(() => URL.revokeObjectURL(el.href), 1000);
 }
 
-export function addFullscreen(stage, controls) {
+export function addFullscreen(stage, controls, landscape = false) {
   if (document.fullscreenEnabled) {
     const fullscreen = button("Fullscreen", "maximize", async () => {
       if (document.fullscreenElement === stage) await document.exitFullscreen();
-      else await stage.requestFullscreen();
+      else {
+        await stage.requestFullscreen();
+        if (landscape && matchMedia("(pointer: coarse)").matches) {
+          // Browsers release the orientation lock when fullscreen ends.
+          await screen.orientation?.lock?.("landscape").catch(() => {});
+        }
+      }
     });
     stage.addEventListener("fullscreenchange", () => {
       const active = document.fullscreenElement === stage;

@@ -68,7 +68,13 @@ test("build ownership, registered engines, immutable releases and withdrawal", a
   assert.equal((await owner("projects", 200, save)).id, id);
   const path = "projects/" + id;
   const partPath = "/" + opening.file + "?revision=1";
+  const validate = (url, who) =>
+    fetch(origin + "/api/" + url + partPath, {
+      headers: { cookie: "session=" + sessions[who], "If-None-Match": '"' + opening.file + '"' },
+    });
   assert.equal(await owner(path + partPath), "game");
+  assert.equal((await validate(path, "creator")).status, 304);
+  assert.equal((await validate(path, "other")).status, 404);
   await other(path + partPath, 404);
   await other("games/" + id, 404);
   await owner(path + "/publish", 422, { revision: 1, shareSource: true });
@@ -83,6 +89,8 @@ test("build ownership, registered engines, immutable releases and withdrawal", a
   await owner(path, 409, { ...update, revision: 2 }, "PUT");
   await owner(path, 200, update, "PUT");
   await owner(path + partPath, 404);
+  assert.equal((await validate(path, "creator")).status, 404);
+  assert.equal((await validate(fixed, "other")).status, 304);
   assert.equal((await other("games/" + id)).revision, 1);
   await owner(path + "/publish", 409, { revision: 1, shareBuild: true });
   const second = await owner(path + "/publish", 201, { revision: 2, shareBuild: true });
@@ -92,5 +100,6 @@ test("build ownership, registered engines, immutable releases and withdrawal", a
   assert.equal((await other("games/" + id)).revision, 1);
   await owner("submissions/" + first.id + "/withdraw", 200, {});
   await other(fixed + partPath, 404);
+  assert.equal((await validate(fixed, "other")).status, 404);
   await other("games/" + id, 404);
 });

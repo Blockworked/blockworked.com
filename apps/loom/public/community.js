@@ -602,7 +602,7 @@ async function projectPage(source, id) {
     controls.replaceChildren(el("div", "buttons", play, multiplayer.online));
     window.addEventListener("hashchange", () => location.reload());
   }
-  addFullscreen(stage, controls);
+  addFullscreen(stage, controls, !!item.build);
   const actions = el("div", "tools");
   if (!published && !item.build) {
     actions.append(link("Edit", "pencil", draft ? studio(item.id) : "/studio?example=" + item.id, "button"));
