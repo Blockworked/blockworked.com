@@ -150,6 +150,10 @@ test("hosted game cancellation, sandbox and replay", { skip: !build, timeout: 12
       (await engineTransfers()).every((n) => n === 0),
       "Second game should reuse the player",
     );
+    if (await page.evaluate(() => !!document.pointerLockElement)) {
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !document.pointerLockElement);
+    }
     await button("Stop").click();
   }
   assert.deepEqual(errors, []);

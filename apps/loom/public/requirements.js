@@ -53,3 +53,41 @@ export function deviceRequirement(project, stage) {
   });
   return box;
 }
+
+export function graphicsSettings(item) {
+  const box = document.createElement("div");
+  box.className = "device-requirement";
+  const label = document.createElement("label");
+  const preset = document.createElement("select");
+  preset.add(new Option("Game default", ""));
+  for (const level of ["Low", "Medium", "High", "Ultra"]) preset.add(new Option(level, level));
+  label.append("Graphics quality", preset);
+  box.append(label);
+  const reflections = document.createElement("input");
+  reflections.type = "checkbox";
+  const supported = item.project ? usesTracing(item.project) : item.reflections;
+  reflections.disabled = !supported;
+  if (!item.project || supported) {
+    const lighting = document.createElement("label");
+    const hint = document.createElement("span");
+    lighting.append(reflections, "Screen-space ray tracing");
+    hint.textContent = supported
+      ? "Reflects objects visible on screen. Turn off for better performance."
+      : "This build uses standard lighting. Ray tracing is unavailable.";
+    box.append(lighting, hint);
+  }
+  item.graphics = {};
+  preset.onchange = () => {
+    item.graphics.preset = preset.value;
+  };
+  reflections.onchange = () => {
+    item.graphics.reflections = reflections.checked ? "on" : "off";
+  };
+  return {
+    box,
+    lock(active) {
+      preset.disabled = active;
+      reflections.disabled = active || !supported;
+    },
+  };
+}

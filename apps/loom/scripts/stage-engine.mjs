@@ -19,8 +19,10 @@ export function engineFiles(
     .split('"##;')[0];
   const [page, script] = template.split('<script type="module">');
   const loader = readFileSync(join(core, "web_build/stream.js"), "utf8");
+  const options = readFileSync(new URL("player-options.js", import.meta.url), "utf8");
   const bridge = readFileSync(new URL("engine-bridge.js", import.meta.url), "utf8");
-  if (!script.includes("// HOSTED_LOADER") || !script.includes("window.blockloomReady"))
+  const required = ["// HOSTED_LOADER", "window.blockloomReady", "mouseCapture(canvas);", "player.start_game(pack,"];
+  if (!required.every((part) => script?.includes(part)))
     throw Error("Incompatible Web template");
   const html =
     page
@@ -28,9 +30,12 @@ export function engineFiles(
       .replace(/<link rel="icon".*?>/, "")
       .replace("{{DATA}}", "scenes.json") +
     '<script nonce="LOOM_NONCE">\n' +
-    bridge +
-    "\nasync function launch(fetch) {\n" +
-    script.split("</script>")[0].replace("// HOSTED_LOADER", () => loader) +
+    options + "\n" + bridge +
+    "\nasync function launch(fetch, graphics, channel) {\n" +
+    script.split("</script>")[0]
+      .replace("// HOSTED_LOADER", () => loader)
+      .replace("mouseCapture(canvas);", "mouseCapture(canvas); window.hostedInput = hostedMouse(canvas, channel);")
+      .replace("player.start_game(pack,", "player.start_game(graphicsPack(pack, graphics),") +
     "\n}\n</script></body></html>";
   return new Map([
     ["engines/" + player.file, bytes],

@@ -1,3 +1,4 @@
+import { hostedInput } from "./hosted-input.js";
 import { touchKeys } from "./hosted-controls.js";
 
 async function openCache(name) {
@@ -94,6 +95,7 @@ export function playHosted(scene, item, draft, signal, ready, failed, retrying, 
   frame.allow = "autoplay; gamepad; focus-without-user-activation *";
   frame.src = player + "/frame";
   const { port1, port2 } = new MessageChannel();
+  const input = hostedInput(scene, frame, port1, signal);
   let connected = false;
   let controls = false;
   const timeout = setTimeout(() => failed("Player unavailable. Retry the download."), 30000);
@@ -107,11 +109,12 @@ export function playHosted(scene, item, draft, signal, ready, failed, retrying, 
     { once: true },
   );
   frame.onload = () => {
-    if (!signal.aborted) frame.contentWindow.postMessage(build, "*", [port2]);
+    if (!signal.aborted) frame.contentWindow.postMessage({ ...build, graphics: item.graphics }, "*", [port2]);
     frame.onload = null;
   };
   port1.onmessage = async ({ data, ports }) => {
     if (signal.aborted) return;
+    if (typeof data === "string") input(data);
     if (data === "touch-keys" && !controls && navigator.maxTouchPoints) {
       controls = true;
       return touchKeys(scene, frame, port1, signal, item.opening ? item.id : undefined);
@@ -166,4 +169,20 @@ export function playHosted(scene, item, draft, signal, ready, failed, retrying, 
     }
   };
   scene.replaceChildren(frame);
+  frame.focus({ preventScroll: true });
+  if (draft) return () => new Promise((resolve, reject) => {
+    const pair = new MessageChannel();
+    const fail = () => {
+      pair.port1.close();
+      reject(Error("Could not capture a thumbnail. Try again while playing."));
+    };
+    const timeout = setTimeout(fail, 3000);
+    pair.port1.onmessage = ({ data }) => {
+      clearTimeout(timeout);
+      pair.port1.close();
+      if (signal.aborted || !(data instanceof Uint8ClampedArray) || data.length !== 640 * 360 * 4) return fail();
+      resolve(data);
+    };
+    port1.postMessage("thumbnail", [pair.port2]);
+  });
 }

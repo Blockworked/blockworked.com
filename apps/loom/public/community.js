@@ -1,5 +1,5 @@
 import { projectBytes } from "./limits.js";
-import { deviceRequirement } from "./requirements.js";
+import { deviceRequirement, graphicsSettings } from "./requirements.js";
 import { playerLimit } from "./multiplayer.js";
 import { $, addFullscreen, api, button, element as el, exportFile, link, localKey, notice } from "./ui.js";
 import { icon } from "./icons.js";
@@ -180,6 +180,10 @@ function projectForm(source) {
 }
 
 function cover(item) {
+  if (item.hosted) {
+    const src = item.gameId ? "/preview/share/" + item.id + ".png" : "/api/projects/" + item.id + "/cover";
+    return Object.assign(el("img", "cover"), { src, alt: "", loading: "lazy", decoding: "async" });
+  }
   const { background, shapes, polygons = [] } = JSON.parse(item.cover);
   function svg(tag, attrs) {
     const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -491,10 +495,12 @@ async function projectPage(source, id) {
     );
   }
   document.title = item.title + " - Blockloom";
+  if (item.build) item.hosted = true;
   const scene = el("div", "player", cover(item));
   const saveInfo = el("p");
   saveInfo.role = "status";
   const hosted = starter || !!item.build;
+  const graphics = hosted ? graphicsSettings(item) : null;
   const saves = hosted
     ? (await import("./hosted-saves.js")).gameStorage(item, draft, session.saveProfile)
     : null;
@@ -527,11 +533,32 @@ async function projectPage(source, id) {
     const entries = await saves.read().catch(() => null);
     clear.hidden = !!controller || !entries?.size;
   }
-  let controller, dispose;
+  let controller, dispose, capture;
+  const thumbnail = button("Set thumbnail", "monitor", async () => {
+    const pixels = await capture();
+    const preview = el("canvas", "cover");
+    preview.width = 640;
+    preview.height = 360;
+    preview.getContext("2d").putImageData(new ImageData(pixels, 640, 360), 0, 0);
+    modal("Use this thumbnail?", [
+      preview,
+      el("p", "", "This image appears on this revision, including any public links. Check it for private information."),
+    ], "Use thumbnail", "check", async () => {
+      const rgb = new Uint8Array(640 * 360 * 3);
+      for (let i = 0, j = 0; i < pixels.length; i++) if (i % 4 !== 3) rgb[j++] = pixels[i];
+      let text = "";
+      for (let i = 0; i < rgb.length; i += 16384) text += String.fromCharCode(...rgb.subarray(i, i + 16384));
+      await api("projects/" + id + "/cover", "PUT", { revision: item.revision, pixels: btoa(text) });
+      notice("Thumbnail saved.");
+    });
+  });
+  thumbnail.hidden = true;
   showSaves();
   const status = el("span");
   status.role = "status";
   const reset = (message = "") => {
+    thumbnail.hidden = true;
+    graphics?.lock(false);
     controller?.abort();
     dispose?.();
     dispose = controller = null;
@@ -550,6 +577,7 @@ async function projectPage(source, id) {
       controller = new AbortController();
       const { signal } = controller;
       if (hosted) {
+        graphics.lock(true);
         clear.hidden = true;
         report(saveHint);
         play.replaceChildren(icon("square"), "Cancel");
@@ -569,12 +597,13 @@ async function projectPage(source, id) {
             item.opening = data;
           }
           if (signal.aborted) return;
-          playHosted(
+          capture = playHosted(
             scene,
             item,
             draft,
             signal,
             () => {
+              thumbnail.hidden = false;
               play.replaceChildren(icon("square"), "Stop");
               status.textContent = "";
             },
@@ -619,6 +648,7 @@ async function projectPage(source, id) {
   if (!published && item.project) {
     actions.append(link("Edit", "pencil", draft ? studio(item.id) : "/studio?example=" + item.id, "button"));
   }
+  if (draft && item.build) actions.append(thumbnail);
   if (item.project) actions.append(button("Download source", "download", () => exportFile(item.project)));
   if (!draft) {
     actions.append(
@@ -664,7 +694,7 @@ async function projectPage(source, id) {
   const author = draft ? session.user.name : starter ? "Blockworked" : item.author;
   const credit = label(item) + " by " + author;
   const byline = published ? credit : metadata(credit, draft ? "Private draft" : "Starter project");
-  const requirement = hosted ? null : deviceRequirement(item.project, stage);
+  const requirement = hosted ? graphics.box : deviceRequirement(item.project, stage);
   const info = el(
     "section",
     "",
@@ -685,7 +715,7 @@ async function projectPage(source, id) {
       : link("Discover", "arrow-left", "/", "quiet"),
     el("div", "details", stage, info),
   );
-  if (starter && !requirement && params.get("play") === "1" && !location.hash) play.click();
+  if (starter && params.get("play") === "1" && !location.hash) play.click();
 }
 async function discover() {
   const filters = el("nav", "filters");

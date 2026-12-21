@@ -89,6 +89,7 @@ export function addFullscreen(stage, controls, landscape = false) {
     const fullscreen = button("Fullscreen", "maximize", async () => {
       if (document.fullscreenElement === stage) await document.exitFullscreen();
       else {
+        stage.dispatchEvent(new Event("gamefullscreen"));
         await stage.requestFullscreen();
         if (landscape && matchMedia("(pointer: coarse)").matches) {
           // Browsers release the orientation lock when fullscreen ends.

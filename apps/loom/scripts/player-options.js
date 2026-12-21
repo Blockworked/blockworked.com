@@ -1,0 +1,105 @@
+// The user clicked the page, so only the page has activation at startup.
+function hostedMouse(canvas, channel) {
+  const request = canvas.requestPointerLock;
+  const hint = document.getElementById("mouse-hint");
+  hint.style.top = "76px";
+  let external = false;
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") channel.postMessage("escape");
+  });
+  canvas.requestPointerLock = function () {
+    if (external || !matchMedia("(any-pointer: fine)").matches) return;
+    if (navigator.userActivation?.isActive) return request.call(canvas);
+    channel.postMessage("capture");
+  };
+  window.addEventListener("focus", () => channel.postMessage("return"));
+  document.addEventListener("pointerlockchange", () => {
+    channel.postMessage(document.pointerLockElement ? "captured" : document.hasFocus() ? "released" : "lost");
+  });
+  function edge(event) {
+    if (
+      !external &&
+      !document.pointerLockElement &&
+      event.clientY < (event.pointerType === "touch" ? 44 : 12)
+    )
+      channel.postMessage("tools");
+  }
+  canvas.addEventListener("pointermove", edge);
+  canvas.addEventListener("pointerdown", edge);
+  return (data) => {
+    if (typeof data?.captured === "boolean") {
+      external = data.captured;
+      hint.hidden = external;
+      if (!external)
+        setTimeout(() => {
+          hint.hidden = true;
+        }, 4000);
+    } else if (external && data?.pointer) {
+      const init = {
+        ...data.pointer,
+        pointerType: "mouse",
+        isPrimary: true,
+        bubbles: true,
+        clientX: innerWidth / 2,
+        clientY: innerHeight / 2,
+      };
+      const event = init.type === "wheel" ? new WheelEvent("wheel", init) : new PointerEvent(init.type, init);
+      if (init.type === "pointermove") event.getCoalescedEvents = () => [event];
+      canvas.dispatchEvent(event);
+    }
+  };
+}
+
+// Apply preferences only to the verified, in-memory copy. Preserve 64-bit seeds and IDs.
+function graphicsPack(text, graphics) {
+  if (!graphics?.preset && !graphics?.reflections) return text;
+  const pack = JSON.parse(text, (_, value, context) => {
+    if (typeof value !== "number" || Math.abs(value) <= Number.MAX_SAFE_INTEGER) return value;
+    if (JSON.rawJSON && context?.source) return JSON.rawJSON(context.source);
+    throw Error("This browser cannot preserve large game IDs. Use the default graphics settings.");
+  });
+  const project = pack.project;
+  if (["Low", "Medium", "High", "Ultra"].includes(graphics.preset)) {
+    project.settings ??= {};
+    project.settings.quality ??= {};
+    project.settings.quality.preset = graphics.preset;
+  }
+  if (graphics.reflections === "on" || graphics.reflections === "off") {
+    for (const scene of [project, ...(project.scenes ?? [])]) {
+      if (scene.world?.mode !== "ThreeD") continue;
+      scene.world.post ??= {};
+      scene.world.post.ssr ??= { roughness_cutoff: 0.4, thickness: 0.25 };
+      scene.world.post.ssr.enabled = graphics.reflections === "on";
+    }
+  }
+  return JSON.stringify(pack);
+}
+
+// The WebGPU swap chain clears the canvas after presentation. Read a presented frame.
+async function captureFrame(canvas) {
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  const stream = canvas.captureStream(15);
+  video.srcObject = stream;
+  const stop = () => stream.getTracks().forEach((track) => track.stop());
+  const timeout = setTimeout(stop, 2400);
+  try {
+    await video.play();
+    const image = document.createElement("canvas");
+    image.width = 640;
+    image.height = 360;
+    const ctx = image.getContext("2d");
+    const scale = Math.max(640 / video.videoWidth, 360 / video.videoHeight);
+    const w = video.videoWidth * scale,
+      h = video.videoHeight * scale;
+    ctx.drawImage(video, (640 - w) / 2, (360 - h) / 2, w, h);
+    const pixels = ctx.getImageData(0, 0, 640, 360).data;
+    if (!pixels.some((v, i) => v !== pixels[i % 4])) throw Error("Empty frame");
+    return pixels;
+  } finally {
+    clearTimeout(timeout);
+    stop();
+    video.srcObject = null;
+  }
+}

@@ -27,8 +27,21 @@ a separately reviewed and registered player.
 
 ## Controls and replay
 
-After Escape releases the mouse, click inside the game to capture it again.
-If the browser declines, the game stays open. Click again after a moment.
+To choose a thumbnail, open the build under **My projects**, press **Play**
+and choose **Set thumbnail**. Check the captured frame before confirming.
+The image also appears on public links for that revision. Later uploads
+start with a copy. Changing the new thumbnail leaves earlier links alone.
+
+Choose **Graphics quality** before Play. The Web player can trace reflections
+from visible surfaces in compatible 3D games. It does not run desktop Solari.
+After testing all scenes, an operator can enable the option for an exact
+build with an empty object at `engines/<player.file>.<opening.file>.ssr`.
+Check for WebGPU binding limits and shader errors with the effects enabled.
+
+Play and Fullscreen focus the game. Switching back to a fullscreen game
+restores mouse capture if it was active and the browser allows it. Press
+Escape to release the mouse and click the game to capture it again. Move
+the pointer to the top edge or tap there to see fullscreen controls.
 
 On a phone, **Fullscreen** requests landscape when supported. Games with touch
 input can use it directly. With a compatible player, **Controls** adds an
@@ -92,7 +105,8 @@ catalog without republishing each starter.
 The browser builds the opening pack in memory from the single-scene starter.
 The editable project and download retain their original components and meshes.
 Desk fan and Henhouse use glTF copies of their embedded meshes. The shared
-Web player uses standard lighting. Studio previews and online matches keep
+Web player offers screen-space reflections for Air hockey and Newton's cradle.
+Studio previews and online matches keep
 their own controls. Published desktop games still pin their exported player.
 Run `node --test test-browser/example-player.test.js` with `LOOM_TEST_BUILD`
 set to a trusted export to check every starter link.

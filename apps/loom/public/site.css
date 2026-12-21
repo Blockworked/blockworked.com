@@ -853,3 +853,29 @@ dialog .consent input {
 .touch-keys button.held {
   background: var(--accent);
 }
+.device-requirement select { width: auto; margin-left: auto; }
+.play-stage.playing:fullscreen > .tools {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  padding: 6px;
+  width: max-content;
+  max-width: 96%;
+  justify-content: center;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms;
+}
+.play-stage.playing:fullscreen:is(.show-tools, :has(> .tools :focus-visible)) > .tools,
+.play-stage.playing:fullscreen > .tools:hover {
+  opacity: 1;
+  pointer-events: auto;
+}
+.play-stage.playing:fullscreen > .tools button:disabled,
+.play-stage.playing:fullscreen > .tools span:empty,
+.play-stage.playing:fullscreen > .online-bar { display: none; }

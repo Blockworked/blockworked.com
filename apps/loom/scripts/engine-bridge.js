@@ -28,7 +28,7 @@ window.addEventListener("message", function open(event) {
     if (message) channel.postMessage({ problem: message });
   };
   new MutationObserver(error).observe(document.body, { subtree: true, childList: true, characterData: true });
-  launch(request)
+  launch(request, event.data.graphics, channel)
     .then(async () => {
       if (!window.blockloomReady) return error();
       if (window.blockloom.connect_saves) {
@@ -65,8 +65,22 @@ window.addEventListener("message", function open(event) {
           Space: " ",
         }),
       );
-      channel.onmessage = ({ data }) => {
-        if (data === "focus") return canvas.focus();
+      channel.onmessage = ({ data, ports }) => {
+        if (data === "thumbnail" && ports.length === 1) {
+          captureFrame(canvas).then(
+            (pixels) => ports[0].postMessage(pixels, [pixels.buffer]),
+            () => ports[0].postMessage(null),
+          );
+          return;
+        }
+        if (data === "focus") {
+          canvas.focus({ preventScroll: true });
+          // Chrome may finish focusing the iframe after this message arrives.
+          return requestAnimationFrame(() => {
+            if (document.hasFocus() && document.activeElement === document.body) canvas.focus();
+          });
+        }
+        if (data?.pointer || typeof data?.captured === "boolean") return window.hostedInput(data);
         if (!keys.has(data?.code) || typeof data.down !== "boolean") return;
         if (data.down) canvas.focus();
         canvas.dispatchEvent(
