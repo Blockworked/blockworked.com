@@ -1,0 +1,96 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { local } from "../scripts/local.js";
+
+test("build ownership, registered engines, immutable releases and withdrawal", async (t) => {
+  const { origin, mf, sessions, close } = await local();
+  t.after(close);
+  const bucket = await mf.getR2Bucket("PROJECTS", "loom");
+  async function client(who) {
+    const cookie = "session=" + sessions[who];
+    const { csrf } = await (await fetch(origin + "/api/session", { headers: { cookie } })).json();
+    return async (path, status = 200, body, method = body ? "POST" : "GET") => {
+      const binary = Buffer.isBuffer(body);
+      const res = await fetch(origin + "/api/" + path, {
+        method,
+        headers: {
+          cookie,
+          origin,
+          "x-loom-csrf": csrf,
+          "content-type": binary ? "application/octet-stream" : "application/json",
+        },
+        body: binary ? body : JSON.stringify(body),
+      });
+      const text = await res.text();
+      assert.equal(res.status, status, path + " " + text.slice(0, 110));
+      return res.headers.get("content-type").includes("json") ? JSON.parse(text) : text;
+    };
+  }
+  const owner = await client("creator"),
+    other = await client("other");
+  const part = (type, text) => ({
+    file: type + "-" + createHash("sha256").update(text).digest("hex") + ".pack",
+    bytes: text.length,
+  });
+  const player = part("player", "engine"),
+    opening = part("opening", "game");
+  const scene = { name: "Forest", part: part("scene", "tree"), files: { "assets/tree.png": 4 } };
+  const build = { version: 1, boot: "start", opening, player, scenes: { forest: scene } };
+  await owner("builds/check", 422, { player });
+  await bucket.put("engines/" + player.file, "engine");
+  await bucket.put("engines/" + player.file + ".html", "frame");
+  await owner("builds/check", 200, { player });
+  for (const bad of [
+    { ...build, version: 2 },
+    { ...build, boot: "forest" },
+    { ...build, opening: player },
+    { ...build, scenes: { forest: { ...scene, files: { "assets/../bad": 3 } } } },
+  ])
+    await owner("builds", 422, bad);
+  const { upload } = await owner("builds", 201, build);
+  const prefix = "builds/" + upload + "/";
+  await other(prefix + opening.file, 404, Buffer.from("game"), "PUT");
+  await owner(prefix + player.file, 422, Buffer.from("engine"), "PUT");
+  await owner(prefix + opening.file, 422, Buffer.from("fake"), "PUT");
+  const save = {
+    title: "Hosted game",
+    kind: "game",
+    description: "An example",
+    requestId: randomUUID(),
+    upload,
+    build,
+  };
+  await owner("projects", 422, save);
+  await owner(prefix + opening.file, 200, Buffer.from("game"), "PUT");
+  await owner(prefix + scene.part.file, 200, Buffer.from("tree"), "PUT");
+  const { id } = await owner("projects", 201, save);
+  assert.equal((await owner("projects", 200, save)).id, id);
+  const path = "projects/" + id;
+  const partPath = "/" + opening.file + "?revision=1";
+  assert.equal(await owner(path + partPath), "game");
+  await other(path + partPath, 404);
+  await other("games/" + id, 404);
+  await owner(path + "/publish", 422, { revision: 1, shareSource: true });
+  const first = await owner(path + "/publish", 201, { revision: 1, shareBuild: true });
+  const fixed = "shared/" + first.id;
+  assert.equal(await other(fixed + partPath), "game");
+  assert.deepEqual((await other("games/" + id)).build, build);
+  const next = { ...build, scenes: {}, opening: part("opening", "next") };
+  const updated = await owner("builds", 201, next);
+  await owner("builds/" + updated.upload + "/" + next.opening.file, 200, Buffer.from("next"), "PUT");
+  const update = { ...save, requestId: undefined, build: next, upload: updated.upload, revision: 1 };
+  await owner(path, 409, { ...update, revision: 2 }, "PUT");
+  await owner(path, 200, update, "PUT");
+  await owner(path + partPath, 404);
+  assert.equal((await other("games/" + id)).revision, 1);
+  await owner(path + "/publish", 409, { revision: 1, shareBuild: true });
+  const second = await owner(path + "/publish", 201, { revision: 2, shareBuild: true });
+  assert.equal((await other("games/" + id)).revision, 2);
+  assert.equal(await other(fixed + partPath), "game");
+  await owner("submissions/" + second.id + "/withdraw", 200, {});
+  assert.equal((await other("games/" + id)).revision, 1);
+  await owner("submissions/" + first.id + "/withdraw", 200, {});
+  await other(fixed + partPath, 404);
+  await other("games/" + id, 404);
+});

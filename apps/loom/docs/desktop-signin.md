@@ -25,7 +25,9 @@ opaque owner_id from the token response to separate project links.
 Desktop requests use a bearer without cookies. The permitted operations are
 listing, reading, creating and updating owned drafts, starting uploads,
 writing parts, checking and canceling owned uploads, publishing games and
-submitting apps. The ordinary revision and source-sharing checks still apply.
+submitting apps. For [playable Web builds](hosted-games.md), the grant also
+allows checking a registered player and uploading game packs. Publishing
+requires the current revision and explicit consent for the selected format.
 Browser writes retain their origin and CSRF checks. Review, withdrawal, draft
 deletion, rooms and agent operations are outside the grant.
 

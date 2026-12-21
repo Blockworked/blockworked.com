@@ -17,13 +17,13 @@ export async function digest(text) {
   return new Uint8Array(hash).toHex();
 }
 
-async function namespace(user) {
-  return "packs/" + (await digest("loom-media:" + user.id)) + "/";
+async function namespace(user, prefix) {
+  return prefix + "/" + (await digest("loom-media:" + user.id)) + "/";
 }
 
-export async function beginUpload(env, user, fail) {
+export async function beginUpload(env, user, fail, area = "packs") {
   const id = crypto.randomUUID();
-  const prefix = await namespace(user);
+  const prefix = await namespace(user, area);
   const now = Date.now();
   const result = await env.DB.prepare(
     `INSERT INTO objects (object_key,sha256,created_at)
@@ -35,9 +35,9 @@ export async function beginUpload(env, user, fail) {
   return id;
 }
 
-async function unfinished(env, user, id, fail) {
+async function unfinished(env, user, id, fail, area = "packs") {
   if (typeof id !== "string" || !uuid.test(id)) fail(400, "Invalid upload.");
-  const key = (await namespace(user)) + id;
+  const key = (await namespace(user, area)) + id;
   const row = await env.DB.prepare(
     "SELECT created_at FROM objects WHERE object_key=? AND sha256='' AND created_at>?",
   )
@@ -47,8 +47,8 @@ async function unfinished(env, user, id, fail) {
   return { key, expiresAt: row.created_at + ttl };
 }
 
-export async function pending(env, user, id, fail) {
-  return (await unfinished(env, user, id, fail)).key;
+export async function pending(env, user, id, fail, area = "packs") {
+  return (await unfinished(env, user, id, fail, area)).key;
 }
 
 export async function uploadStatus(env, user, upload, fail) {
@@ -250,6 +250,10 @@ export function streamProject(env, key, metadata, manifest, headers) {
 }
 
 export async function discard(env, key) {
+  if (key.startsWith("builds/")) {
+    const { objects } = await env.PROJECTS.list({ prefix: key + "/" });
+    if (objects.length) await env.PROJECTS.delete(objects.map((item) => item.key));
+  }
   if (packed(key)) {
     const prefix = group(key);
     const other = await env.DB.prepare(

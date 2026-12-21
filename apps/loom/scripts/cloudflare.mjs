@@ -42,8 +42,15 @@ assert.equal(web.assets.directory, "./public");
 assert.equal(web.services.length, 1);
 assert.equal(web.services[0].service, bridge);
 assert.equal(web.services[0].entrypoint, "LoomIdentity");
-assert.deepEqual(structuredClone(web.durable_objects.bindings), [{ name: "ROOMS", class_name: "PenaltyRoom" }]);
-assert.deepEqual(structuredClone(web.migrations), [{ tag: "v1-penalty-rooms", new_sqlite_classes: ["PenaltyRoom"] }]);
+assert.deepEqual(structuredClone(web.durable_objects.bindings), [
+  { name: "ROOMS", class_name: "PenaltyRoom" },
+  { name: "EDITS", class_name: "EditRoom" },
+]);
+assert.deepEqual(structuredClone(web.migrations), [
+  { tag: "v1-penalty-rooms", new_sqlite_classes: ["PenaltyRoom"] },
+  { tag: "v2-edit-rooms", new_sqlite_classes: ["EditRoom"] },
+]);
+assert.deepEqual(structuredClone(web.triggers), { crons: ["23 3 * * *"] });
 assert.deepEqual(structuredClone(web.ratelimits), [
   { name: "ROOM_LIMIT", namespace_id: "31415927", simple: { limit: 12, period: 60 } },
 ]);
@@ -59,12 +66,13 @@ assert.equal(rpc.d1_databases[0].database_id, existing.d1_databases[0].database_
 // Inspect ignored generated files, too. The compressed module embeds Rust source paths.
 if (mode === "check-assets" || mode === "create-site") {
   const required = new Set(`
-    ai-providers.js ai-openrouter.js openrouter-callback.html openrouter-callback.js ai-cloud.js ai-local.js ai-puter.js
-    _headers loom-mcp.mjs agents.js studio-chat.js studio-client.js chat-intent.js asset-folders.js assets.css assets.js audio.js blend.js blockloom_web.bin blockloom_web.js
+    ai-handoff.js ai-openrouter.js ai-providers.js ai-puter.js openrouter-callback.html openrouter-callback.js ai-cloud.js ai-local.js
+    _headers loom-mcp.mjs agents.js studio-chat.js studio-client.js chat-intent.js chat-filter.js asset-folders.js assets.css assets.js audio.js blend.js
+    blockloom_collab.bin blockloom_collab.js blockloom_web.bin blockloom_web.js sharing.js plugin-data.js
     bodies.js body-data.js browser.js clips.js cloud-data.js cloud-image.js cloud.css clouds.js
     code.html community.html community.js components.css components.js controller.js devices.css
     devices.js director-data.js director-links.js director.css director.js draft-store.js environment.js
-    gamepad.js game-room.js game.css game.js gpu.js graph-board.js graph-editor.js graph.css icons.js
+    gamepad.js game-room.js game.css game.js hosted.js hosted-saves.js gpu.js graph-board.js graph-editor.js graph.css icons.js
     image-codec.js image-deflate.js image-import.js image-worker.js import-review.js index.html
     interface-paint.js joints.js limits.js logo.png lucide-license.txt material-inspector.js
     materials.js media.js model-data.js models.js multiplayer.js normals.css normals.js online.css online.js
@@ -77,12 +85,14 @@ if (mode === "check-assets" || mode === "create-site") {
   for (const item of readdirSync("public", { recursive: true, withFileTypes: true })) {
     if (item.isDirectory()) continue;
     const path = join(item.parentPath, item.name);
+    const isModule = path === "public/blockloom_web.bin" || path === "public/blockloom_collab.bin";
     assert(item.isFile() && !item.name.startsWith(".") &&
-      (path === "public/_headers" || path === "public/loom-mcp.mjs" || path === "public/blockloom_web.bin" ||
+      (path === "public/_headers" || path === "public/loom-mcp.mjs" || isModule ||
         /\.(html|js|css|woff2|ttf|txt|png)$/.test(item.name)), "Review unexpected asset " + path);
     if (item.parentPath === "public") required.delete(item.name);
     const raw = readFileSync(path);
-    const bytes = path === "public/blockloom_web.bin" ? gunzipSync(raw) : raw;
+    assert(!isModule || raw.length <= 25 * 1024 * 1024, path + " exceeds the Workers asset limit");
+    const bytes = isModule ? gunzipSync(raw) : raw;
     if (path === "public/blockloom_web.js") assert(["stepRoom(", "environment(", "sceneIndex(", "setTracingAvailable(", "bake_voxel(", "import_palette(", "apply_tile_brush(", "tile_strip(", "class Skeleton ", "blend_weights(", "model_states(",
       "audio(", "setTouches(", "paint_cloud(", "director_presets(", "edit_prefab(",
       "shader_asset(", "check_shader(", "bakeNormalMap(", "previewNormalMap(",

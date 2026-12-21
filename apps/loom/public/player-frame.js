@@ -13,9 +13,15 @@ function boot(event) {
       export const previewOnly = () => true;
       export function unavailable() { throw new Error("No editor in the player"); }
       export { unavailable as readDraft, unavailable as writeDraft, unavailable as download,
+               unavailable as loadCollab, unavailable as sendEdits,
                unavailable as ready, unavailable as isStudio, unavailable as openGame, unavailable as studioState, unavailable as studioDark };
     `);
-    const module = script(glue.replace(/(from ["'])\.\/browser\.js(?=["'])/g, "$1" + host));
+    const module = script(
+      glue.replace(
+        /(from ["'])\.\/(?:browser\.js|snippets\/blockloom-web-[a-f0-9]+\/inline0\.js)(?=["'])/g,
+        "$1" + host,
+      ),
+    );
     const worker = new Worker(script(workerCode));
     worker.onerror = () => parent.postMessage("loom-worker-error", site);
     worker.postMessage({ module, bytes }, [port, bytes]);

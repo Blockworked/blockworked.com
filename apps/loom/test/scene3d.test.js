@@ -1,3 +1,4 @@
+import { addGpuiDefaults } from "./gpui-defaults.js";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
@@ -55,7 +56,7 @@ test(
     await init({ module_or_path: gunzipSync(readFileSync(bundle)) });
     const native = JSON.parse(browser_starter(true));
     validateProject(native, { publish: true });
-    assert.deepEqual(native.world, project3D().world);
+    assert.deepEqual(native.world, addGpuiDefaults(project3D().world));
     assert.deepEqual(
       native.actors.map((a) => a.components),
       project3D().actors.map((a) => a.components),
