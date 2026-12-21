@@ -63,31 +63,29 @@ export function graphicsSettings(item) {
   for (const level of ["Low", "Medium", "High", "Ultra"]) preset.add(new Option(level, level));
   label.append("Graphics quality", preset);
   box.append(label);
-  const reflections = document.createElement("input");
-  reflections.type = "checkbox";
-  const supported = item.project ? usesTracing(item.project) : item.reflections;
-  reflections.disabled = !supported;
-  if (!item.project || supported) {
+  const tracing = document.createElement("input");
+  tracing.type = "checkbox";
+  const supported = item.project ? usesTracing(item.project) : !!item.rayPlayer;
+  tracing.checked = supported && !!item.project?.world.lighting.ray_tracing.enabled;
+  if (supported) {
     const lighting = document.createElement("label");
     const hint = document.createElement("span");
-    lighting.append(reflections, "Screen-space ray tracing");
-    hint.textContent = supported
-      ? "Reflects objects visible on screen. Turn off for better performance."
-      : "This build uses standard lighting. Ray tracing is unavailable.";
+    lighting.append(tracing, "Ray tracing");
+    hint.textContent = "Traces scene geometry for reflections and indirect light. Turn off for better performance.";
     box.append(lighting, hint);
   }
   item.graphics = {};
   preset.onchange = () => {
     item.graphics.preset = preset.value;
   };
-  reflections.onchange = () => {
-    item.graphics.reflections = reflections.checked ? "on" : "off";
+  tracing.onchange = () => {
+    item.graphics.rayTracing = tracing.checked ? "on" : "off";
   };
   return {
     box,
     lock(active) {
       preset.disabled = active;
-      reflections.disabled = active || !supported;
+      tracing.disabled = active;
     },
   };
 }

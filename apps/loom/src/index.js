@@ -177,9 +177,11 @@ async function read(env, key, metadata) {
   const value = await stored(env, key);
   if (built(key)) {
     if (!metadata) fail(422, "Open this game in the desktop player.");
-    // Deferred rendering needs a compatible shader set and WebGPU binding budget.
-    const reflections = await env.PROJECTS.head("engines/" + value.player.file + "." + value.opening.file + ".ssr");
-    return json({ ...metadata, build: value, reflections: !!reflections });
+    // A reviewed player upgrade applies only to this pair of immutable packs.
+    const upgrade = await env.PROJECTS.get(
+      "engines/" + value.player.file + "." + value.opening.file + ".rays.json",
+    );
+    return json({ ...metadata, build: value, rayPlayer: upgrade ? await upgrade.json() : null });
   }
   if (!packed(key)) return metadata ? json({ ...metadata, project: value }) : value;
   return metadata ? streamProject(env, key, metadata, value, headers) : value.project;
