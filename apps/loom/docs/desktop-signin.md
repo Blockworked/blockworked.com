@@ -36,9 +36,10 @@ in place until revoked or expired. Account-wide sign-out and security changes
 invalidate grants through Community's auth_version. Access and refresh also
 check current account status. Disabling the feature blocks access but retains
 stored grants: on a host that offers desktop publishing, `/token`, `/revoke`
-and bearer API calls answer 503 `temporarily_unavailable` with `Retry-After`,
-so Blockloom keeps its stored refresh token until the feature returns. Only a
-400 from `/token` tells it to forget. The daily cleanup deletes expired rows
+and API calls with a desktop grant's bearer answer 503 `temporarily_unavailable`
+with `Retry-After`, so Blockloom keeps its stored refresh token until the feature
+returns. Other bearers, such as connected agents', still get 401. Only a 400
+from `/token` tells it to forget. The daily cleanup deletes expired rows
 when enabled.
 
 Run the local checks from the Loom app directory.
