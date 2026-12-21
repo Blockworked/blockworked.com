@@ -327,8 +327,17 @@ export async function desktopRoute(req, env, url, helpers) {
 
 export async function desktopUser(req, env, url, fail) {
   const token = /^Bearer ([\w-]{43})$/i.exec(req.headers.get("authorization"))?.[1];
-  if (paused(env, url)) fail(503, "Publishing from Blockloom is paused. Try again later.");
-  if (!enabled(env, url) || !token || req.headers.has("cookie")) fail(401, "Sign in to Loom again.");
+  if (!token || req.headers.has("cookie")) fail(401, "Sign in to Loom again.");
+  // Paused: only a desktop grant's own bearer learns it should wait; others stay 401.
+  if (paused(env, url)) {
+    const grant = await env.DB.prepare(
+      "SELECT 1 FROM desktop_grants WHERE access_hash=? AND client_id=? AND resource=?",
+    )
+      .bind(await digest(token), client, url.origin + "/api")
+      .first();
+    if (grant) fail(503, "Publishing from Blockloom is paused. Try again later.");
+  }
+  if (!enabled(env, url)) fail(401, "Sign in to Loom again.");
   const row = await env.DB.prepare(
     `UPDATE desktop_grants SET last_used=${clock} WHERE access_hash=? AND client_id=?
     AND resource=? AND scope=? AND access_until>${clock} AND expires_at>${clock} RETURNING owner_id,auth_version`,

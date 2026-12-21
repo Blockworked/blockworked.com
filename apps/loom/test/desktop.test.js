@@ -183,13 +183,21 @@ test("desktop consent, owner permissions, rotation and account revocation", asyn
 });
 
 test("desktop endpoints are disabled by default", async (t) => {
-  const { origin, mf, close } = await local();
+  const { origin, mf, db, close } = await local();
   t.after(close);
   for (const path of ["/connections", "/revoke", "/authorize?client_id=loom-desktop", "/token"]) {
     const response = await mf.dispatchFetch(origin + path);
     assert.equal(response.status, 404);
   }
   // A paused host keeps grants: Blockloom must keep its stored sign-in, not forget it.
+  const access = "a".repeat(43);
+  await db
+    .prepare(
+      `INSERT INTO desktop_grants(id,owner_id,auth_version,client_id,resource,scope,label,redirect_uri,challenge,access_hash,created_at,last_used,expires_at)
+      VALUES('paused','local:creator',1,'loom-desktop',?,'loom:drafts loom:submissions','Paused','http://127.0.0.1:1/callback','x',?,0,0,0)`,
+    )
+    .bind(origin + "/api", createHash("sha256").update(access).digest("hex"))
+    .run();
   const post = (path, fields, headers = {}) =>
     mf.dispatchFetch(origin + path, { method: "POST", headers, body: new URLSearchParams(fields) });
   const paused = [
@@ -200,9 +208,7 @@ test("desktop endpoints are disabled by default", async (t) => {
       refresh_token: "r".repeat(43),
     }),
     await post("/revoke", { client_id: "loom-desktop", token: "r".repeat(43) }),
-    await mf.dispatchFetch(origin + "/api/projects", {
-      headers: { Authorization: "Bearer " + "a".repeat(43) },
-    }),
+    await mf.dispatchFetch(origin + "/api/projects", { headers: { Authorization: "Bearer " + access } }),
   ];
   for (const response of paused) {
     assert.equal(response.status, 503);
@@ -210,6 +216,11 @@ test("desktop endpoints are disabled by default", async (t) => {
   }
   assert.equal(paused[0].headers.get("retry-after"), "3600");
   assert.equal((await paused[0].json()).error, "temporarily_unavailable");
+  // Any other bearer, such as a connected agent's, is still refused as signed out.
+  const stranger = await mf.dispatchFetch(origin + "/api/projects", {
+    headers: { Authorization: "Bearer " + "b".repeat(43) },
+  });
+  assert.equal(stranger.status, 401);
   const agent = await post("/token", { client_id: "loom-local", grant_type: "refresh_token" });
   assert.equal(agent.status, 404);
 });
