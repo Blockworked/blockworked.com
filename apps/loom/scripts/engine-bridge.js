@@ -41,7 +41,34 @@ window.addEventListener("message", function open(event) {
       }
       document.getElementById("play").click();
       await window.blockloomStarted;
-      document.getElementById("blockloom-canvas").focus();
+      const canvas = document.getElementById("blockloom-canvas");
+      canvas.focus();
+      const keys = new Map(
+        Object.entries({
+          KeyW: "w",
+          KeyA: "a",
+          KeyS: "s",
+          KeyD: "d",
+          KeyQ: "q",
+          KeyE: "e",
+          KeyF: "f",
+          Escape: "Escape",
+          ShiftLeft: "Shift",
+          Space: " ",
+        }),
+      );
+      channel.onmessage = ({ data }) => {
+        if (!keys.has(data?.code) || typeof data.down !== "boolean") return;
+        if (data.down) canvas.focus();
+        canvas.dispatchEvent(
+          new KeyboardEvent(data.down ? "keydown" : "keyup", {
+            bubbles: true,
+            code: data.code,
+            key: keys.get(data.code),
+          }),
+        );
+      };
+      channel.postMessage("touch-keys");
       channel.postMessage("started");
     })
     .catch((e) => channel.postMessage({ problem: String(e) }));

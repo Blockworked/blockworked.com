@@ -12,6 +12,17 @@ test("hosted game cancellation, sandbox and replay", { skip: !build, timeout: 12
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1000, height: 800 } });
   page.setDefaultTimeout(20000);
+  // Force the same refusal as a rapid click after Escape, in the real player.
+  await page.addInitScript(() => {
+    const lock = Element.prototype.requestPointerLock;
+    Element.prototype.requestPointerLock = function (...args) {
+      if (window.refuseLock) {
+        window.refuseLock = false;
+        return Promise.reject(new DOMException("Mouse recently released", "SecurityError"));
+      }
+      return lock.apply(this, args);
+    };
+  });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => {
@@ -76,6 +87,10 @@ test("hosted game cancellation, sandbox and replay", { skip: !build, timeout: 12
   assert.equal(await page.locator("iframe").count(), 0);
   await page.reload();
   await button("Play").waitFor();
+  const parts = [];
+  page.on("response", (res) => {
+    if (/\/(opening|scene)-.*\.pack\?revision=/.test(res.url())) parts.push(res.status());
+  });
   const began = Date.now();
   const frame = await start();
   const actors = () => frame.evaluate(() => Object.values(JSON.parse(blockloom.game_actors())));
@@ -98,14 +113,30 @@ test("hosted game cancellation, sandbox and replay", { skip: !build, timeout: 12
     await page.keyboard.up("w");
     console.log("Play to movement including menu pause", Date.now() - began);
     assert.ok(await visibleFrame(), "Arena must draw after streaming");
+    await frame.evaluate(() => {
+      document.exitPointerLock();
+      window.refuseLock = true;
+    });
+    await frame.waitForFunction(() => !document.pointerLockElement);
+    const click = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await click();
+    await frame.waitForFunction(() => !window.refuseLock);
+    await frame.locator("#mouse-hint").waitFor();
+    await click();
+    await frame.waitForFunction(() => document.pointerLockElement === document.querySelector("canvas"));
+    assert.equal(await frame.locator("#mouse-hint").isVisible(), false);
     await frame.evaluate(() => document.exitPointerLock());
   }
   assert.ok(
     (await engineTransfers()).some((n) => n > 0),
     "First play should fetch the player",
   );
+  assert.ok(parts.length && parts.every((status) => status === 200));
   await button("Stop").click();
-  await start();
+  const downloads = parts.splice(0).length;
+  const replay = await start();
+  await replay.locator("#scene-loading").waitFor({ state: "hidden" });
+  assert.deepEqual(parts, Array(downloads).fill(304), "Revalidate without downloading the packs");
   assert.ok(
     (await engineTransfers()).slice(1).every((n) => n === 0),
     "Replay should reuse the player",
@@ -134,3 +165,52 @@ test("hosted game cancellation, sandbox and replay", { skip: !build, timeout: 12
     [],
   );
 });
+
+test(
+  "touch controls keep focus and release keys on cancellation",
+  { skip: !build, timeout: 90000 },
+  async (t) => {
+    const { register } = await hostedSite(t, build);
+    const { url } = await register(build);
+    const browser = await chromium.launch(gpuOptions);
+    t.after(() => browser.close());
+    const page = await browser.newPage({
+      hasTouch: true,
+      isMobile: true,
+      viewport: { width: 420, height: 800 },
+    });
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    await page.goto(url);
+    await button("Play").tap();
+    await button("Stop").waitFor();
+    assert.equal(await page.locator(".touch-keys").isVisible(), false);
+    const frame = page.frames()[1];
+    await frame.evaluate(() => {
+      window.events = [];
+      for (const event of ["keydown", "keyup"])
+        document.querySelector("canvas").addEventListener(event, (e) => window.events.push([e.code, e.type]));
+    });
+    await button("Controls").tap();
+    const box = await page.locator(".move-stick").boundingBox();
+    const action = await button("Space").boundingBox();
+    const client = await page.context().newCDPSession(page);
+    const forward = { id: 1, x: box.x + box.width / 2, y: box.y + 8 };
+    const jump = { id: 2, x: action.x + 10, y: action.y + 10 };
+    const touch = (type, touchPoints) => client.send("Input.dispatchTouchEvent", { type, touchPoints });
+    await touch("touchStart", [forward]);
+    await touch("touchStart", [forward, jump]);
+    await frame.waitForFunction(() => window.events.length >= 2);
+    await touch("touchCancel", []);
+    await frame.waitForFunction(() => window.events.length >= 4);
+    for (const key of ["KeyW", "Space"]) {
+      assert.deepEqual(await frame.evaluate((code) => window.events.filter(([k]) => k === code), key), [
+        [key, "keydown"],
+        [key, "keyup"],
+      ]);
+    }
+    await button("Controls").tap();
+    assert.equal(await page.locator(".touch-keys").isVisible(), false);
+    await button("Stop").tap();
+    assert.equal(await button("Controls").count(), 0);
+  },
+);

@@ -72,7 +72,7 @@ if (mode === "check-assets" || mode === "create-site") {
     bodies.js body-data.js browser.js clips.js cloud-data.js cloud-image.js cloud.css clouds.js
     code.html community.html community.js components.css components.js controller.js devices.css
     devices.js director-data.js director-links.js director.css director.js draft-store.js environment.js
-    gamepad.js game-room.js game.css game.js hosted.js hosted-saves.js gpu.js graph-board.js graph-editor.js graph.css icons.js
+    gamepad.js game-room.js game.css game.js hosted.js hosted-controls.js hosted-saves.js gpu.js graph-board.js graph-editor.js graph.css icons.js
     image-codec.js image-deflate.js image-import.js image-worker.js import-review.js index.html
     interface-paint.js joints.js limits.js logo.png lucide-license.txt material-inspector.js
     materials.js media.js model-data.js models.js multiplayer.js normals.css normals.js online.css online.js

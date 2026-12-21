@@ -27,7 +27,7 @@ export async function engine(env, name, frame, missing) {
 
 export const built = (key) => key.startsWith("builds/");
 
-export async function gamePart(env, row, file, revision, missing) {
+export async function gamePart(env, row, file, revision, missing, request) {
   if (
     !row ||
     !built(row.object_key) ||
@@ -35,12 +35,20 @@ export async function gamePart(env, row, file, revision, missing) {
     !/^(opening|scene)-[a-f0-9]{64}\.pack$/.test(file)
   )
     missing();
-  const object = await env.PROJECTS.get(row.object_key + "/" + file);
+  const key = row.object_key + "/" + file;
+  const etag = '"' + file + '"';
+  // Recheck the current release or owner and the exact part before allowing reuse.
+  if (request.headers.get("If-None-Match") === etag) {
+    if (!(await env.PROJECTS.head(key))) missing();
+    return new Response(null, { status: 304, headers: { ETag: etag, "Cache-Control": "private, no-store" } });
+  }
+  const object = await env.PROJECTS.get(key);
   if (!object) missing();
   return new Response(object.body, {
     headers: {
       "Content-Type": "application/octet-stream",
       "Cache-Control": "private, no-store",
+      ETag: etag,
       "X-Content-Type-Options": "nosniff",
       "Cross-Origin-Resource-Policy": "same-origin",
     },
