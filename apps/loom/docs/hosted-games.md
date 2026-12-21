@@ -32,11 +32,17 @@ and choose **Set thumbnail**. Check the captured frame before confirming.
 The image also appears on public links for that revision. Later uploads
 start with a copy. Changing the new thumbnail leaves earlier links alone.
 
-Choose **Graphics quality** before Play. The Web player can trace reflections
-from visible surfaces in compatible 3D games. It does not run desktop Solari.
-After testing all scenes, an operator can enable the option for an exact
-build with an empty object at `engines/<player.file>.<opening.file>.ssr`.
-Check for WebGPU binding limits and shader errors with the effects enabled.
+Choose **Graphics quality** and **Ray tracing** before Play. Compatible
+3D games trace reflections and indirect light against scene geometry,
+including objects outside the camera view. Open a game menu to use the
+cursor. Closing the menu lets the game capture it again.
+
+To upgrade a reviewed build, stage the compatible player and launcher,
+matching the game's engine plugins. Test each scene with tracing on and
+off. Store the new player's `{file, bytes}` descriptor as JSON at
+`engines/<original player.file>.<opening.file>.rays.json`. The override
+applies to this exact pair. Removing it restores the exported player.
+The original build, save identity and published revisions stay intact.
 
 Play and Fullscreen focus the game. Switching back to a fullscreen game
 restores mouse capture if it was active and the browser allows it. Press
@@ -105,9 +111,10 @@ catalog without republishing each starter.
 The browser builds the opening pack in memory from the single-scene starter.
 The editable project and download retain their original components and meshes.
 Desk fan and Henhouse use glTF copies of their embedded meshes. The shared
-Web player offers screen-space reflections for Air hockey and Newton's cradle.
-Studio previews and online matches keep
-their own controls. Published desktop games still pin their exported player.
+Web player enables ray tracing for Air hockey and Newton's cradle by default.
+Studio previews and online matches keep their own controls.
+Set `LOOM_TEST_RAY_BUILD` to a compatible WebGPU export and run
+`node --test test-browser/scene-rays.test.js` to check off-camera reflections.
 Run `node --test test-browser/example-player.test.js` with `LOOM_TEST_BUILD`
 set to a trusted export to check every starter link.
 

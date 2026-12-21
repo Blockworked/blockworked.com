@@ -101,9 +101,10 @@ test("build ownership, registered engines, immutable releases and withdrawal", a
   assert.equal(await image("share/" + first.id), 123);
   assert.equal(await image("game/" + id), 123);
   assert.equal((await other("discover"))[0].hosted, 1);
-  assert.equal((await other("games/" + id)).reflections, false);
-  await bucket.put("engines/" + player.file + "." + opening.file + ".ssr", "1");
-  assert.equal((await other("games/" + id)).reflections, true);
+  assert.equal((await other("games/" + id)).rayPlayer, null);
+  const upgrade = part("player", "tracing player");
+  await bucket.put("engines/" + player.file + "." + opening.file + ".rays.json", JSON.stringify(upgrade));
+  assert.deepEqual((await other("games/" + id)).rayPlayer, upgrade);
   const fixed = "shared/" + first.id;
   assert.equal(await other(fixed + partPath), "game");
   assert.deepEqual((await other("games/" + id)).build, build);
@@ -120,7 +121,7 @@ test("build ownership, registered engines, immutable releases and withdrawal", a
   await owner(path + "/publish", 409, { revision: 1, shareBuild: true });
   const second = await owner(path + "/publish", 201, { revision: 2, shareBuild: true });
   assert.equal((await other("games/" + id)).revision, 2);
-  assert.equal((await other("games/" + id)).reflections, false);
+  assert.equal((await other("games/" + id)).rayPlayer, null);
   assert.equal(await image("game/" + id), 123);
   await owner(artwork, 409, thumbnail, "PUT");
   await owner(

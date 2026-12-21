@@ -12,7 +12,7 @@ test("starter packs keep source projects editable and contain only game data", a
   for (const { id } of examples) {
     const source = buildExample(id, starter);
     const before = structuredClone(source);
-    const { data, build } = await exampleBuild(source, player);
+    const { data, build } = await exampleBuild(source, player, id);
     assert.deepEqual(source, before);
     validateBuild(build, (_, error) => assert.fail(error));
     assert.equal(build.player, player);
@@ -35,6 +35,11 @@ test("starter packs keep source projects editable and contain only game data", a
     while (at < bytes.length) files.set(field(), JSON.parse(field()));
     assert.equal(at, bytes.length);
     const { project } = files.get("game/game.pack");
+    if (id === "cradle") {
+      assert.equal(project.world.post.tonemapping, "None");
+      assert.equal(project.world.post.exposure_ev, 11);
+      assert.equal(project.world.lighting.ambient_brightness, 720);
+    }
     assert.equal(project.default_scene, build.boot);
     assert.deepEqual(project.scenes[0].actors, project.actors);
     assert.deepEqual(project.scenes[0].world, project.world);

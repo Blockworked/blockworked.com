@@ -6,6 +6,8 @@ export function hostedInput(scene, frame, channel, signal) {
   let wanted = false,
     native = false,
     resume = false,
+    menu = false,
+    escaped = false,
     pending = false,
     timer;
   function focus() {
@@ -24,11 +26,16 @@ export function hostedInput(scene, frame, channel, signal) {
   }
   function changed() {
     pending = false;
-    channel.postMessage({ captured: locked() });
+    if (menu && locked()) {
+      document.exitPointerLock();
+      return;
+    }
+    channel.postMessage({ captured: locked(), menu });
     if (locked()) {
       hide();
       focus();
-    } else if (full() && !document.hasFocus()) resume = true;
+    } else if (menu) hide();
+    else if (!escaped && full() && !document.hasFocus()) resume = true;
     else if (!resume) reveal();
   }
   function capture() {
@@ -51,7 +58,7 @@ export function hostedInput(scene, frame, channel, signal) {
     { signal },
   );
   function away() {
-    if (full() && !document.hasFocus() && (locked() || native)) resume = true;
+    if (!escaped && full() && !document.hasFocus() && (locked() || native)) resume = true;
   }
   function back() {
     if (!full() || !resume || !document.hasFocus() || document.hidden) return;
@@ -90,15 +97,24 @@ export function hostedInput(scene, frame, channel, signal) {
         stage.classList.add("playing");
         focus();
         break;
+      case "unlock":
+        menu = true;
+        resume = wanted = native = false;
+        if (locked()) document.exitPointerLock();
+        hide();
+        break;
       case "capture":
+        menu = escaped = false;
         wanted = true;
         capture();
         break;
       case "captured":
+        menu = escaped = false;
         native = wanted = true;
         hide();
         break;
       case "escape":
+        escaped = true;
         resume = false;
         if (locked()) document.exitPointerLock();
         break;
@@ -107,11 +123,11 @@ export function hostedInput(scene, frame, channel, signal) {
         break;
       case "lost":
         native = false;
-        resume = full();
+        resume = full() && !menu && !escaped;
         break;
       case "released":
         native = false;
-        if (!resume) reveal();
+        if (!resume && !menu) reveal();
         break;
       case "tools":
         reveal();

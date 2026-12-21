@@ -77,7 +77,7 @@ async function gamePart(item, draft, part, path, options) {
 
 // The frame can ask only for files in the revision that opened it.
 export function playHosted(scene, item, draft, signal, ready, failed, retrying, saves, report) {
-  const build = item.build;
+  const build = item.rayPlayer ? { ...item.build, player: item.rayPlayer } : item.build;
   const engine = build.player.file;
   if (!/^player-[a-f0-9]{64}\.pack$/.test(engine)) throw Error("Unknown player. Rebuild the game.");
   const player = "/api/engines/" + engine;

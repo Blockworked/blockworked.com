@@ -17,11 +17,14 @@ test("launch options preserve packed IDs, 2D worlds and other render settings", 
     },
   }).replace('"seedValue"', "18446744073709551615");
   assert.equal(graphicsPack(text, {}), text);
-  const result = graphicsPack(text, { preset: "Medium", reflections: "on" });
+  const result = graphicsPack(text, { preset: "Medium", rayTracing: "on" });
   assert.ok(result.includes("18446744073709551615"));
   const { project } = JSON.parse(result);
   assert.deepEqual(project.settings.quality, { preset: "Medium", resolution_scale: 0.9 });
-  assert.deepEqual(project.world.post.ssr, { enabled: true, thickness: 0.18 });
+  assert.deepEqual(project.world.post.ssr, world.post.ssr);
+  assert.equal(project.world.lighting.ray_tracing.enabled, true);
+  const off = JSON.parse(graphicsPack(result, { rayTracing: "off" }));
+  assert.equal(off.project.world.lighting.ray_tracing.enabled, false);
   assert.deepEqual(project.scenes[0].world, project.world);
   assert.deepEqual(project.scenes[1].world, { mode: "TwoD" });
 });

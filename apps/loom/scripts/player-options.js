@@ -4,16 +4,29 @@ function hostedMouse(canvas, channel) {
   const hint = document.getElementById("mouse-hint");
   hint.style.top = "76px";
   let external = false;
+  let menu = false;
+  canvas.addEventListener("blockloom-unlock", () => {
+    external = false;
+    menu = true;
+    hint.hidden = true;
+    channel.postMessage("unlock");
+  });
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape") channel.postMessage("escape");
   });
   canvas.requestPointerLock = function () {
+    menu = false;
     if (external || !matchMedia("(any-pointer: fine)").matches) return;
     if (navigator.userActivation?.isActive) return request.call(canvas);
     channel.postMessage("capture");
   };
   window.addEventListener("focus", () => channel.postMessage("return"));
   document.addEventListener("pointerlockchange", () => {
+    if (menu) {
+      hint.hidden = true;
+      if (document.pointerLockElement) document.exitPointerLock();
+      return;
+    }
     channel.postMessage(document.pointerLockElement ? "captured" : document.hasFocus() ? "released" : "lost");
   });
   function edge(event) {
@@ -29,7 +42,7 @@ function hostedMouse(canvas, channel) {
   return (data) => {
     if (typeof data?.captured === "boolean") {
       external = data.captured;
-      hint.hidden = external;
+      hint.hidden = external || menu || data.menu;
       if (!external)
         setTimeout(() => {
           hint.hidden = true;
@@ -52,7 +65,7 @@ function hostedMouse(canvas, channel) {
 
 // Apply preferences only to the verified, in-memory copy. Preserve 64-bit seeds and IDs.
 function graphicsPack(text, graphics) {
-  if (!graphics?.preset && !graphics?.reflections) return text;
+  if (!graphics?.preset && !graphics?.rayTracing) return text;
   const pack = JSON.parse(text, (_, value, context) => {
     if (typeof value !== "number" || Math.abs(value) <= Number.MAX_SAFE_INTEGER) return value;
     if (JSON.rawJSON && context?.source) return JSON.rawJSON(context.source);
@@ -64,12 +77,12 @@ function graphicsPack(text, graphics) {
     project.settings.quality ??= {};
     project.settings.quality.preset = graphics.preset;
   }
-  if (graphics.reflections === "on" || graphics.reflections === "off") {
+  if (graphics.rayTracing === "on" || graphics.rayTracing === "off") {
     for (const scene of [project, ...(project.scenes ?? [])]) {
       if (scene.world?.mode !== "ThreeD") continue;
-      scene.world.post ??= {};
-      scene.world.post.ssr ??= { roughness_cutoff: 0.4, thickness: 0.25 };
-      scene.world.post.ssr.enabled = graphics.reflections === "on";
+      const lighting = (scene.world.lighting ??= {});
+      lighting.ray_tracing ??= {};
+      lighting.ray_tracing.enabled = graphics.rayTracing === "on";
     }
   }
   return JSON.stringify(pack);

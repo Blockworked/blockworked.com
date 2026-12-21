@@ -88,8 +88,14 @@ function yardColliders(actor, visual, { side, edits }) {
 }
 
 // Only the built-in, single-scene examples use this path. Keep the editable source intact.
-export async function exampleBuild(source, player) {
+export async function exampleBuild(source, player, id) {
   const project = structuredClone(source);
+  // Match the Studio cradle’s linear output and ambient light in Bevy exposure units.
+  if (id === "cradle") {
+    project.world.post.tonemapping = "None";
+    project.world.post.exposure_ev = 11;
+    project.world.lighting.ambient_brightness = 720;
+  }
   const entries = [];
   function field(bytes) {
     const length = new DataView(new ArrayBuffer(4));

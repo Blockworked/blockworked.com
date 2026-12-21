@@ -591,7 +591,7 @@ async function projectPage(source, id) {
               api("engines/current"),
             ]);
             if (signal.aborted) return;
-            const { build, data } = await exampleBuild(item.project, player);
+            const { build, data } = await exampleBuild(item.project, player, item.id);
             if (signal.aborted) return;
             item.build = build;
             item.opening = data;
