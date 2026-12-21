@@ -91,7 +91,7 @@ test(
             return y > 0.7 && y < 0.81;
           });
         }
-        if (id === "cradle") assert.ok(Math.abs(before + 1.602) < 0.05);
+        if (id === "cradle") assert.ok(Math.abs(before + 1.64) < 0.01);
         await page.keyboard.down(key);
         await frame.waitForFunction(
           ({ name, axis, before }) => {
@@ -102,6 +102,20 @@ test(
           { timeout: 5000 },
         );
         await page.keyboard.up(key);
+        if (id === "cradle") {
+          await frame.waitForFunction(
+            (spacing) => {
+              const actors = Object.values(JSON.parse(blockloom.game_actors()));
+              const x = (n) => actors.find((a) => a.name === "Ball " + n).position[0];
+              return (
+                x(5) > 2 * spacing + 1.4 &&
+                [1, 2, 3, 4].every((n) => Math.abs(x(n) - (n - 3) * spacing) < 0.05)
+              );
+            },
+            0.82,
+            { timeout: 10000 },
+          );
+        }
       }
       await button("Stop").click();
       assert.equal(await page.locator("iframe").count(), 0);
