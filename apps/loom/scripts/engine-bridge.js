@@ -49,6 +49,14 @@ window.addEventListener("message", function open(event) {
           KeyA: "a",
           KeyS: "s",
           KeyD: "d",
+          ArrowLeft: "ArrowLeft",
+          ArrowRight: "ArrowRight",
+          ArrowUp: "ArrowUp",
+          ArrowDown: "ArrowDown",
+          KeyR: "r",
+          KeyL: "l",
+          KeyC: "c",
+          ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => ["Digit" + n, String(n)])),
           KeyQ: "q",
           KeyE: "e",
           KeyF: "f",
@@ -58,6 +66,7 @@ window.addEventListener("message", function open(event) {
         }),
       );
       channel.onmessage = ({ data }) => {
+        if (data === "focus") return canvas.focus();
         if (!keys.has(data?.code) || typeof data.down !== "boolean") return;
         if (data.down) canvas.focus();
         canvas.dispatchEvent(

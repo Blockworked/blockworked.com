@@ -114,7 +114,7 @@ export function playHosted(scene, item, draft, signal, ready, failed, retrying, 
     if (signal.aborted) return;
     if (data === "touch-keys" && !controls && navigator.maxTouchPoints) {
       controls = true;
-      return touchKeys(scene, frame, port1, signal);
+      return touchKeys(scene, frame, port1, signal, item.opening ? item.id : undefined);
     }
     if (data === "started") {
       if (!connected) report("This player only keeps saves until you stop the game.");
@@ -154,6 +154,10 @@ export function playHosted(scene, item, draft, signal, ready, failed, retrying, 
         redirect: "error",
         cache: data.retry || retrying ? "reload" : "default",
       };
+      if (item.opening && part === build.opening) {
+        const stream = item.opening.stream();
+        return port.postMessage(stream, [stream]);
+      }
       const res = part ? await gamePart(item, draft, part, path, options) : await cachedEngine(path, options);
       if (!res.ok) throw Error();
       port.postMessage(res.body, [res.body]);

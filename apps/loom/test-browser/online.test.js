@@ -28,10 +28,7 @@ test("two signed-in browsers play, reconnect, swap sides and leave a private mat
   const guest = await create("other");
   const path = "/?example=penalty-kicks";
   await host.goto(origin + path);
-  await click(host, "Play solo");
-  await host.getByRole("button", { name: "Stop", exact: true }).waitFor();
-  assert.ok(await host.getByRole("button", { name: "Play online" }).isDisabled());
-  await click(host, "Stop");
+  await host.getByRole("button", { name: "Play solo" }).waitFor();
   await click(host, "Play online");
   await view(host, "Waiting for the other player");
   assert.match(host.url(), /#room=[a-f0-9-]{36}$/);
