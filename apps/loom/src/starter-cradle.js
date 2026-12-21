@@ -5,6 +5,10 @@ export function cradle(
   { box, sphere, script, key, num, text, op, block, everyFrame, vec, surface },
 ) {
   const { world } = project;
+  // Keep travel at 3.8 m/s below the 20 mm gap so impacts resolve one pair at a time.
+  world.fixed_rate = 240;
+  const radius = 0.4;
+  const spacing = 2 * radius + 0.02;
   world.camera = { position: [1.3, 3.1, 8.3], look_at: [0, 1.62, 0], zoom: 1.28 };
   world.background = "#8A513E";
   Object.assign(world.lighting, { light_direction: [-3, 6, 4], illuminance: 7600, ambient_brightness: 68 });
@@ -14,8 +18,8 @@ export function cradle(
     steel = "#E0E7F0";
   for (let i = -2; i <= 2; i++) {
     const name = "Ball " + (i + 3);
-    const x = i * 0.801;
-    const ball = sphere(name, [x, 0.73, 0], 0.4, steel, "Dynamic");
+    const x = i * spacing;
+    const ball = sphere(name, [x, 0.73, 0], radius, steel, "Dynamic");
     surface(ball, { metallic: 0.81, roughness: 0.065 });
     Object.assign(ball.components.find((c) => c.component === "Body").physics, {
       lock_rotation: false,

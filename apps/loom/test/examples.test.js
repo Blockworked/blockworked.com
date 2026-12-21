@@ -99,12 +99,24 @@ test(
     assert.equal(intensity(goal, "Blue paddle score 1"), 3);
     assert.equal(intensity(goal, "Orange paddle score 1"), 0);
 
-    const swing = play("cradle");
-    const hanging = swing(2);
     const ballX = (actors, n) => place(actors.find((a) => a.name === "Ball " + n)).position[0];
-    swing(1, "ArrowLeft");
-    assert.ok(ballX(swing(39), 1) < ballX(hanging, 1) - 1.4);
-    assert.ok(ballX(swing(90), 5) > ballX(hanging, 5) + 0.7);
+    for (const key of ["ArrowLeft", "ArrowRight"]) {
+      const [first, opposite] = key === "ArrowLeft" ? [1, 5] : [5, 1];
+      const swing = play("cradle");
+      const hanging = swing(2);
+      swing(1, key);
+      function checkPeak(peak, active) {
+        for (let n = 1; n <= 5; n++) {
+          const dx = ballX(peak, n) - ballX(hanging, n);
+          if (n === active) assert.ok((n === 1 ? -dx : dx) > 1.4, `${key}: ball ${n} should swing out`);
+          else assert.ok(Math.abs(dx) < 0.05, `${key}: ball ${n} moved ${dx} m during ball ${active}'s swing`);
+        }
+      }
+      // Sample the first three peaks at 60 frames per second, including the return.
+      checkPeak(swing(44), first);
+      checkPeak(swing(93), opposite);
+      checkPeak(swing(93), first);
+    }
 
     const yard = Object.values(buildExample("henhouse", starter).plugin_resources[0].payload)[0];
     assert.deepEqual(voxelModel(await import("../public/blockloom_web.js"), yard.voxel), yard);
