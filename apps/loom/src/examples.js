@@ -58,7 +58,7 @@ export const examples = [
     kind: "game",
     dimension: "3D",
     description:
-      "Move the blue paddle with Up and Down. Space serves. Hit the puck off-center to bank a shot. First to three wins. Ray tracing adds reflections on the ice.",
+      "Move the blue paddle with Up and Down. Space serves. Hit the puck off-center to bank a shot. First to three wins.",
   },
   {
     id: "cradle",
@@ -66,7 +66,7 @@ export const examples = [
     kind: "app",
     dimension: "3D",
     description:
-      "Click an end ball or press Left or Right to set it swinging. Turn on ray tracing to see the room in the steel.",
+      "Click an end ball or press Left or Right to set it swinging.",
   },
   {
     id: "henhouse",

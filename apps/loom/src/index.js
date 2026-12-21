@@ -431,6 +431,11 @@ async function api(req, env, url) {
   const path = url.pathname.slice(5);
   const get = req.method === "GET";
   const player = /^engines\/(player-[a-f0-9]{64}\.pack)(\/frame)?$/.exec(path);
+  if (get && path === "engines/current") {
+    const current = await env.PROJECTS.get("engines/current.json");
+    if (!current) fail(503, "Player unavailable. Try again later.");
+    return json(await current.json());
+  }
   if (get && player) return engine(env, player[1], player[2], missing);
   if (get && path === "examples") {
     const id = url.searchParams.get("id");

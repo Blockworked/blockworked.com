@@ -33,16 +33,10 @@ test("Discover starters open as editable 3D projects with independent drafts", a
     const edit = page.locator('a[href="/studio?example=' + id + '"]');
     if (id === "air-hockey" || id === "cradle") {
       const card = page.locator(".starter").filter({ has: edit });
-      await card.getByRole("link", { name: "Play", exact: true }).click();
-      await page
-        .locator(".device-requirement span")
-        .filter({ hasText: /requires WebGPU|detected|available/ })
-        .waitFor();
-      assert.equal(await page.getByLabel("Playing project").count(), 0);
-      if (process.env.LOOM_3D_WEBGPU) await page.getByRole("checkbox", { name: "Ray tracing" }).check();
-      await click("Play");
-      await page.getByLabel("Playing project").waitFor();
-      await click("Stop");
+      assert.equal(
+        await card.getByRole("link", { name: "Play", exact: true }).getAttribute("href"),
+        "/?example=" + id + "&play=1",
+      );
     }
     await edit.click();
     await ready();

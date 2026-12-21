@@ -41,6 +41,9 @@ test("build ownership, registered engines, immutable releases and withdrawal", a
   await bucket.put("engines/" + player.file, "engine");
   await bucket.put("engines/" + player.file + ".html", "frame");
   await owner("builds/check", 200, { player });
+  await owner("engines/current", 503);
+  await bucket.put("engines/current.json", JSON.stringify(player));
+  assert.deepEqual(await (await fetch(origin + "/api/engines/current")).json(), player);
   for (const bad of [
     { ...build, version: 2 },
     { ...build, boot: "forest" },

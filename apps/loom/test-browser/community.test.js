@@ -166,8 +166,13 @@ test("Games publish immediately and apps wait for review across separate session
   await visitor.setViewportSize({ width: 360, height: 800 });
   assert.ok(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   await click(visitor, "Play");
-  await visitor.getByText("Stop", { exact: true }).waitFor();
-  await click(visitor, "Stop");
+  // No player is registered on this disposable site. Keep editing available.
+  await visitor.getByText("Player unavailable. Try again later.", { exact: true }).waitFor();
+  assert.ok(await visitor.getByRole("button", { name: "Retry" }).isVisible());
+  assert.equal(
+    await visitor.getByRole("link", { name: "Edit", exact: true }).getAttribute("href"),
+    "/studio?example=platformer",
+  );
   assert.equal(await visitor.evaluate(() => localStorage.getItem("blockloom.draft.v1")), null);
 
   const game = creator.locator("article").filter({ hasText: "Blue sky" });

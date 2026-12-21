@@ -77,8 +77,25 @@ directory. The script verifies the compressed player digest and assembles
 the launcher from the matching source template and Loom bridge. It writes
 two objects under `engines/`. Install both in the environment's private
 `PROJECTS` R2 bucket at those exact keys before enabling that release.
-The staging script only writes local files. Keep older player hashes available
-while games reference them. Never register a player supplied by a creator.
+The staging script only writes local files. Never register a player supplied
+by a creator.
+
+## Starter games
+
+All starter links play through the same sandbox and player cache. The
+Blockloom release job verifies the pack and launcher before updating
+`engines/current.json` in the private bucket. Its contents are the `player`
+object from the export's `scenes.json`. Local test sites need all three keys.
+The website reads that selection at Play. A new release updates the whole
+catalog without republishing each starter.
+
+The browser builds the opening pack in memory from the single-scene starter.
+The editable project and download retain their original components and meshes.
+Desk fan and Henhouse use glTF copies of their embedded meshes. The shared
+Web player uses standard lighting. Studio previews and online matches keep
+their own controls. Published desktop games still pin their exported player.
+Run `node --test test-browser/example-player.test.js` with `LOOM_TEST_BUILD`
+set to a trusted export to check every starter link.
 
 ## Transport and isolation
 

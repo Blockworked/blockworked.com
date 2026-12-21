@@ -484,7 +484,7 @@ async function projectPage(source, id) {
   if (starter) {
     const listing = (await api("examples?id=" + encodeURIComponent(id)))[0];
     if (!listing) throw new Error("Starter project unavailable.");
-    item = { ...listing, project: await api("examples/" + listing.id) };
+    item = { ...listing, gameId: "example:" + listing.id, project: await api("examples/" + listing.id) };
   } else {
     item = await api(
       (draft ? "projects/" : source === "game" ? "games/" : "shared/") + encodeURIComponent(id),
@@ -494,7 +494,8 @@ async function projectPage(source, id) {
   const scene = el("div", "player", cover(item));
   const saveInfo = el("p");
   saveInfo.role = "status";
-  const saves = item.build
+  const hosted = starter || !!item.build;
+  const saves = hosted
     ? (await import("./hosted-saves.js")).gameStorage(item, draft, session.saveProfile)
     : null;
   const report = (message) => {
@@ -548,7 +549,7 @@ async function projectPage(source, id) {
       if (multiplayer) multiplayer.online.disabled = true;
       controller = new AbortController();
       const { signal } = controller;
-      if (item.build) {
+      if (hosted) {
         clear.hidden = true;
         report(saveHint);
         play.replaceChildren(icon("square"), "Cancel");
@@ -556,6 +557,17 @@ async function projectPage(source, id) {
         status.textContent = "Loading player…";
         try {
           const { playHosted } = await import("./hosted.js");
+          if (starter && (!item.build || retrying)) {
+            const [{ exampleBuild }, player] = await Promise.all([
+              import("./example-build.js"),
+              api("engines/current"),
+            ]);
+            if (signal.aborted) return;
+            const { build, data } = await exampleBuild(item.project, player);
+            if (signal.aborted) return;
+            item.build = build;
+            item.opening = data;
+          }
           if (signal.aborted) return;
           playHosted(
             scene,
@@ -592,22 +604,22 @@ async function projectPage(source, id) {
   );
   window.addEventListener("pagehide", () => controller?.abort(), { once: true });
   const controls = el("div", "tools", play);
-  if (item.build) controls.append(status);
+  if (hosted) controls.append(status);
   const stage = el("div", "play-stage", scene, controls);
   const penaltiesGame = starter && item.id === "penalty-kicks";
   const enabled = published && item.kind === "game" && item.project?.multiplayer?.enabled;
   const multiplayer =
     penaltiesGame || enabled ? onlinePlay(item, play, stage, enabled ? item.id : null) : null;
   if (multiplayer) {
-    controls.replaceChildren(el("div", "buttons", play, multiplayer.online));
+    controls.replaceChildren(el("div", "buttons", play, multiplayer.online), status);
     window.addEventListener("hashchange", () => location.reload());
   }
-  addFullscreen(stage, controls, !!item.build);
+  addFullscreen(stage, controls, hosted);
   const actions = el("div", "tools");
-  if (!published && !item.build) {
+  if (!published && item.project) {
     actions.append(link("Edit", "pencil", draft ? studio(item.id) : "/studio?example=" + item.id, "button"));
   }
-  if (!item.build) actions.append(button("Download source", "download", () => exportFile(item.project)));
+  if (item.project) actions.append(button("Download source", "download", () => exportFile(item.project)));
   if (!draft) {
     actions.append(
       button(multiplayer?.invite ? "Copy game link" : "Copy link", "link", async () => {
@@ -652,7 +664,7 @@ async function projectPage(source, id) {
   const author = draft ? session.user.name : starter ? "Blockworked" : item.author;
   const credit = label(item) + " by " + author;
   const byline = published ? credit : metadata(credit, draft ? "Private draft" : "Starter project");
-  const requirement = item.build ? null : deviceRequirement(item.project, stage);
+  const requirement = hosted ? null : deviceRequirement(item.project, stage);
   const info = el(
     "section",
     "",
@@ -663,7 +675,7 @@ async function projectPage(source, id) {
     ...(penaltiesGame
       ? [el("p", "", "Use the arrow keys to aim or move the keeper. Press Space to kick.")]
       : []),
-    ...(item.build ? [el("p", "", "This Web build needs WebGPU."), saveInfo, clear] : []),
+    ...(hosted ? [el("p", "", "This Web build needs WebGPU."), saveInfo, clear] : []),
     ...(requirement ? [requirement] : []),
     actions,
   );
@@ -739,7 +751,7 @@ async function discover() {
             el(
               "div",
               "buttons",
-              link("Play", "play", item.tracing ? href : href + "&play=1", "button"),
+              link("Play", "play", href + "&play=1", "button"),
               link("Edit", "pencil", "/studio?example=" + item.id, "quiet"),
             ),
           );

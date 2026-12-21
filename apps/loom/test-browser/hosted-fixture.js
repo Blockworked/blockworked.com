@@ -16,6 +16,8 @@ export async function hostedSite(t, build) {
   t.after(close);
   const bucket = await mf.getR2Bucket("PROJECTS", "loom");
   for (const [key, data] of engineFiles(build)) await bucket.put(key, data);
+  const { player } = JSON.parse(readFileSync(join(build, "scenes.json")));
+  await bucket.put("engines/current.json", JSON.stringify(player));
   const cookie = "session=" + sessions.creator;
   const { csrf } = await (await fetch(origin + "/api/session", { headers: { cookie } })).json();
   async function upload(path, body, method = "POST") {
