@@ -9,6 +9,7 @@ import { looksLikeOnnx, modelDetails, modelMetadata, type ModelMetadata } from "
 import { inspectPlugin, pluginDetails, type PluginMetadata } from "./plugin-catalog.ts";
 import { note, passedTurnstile, screen, TURNSTILE_FAILED, turnstileWidget } from "./moderation.ts";
 import { notify } from "./notifications.ts";
+import { OFFICIAL_OWNER } from "./packs.ts";
 import { esc, message, page } from "./pages.ts";
 
 const title = (spec: Kind, direct: boolean): string => {
@@ -194,6 +195,112 @@ export async function catalogUpload(req: Request, env: Env, user: User, admin: b
     url: new URL(reviewPath(inserted.meta.last_row_id), env.SITE_URL).href,
   });
   return redirect("/me");
+}
+
+const deployJson = (value: unknown, status = 200) => new Response(JSON.stringify(value), {
+  status,
+  headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+});
+
+function hashText(text: string): string {
+  const hasher = sha256.create();
+  hasher.update(new TextEncoder().encode(text));
+  return bytesToHex(hasher.digest());
+}
+
+function validDeployToken(req: Request, expected: string): boolean {
+  const match = (req.headers.get("Authorization") ?? "").match(/^Bearer ([\x21-\x7e]{20,512})$/);
+  if (!match) return false;
+  const given = hashText(match[1]);
+  const wanted = hashText(expected);
+  let diff = 0;
+  for (let i = 0; i < given.length; i++) diff |= given.charCodeAt(i) ^ wanted.charCodeAt(i);
+  return diff === 0;
+}
+
+/**
+ * POST /api/v1/catalog/plugins: CI deploys an official plugin release with
+ * `Authorization: Bearer <PLUGIN_DEPLOY_TOKEN>`. Same version and bytes is a
+ * no-op; different bytes need a version bump.
+ */
+export async function deployPlugin(req: Request, env: Env): Promise<Response> {
+  if (req.method !== "POST") return deployJson({ error: "Method not allowed: use POST." }, 405);
+  if (env.PLUGIN_PUBLISH_ENABLED !== "true") {
+    return deployJson({ error: "Plugin publishing is turned off: set PLUGIN_PUBLISH_ENABLED to true." }, 404);
+  }
+  if (!env.PLUGIN_DEPLOY_TOKEN) {
+    return deployJson({ error: "Plugin deploys are disabled: set PLUGIN_DEPLOY_TOKEN on the Community Worker." }, 503);
+  }
+  if (!validDeployToken(req, env.PLUGIN_DEPLOY_TOKEN)) {
+    return deployJson({ error: "Not authorized to deploy plugins: check the deploy token." }, 401);
+  }
+  const user = await env.DB.prepare(
+    "SELECT id, name, avatar, banned FROM users WHERE id = ? AND banned = 0 AND shadowbanned = 0 AND deactivated_at = 0 AND deleted_at = 0",
+  ).bind(OFFICIAL_OWNER).first<User>();
+  if (!user) {
+    return deployJson({ error: "The official Blockworked account is missing: seed the catalog database before deploying." }, 503);
+  }
+  const fail = (error: string, status = 400) => deployJson({ error }, status);
+  let form: FormData;
+  try {
+    form = await boundedForm(req, PLUGINS.maxBytes + 131072);
+  } catch (error) {
+    if (error instanceof UploadTooLarge) return fail("Choose a plugin file no larger than 256 MiB.", 413);
+    return fail("Send a multipart form with slug, version and plugin fields.");
+  }
+  const slug = form.get("slug"), version = form.get("version"), file = form.get("plugin");
+  if (typeof slug !== "string" || typeof version !== "string" || !validSlug(slug, PLUGINS) || !VERSION.test(version)) {
+    return fail("Enter a reverse-domain plugin ID like com.blockworked.voxel and a version such as 1.0.0.");
+  }
+  if (!(file instanceof File) || !file.size || file.size > PLUGINS.maxBytes) {
+    return fail(file instanceof File && file.size ? "Choose a plugin file no larger than 256 MiB." : "Choose a plugin .zip file.", file instanceof File && file.size ? 413 : 400);
+  }
+  const metadata = await inspectPlugin(new Uint8Array(await file.arrayBuffer()), slug, version, form);
+  if (!metadata) {
+    return fail("Upload a .zip built with plugin-publish or plugin-seal, with plugin.json at its root and matching id and version.");
+  }
+  const sha = await hashFile(file);
+  metadata.archive_sha256 = sha;
+  const artifact = await env.DB.prepare(
+    "SELECT publisher_id, listed FROM catalog_artifacts WHERE kind = 'plugin' AND slug = ?",
+  ).bind(slug).first<{ publisher_id: string; listed: number }>();
+  if (artifact && artifact.publisher_id !== OFFICIAL_OWNER) {
+    return fail("Another publisher owns this plugin listing.", 409);
+  }
+  if (artifact && !artifact.listed) {
+    return fail("This plugin listing was taken down: it can't receive new deploys.", 409);
+  }
+  const existing = await env.DB.prepare(
+    "SELECT sha256 FROM catalog_releases WHERE kind = 'plugin' AND slug = ? AND version = ?",
+  ).bind(slug, version).first<{ sha256: string }>();
+  if (existing) {
+    if (existing.sha256 !== sha) {
+      return fail(`Version ${version} is already published with different content: bump the version in plugin.json.`, 409);
+    }
+    if (!await env.PACKS.head(objectKey(sha, PLUGINS))) await saveFile(env, file, sha, PLUGINS);
+    return deployJson({ id: slug, version, sha256: sha, content_hash: metadata.content_hash, status: "unchanged", url: pathOf("plugin", slug, version) });
+  }
+  await saveFile(env, file, sha, PLUGINS);
+  const now = Date.now();
+  const [, inserted] = await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO catalog_artifacts (kind, slug, publisher_id) VALUES ('plugin', ?, ?)")
+      .bind(slug, user.id),
+    env.DB.prepare(`INSERT OR IGNORE INTO catalog_releases (kind, slug, version, sha256, byte_length, metadata, published_at)
+      SELECT 'plugin', ?1, ?2, ?3, ?4, ?5, ?6 FROM catalog_artifacts a JOIN users u ON u.id = a.publisher_id
+      WHERE a.kind = 'plugin' AND a.slug = ?1 AND a.publisher_id = ?7 AND a.listed = 1
+        AND u.banned = 0 AND u.shadowbanned = 0 AND u.deactivated_at = 0 AND u.deleted_at = 0`)
+      .bind(slug, version, sha, file.size, JSON.stringify(metadata), now, user.id),
+  ]);
+  if (!inserted.meta.changes) {
+    const winner = await env.DB.prepare(
+      "SELECT sha256 FROM catalog_releases WHERE kind = 'plugin' AND slug = ? AND version = ?",
+    ).bind(slug, version).first<{ sha256: string }>();
+    if (winner?.sha256 === sha) {
+      return deployJson({ id: slug, version, sha256: sha, content_hash: metadata.content_hash, status: "unchanged", url: pathOf("plugin", slug, version) });
+    }
+    return fail(`Version ${version} could not be published: bump the version or check who owns the listing.`, 409);
+  }
+  return deployJson({ id: slug, version, sha256: sha, content_hash: metadata.content_hash, status: "published", url: pathOf("plugin", slug, version) }, 201);
 }
 
 interface Submission {

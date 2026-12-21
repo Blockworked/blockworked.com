@@ -62,7 +62,8 @@ bucket_name = "blockwork-library"
 # Set NTFY_URL as a var for a self-hosted server; defaults to https://ntfy.sh.
 # SMTP2GO_API_KEY (ticket/account email; account mail never logs tokens),
 # AUTH_TOTP_KEY (32 random bytes in base64url, no padding; encrypts authenticator seeds)
-# IP_HASH_KEY (random; keys the network hashes moderation keeps), TURNSTILE_SECRET (docs/moderation.md)
+# IP_HASH_KEY (random; keys the network hashes moderation keeps), TURNSTILE_SECRET (docs/moderation.md),
+# PLUGIN_DEPLOY_TOKEN (CI bearer token for official plugin deploys from Blockloom)
 
 # Memory-hard password hashing needs a paid Workers plan. Benchmark before rollout.
 [limits]

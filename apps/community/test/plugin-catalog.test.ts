@@ -140,6 +140,7 @@ test("plugin catalog publish, browse, index and review through the registry API"
       bindings: {
         SITE_URL: "http://localhost", ADMINS: "local:staff,local:staff2", LIBRARY_NAME: "Fixture library",
         MACRO_PUBLISH_ENABLED: "true", MODEL_PUBLISH_ENABLED: "true", PLUGIN_PUBLISH_ENABLED: "true",
+        PLUGIN_DEPLOY_TOKEN: "fixture-deploy-token-123456",
       },
       outboundService: () => new Response("Unexpected outbound request", { status: 502 }),
     };
@@ -167,6 +168,8 @@ test("plugin catalog publish, browse, index and review through the registry API"
       await db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
         .bind(sha256(`fixture-${id}`), `local:${id}`, now + 60_000).run();
     }
+    await db.prepare("INSERT INTO users (id, name, public_id, created_at) VALUES ('blockwork:team', 'Blockworked', 'blockworked', ?)")
+      .bind(now - 30 * 86400_000).run();
     const get = (path: string) => mf!.dispatchFetch(origin + path);
     const session = (id: string) => ({ Cookie: `session=fixture-${id}` });
     const send = async (path: string, form: FormData, headers: Record<string, string>) => {
@@ -383,6 +386,73 @@ test("plugin catalog publish, browse, index and review through the registry API"
       assert.equal((await get("/plugins/com.example.voxel")).status, 404);
       await db.prepare("UPDATE catalog_artifacts SET listed = 1 WHERE kind = 'plugin' AND slug = 'com.example.voxel'").run();
       assert.equal((await get(pluginsApi + "/com.example.voxel")).status, 200);
+    });
+
+    await t.test("CI deploys official plugins with the deploy token and bumps versions for new content", async () => {
+      const deploy = async (bytes: Buffer, fields: Record<string, string> = {}, token: string | null = "fixture-deploy-token-123456") => {
+        const form = new FormData();
+        for (const [key, value] of Object.entries({ slug: "com.blockworked.voxel", version: "0.1.0", ...fields })) form.append(key, value);
+        form.append("plugin", new Blob([bytes]), "plugin.zip");
+        const encoded = new Request(origin, { method: "POST", body: form });
+        const headers: Record<string, string> = { "Content-Type": encoded.headers.get("Content-Type")! };
+        if (token !== null) headers.Authorization = `Bearer ${token}`;
+        return mf!.dispatchFetch(origin + "/api/v1/catalog/plugins", {
+          method: "POST", body: await encoded.arrayBuffer(), headers,
+        });
+      };
+      const official = fixturePackage({
+        id: "com.blockworked.voxel", version: "0.1.0", name: "Voxel", description: "Official voxel plugin",
+        license: "MIT", tier: "adapter", capabilities: ["project-storage", "gpu-compute"],
+        schema: '{"components":["blockloom-voxel"]}',
+      });
+      assert.equal((await deploy(official.bytes, {}, null)).status, 401);
+      assert.equal((await deploy(official.bytes, {}, "wrong-token-1234567890")).status, 401);
+      assert.equal((await deploy(Buffer.from("not a zip"))).status, 400);
+
+      const published = await deploy(official.bytes);
+      const publishedText = await published.text();
+      assert.equal(published.status, 201, publishedText);
+      const body = JSON.parse(publishedText) as { id: string; version: string; sha256: string; content_hash: string; status: string; url: string };
+      assert.deepEqual(body, {
+        id: "com.blockworked.voxel", version: "0.1.0", sha256: sha256(official.bytes),
+        content_hash: contentHash(official.manifestBytes, official.files), status: "published",
+        url: "/plugins/com.blockworked.voxel?version=0.1.0",
+      });
+      const release = await (await get(`${pluginsApi}/com.blockworked.voxel/versions/0.1.0`)).json();
+      assert.deepEqual(release.publisher, { name: "Blockworked", id: "blockworked" });
+      assert.equal(release.metadata.content_hash, contentHash(official.manifestBytes, official.files));
+
+      const again = await deploy(official.bytes);
+      assert.equal(again.status, 200);
+      assert.equal((await again.json() as { status: string }).status, "unchanged");
+
+      const changed = fixturePackage({
+        id: "com.blockworked.voxel", version: "0.1.0", name: "Voxel", description: "Changed without a bump",
+        license: "MIT", tier: "adapter", capabilities: ["project-storage", "gpu-compute"],
+        schema: '{"components":["changed"]}',
+      });
+      const conflict = await deploy(changed.bytes);
+      assert.equal(conflict.status, 409);
+      assert.match((await conflict.json() as { error: string }).error, /bump the version in plugin\.json/);
+      assert.equal((await (await get(`${pluginsApi}/com.blockworked.voxel/versions/0.1.0`)).json()).sha256, sha256(official.bytes));
+
+      const next = fixturePackage({
+        id: "com.blockworked.voxel", version: "0.2.0", name: "Voxel", description: "Official voxel plugin",
+        license: "MIT", tier: "adapter", capabilities: ["project-storage", "gpu-compute"],
+        schema: '{"components":["changed"]}',
+      });
+      assert.equal((await deploy(next.bytes, { version: "0.2.0" })).status, 201);
+      const detail = await (await get(`${pluginsApi}/com.blockworked.voxel`)).json();
+      assert.deepEqual(detail.versions, ["0.2.0", "0.1.0"]);
+
+      const third = fixturePackage({
+        id: "com.blockworked.voxel", version: "0.3.0", name: "Voxel", description: "Official voxel plugin",
+        license: "MIT", tier: "adapter", capabilities: ["project-storage", "gpu-compute"],
+        schema: '{"components":["third"]}',
+      });
+      await db.prepare("UPDATE catalog_artifacts SET listed = 0 WHERE kind = 'plugin' AND slug = 'com.blockworked.voxel'").run();
+      assert.equal((await deploy(third.bytes, { version: "0.3.0" })).status, 409);
+      await db.prepare("UPDATE catalog_artifacts SET listed = 1 WHERE kind = 'plugin' AND slug = 'com.blockworked.voxel'").run();
     });
   } finally {
     await mf?.dispose();

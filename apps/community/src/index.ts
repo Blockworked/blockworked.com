@@ -57,6 +57,8 @@ export interface Env {
   MACRO_PUBLISH_ENABLED?: string;
   MODEL_PUBLISH_ENABLED?: string;
   PLUGIN_PUBLISH_ENABLED?: string;
+  /** Secret bearer token for CI plugin deploys from the official account. */
+  PLUGIN_DEPLOY_TOKEN?: string;
   /** blockworked.com, which the shared top nav links to. */
   MAIN_SITE_URL?: string;
   LIBRARY_NAME: string;

@@ -1,6 +1,7 @@
 import { t, tn, tp } from './i18n.ts';
 import { notify } from "./notifications.ts";
 import { acceptCrashReport } from "./crash-reports.ts";
+import { deployPlugin } from "./catalog-publishing.ts";
 // What Blockwork's Block library talks to: sign-in through the browser
 // (a loopback redirect with PKCE), then JSON over a bearer token for pack
 // pages, comments, the signed-in account's packs and uploads.
@@ -340,6 +341,7 @@ async function upload(req: Request, env: Env, user: User): Promise<Response> {
 export async function api(req: Request, env: Env, path: string): Promise<Response> {
   const method = req.method;
   if (method === "POST" && path === "/api/v1/app/token") return token(req, env);
+  if (method === "POST" && path === "/api/v1/catalog/plugins") return deployPlugin(req, env);
   // Blockloom sends these signed out: no account is tied to a crash.
   if (method === "POST" && path === "/api/v1/crash-reports") return acceptCrashReport(req, env);
   const user = await bearerUser(req, env);

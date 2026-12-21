@@ -73,6 +73,15 @@ never the site's cookie:
 - `POST /api/v1/packs`: upload a `.blockpack` (a new pack or an update), reviewed like the form's
 - `POST /api/v1/app/logout`
 
+CI deploys official plugins with `POST /api/v1/catalog/plugins`, a multipart
+form with `slug`, `version` and `plugin` fields, and
+`Authorization: Bearer <PLUGIN_DEPLOY_TOKEN>`. Releases publish directly under
+the official Blockworked account. Reposting the same version and bytes is a
+no-op; different bytes under an existing version return 409, so bump
+`plugin.json` before pushing. Set `PLUGIN_DEPLOY_TOKEN` as a Worker secret
+(`npx wrangler secret put PLUGIN_DEPLOY_TOKEN`) and use the same value as
+`BLOCKWORKED_CATALOG_TOKEN` in the Blockloom repository's Actions secrets.
+
 ## Deploying
 
 For routine releases, use the root deploy script (see
@@ -103,4 +112,6 @@ then runs `npm run seed:remote` to publish the starter packs to the live
 library. Manual workflow runs also reseed, so they can retry a failed seed.
 It needs two repository secrets: `CLOUDFLARE_API_TOKEN` (a token from the
 "Edit Cloudflare Workers" template, with permission to edit D1 and write
-R2 objects) and `CLOUDFLARE_ACCOUNT_ID`.
+R2 objects) and `CLOUDFLARE_ACCOUNT_ID`. Plugin deploys also need the Worker
+secret `PLUGIN_DEPLOY_TOKEN`, matching `BLOCKWORKED_CATALOG_TOKEN` in the
+Blockloom repository.
