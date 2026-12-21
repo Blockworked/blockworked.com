@@ -1,3 +1,4 @@
+import { artwork, readArtwork, saveArtwork, defaultArtwork } from "./hosted-cover.js";
 import { checkPlayer, completedBuild, startBuild, uploadBuildPart, validateBuild } from "./hosted-build.js";
 import { engine, built, gamePart } from "./engines.js";
 import {
@@ -179,7 +180,9 @@ async function read(env, key, metadata) {
   const value = await stored(env, key);
   if (built(key)) {
     if (!metadata) fail(422, "Open this game in the desktop player.");
-    return json({ ...metadata, build: value });
+    // Deferred rendering needs a compatible shader set and WebGPU binding budget.
+    const reflections = await env.PROJECTS.head("engines/" + value.player.file + "." + value.opening.file + ".ssr");
+    return json({ ...metadata, build: value, reflections: !!reflections });
   }
   if (!packed(key)) return metadata ? json({ ...metadata, project: value }) : value;
   return metadata ? streamProject(env, key, metadata, value, headers) : value.project;
@@ -214,20 +217,11 @@ async function store(env, user, data, id) {
       fail(422, "Hosted builds require a game. Publish as a new game.");
     key = await completedBuild(env, user, data.upload, data.build, fail);
     text = JSON.stringify(data.build);
-    preview = JSON.stringify({
-      background: "#252e3e",
-      polygons: [
-        [
-          [
-            [-60, -92],
-            [96, 0],
-            [-60, 92],
-          ],
-          "#c1cde1",
-        ],
-      ],
-      shapes: [],
-    });
+    preview = defaultArtwork(id ?? data.upload);
+    if (current) {
+      const image = await env.PROJECTS.get(artwork(current.object_key));
+      if (image) await env.PROJECTS.put(artwork(key), image.body, { onlyIf: { etagDoesNotMatch: "*" } });
+    }
   } else {
     const project = data.project;
     const reuse = data.reuse === true;
@@ -462,7 +456,7 @@ async function api(req, env, url) {
     const search = (url.searchParams.get("q") || "").trim().slice(0, 100);
     const rows = await db
       .prepare(
-        `SELECT ${publicFields},s.draft_id AS gameId FROM submissions s WHERE state='approved'
+        `SELECT ${publicFields},s.draft_id AS gameId,s.object_key LIKE 'builds/%' AS hosted FROM submissions s WHERE state='approved'
       AND revision=(SELECT MAX(revision) FROM submissions WHERE draft_id=s.draft_id AND state='approved')
       AND (?='' OR kind=?) AND instr(lower(title || ' ' || author || ' ' || description),lower(?))>0
       ORDER BY reviewed_at DESC,id LIMIT 48`,
@@ -555,6 +549,18 @@ async function api(req, env, url) {
     const draft = await owned(db, id, user);
     if (!draft) missing();
     const { object_key, ...metadata } = draft;
+    if (action === "cover" && built(object_key)) {
+      if (get) return (await readArtwork(env, object_key)) ?? new Response(coverPng(draft.cover), {
+        headers: { ...headers, "Content-Type": "image/png" },
+      });
+      if (req.method === "PUT" && !bearer) {
+        const { revision, pixels } = await body(req, 1024 * 1024);
+        if (revision !== draft.revision) conflict();
+        await saveArtwork(env, object_key, pixels, fail);
+        return json({ saved: true });
+      }
+      missing();
+    }
     if (action && get) return gamePart(env, draft, action, url.searchParams.get("revision"), missing, req);
     if (!action && get) return read(env, object_key, metadata);
     if (req.method === "POST" && (action === "publish" || action === "submit")) {
@@ -723,7 +729,7 @@ async function publicListing(env, source, id) {
       env.DB,
       id,
       latest,
-      (latest ? "draft_id AS id" : "id") + ",title,kind,description,author,cover",
+      (latest ? "draft_id AS id" : "id") + ",title,kind,description,author,cover,object_key",
     );
   }
   return null;
@@ -814,6 +820,10 @@ export default {
         if (!match || !["HEAD", "GET"].includes(req.method)) missing();
         const item = await publicListing(env, match[1], match[2]);
         if (!item) missing();
+        if (req.method === "GET" && item.object_key && built(item.object_key)) {
+          const image = await readArtwork(env, item.object_key);
+          if (image) return image;
+        }
         return new Response(req.method === "HEAD" ? null : coverPng(item.cover), {
           headers: {
             "Content-Type": "image/png",

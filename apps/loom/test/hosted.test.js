@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
+import { decode } from "fast-png";
 import { local } from "../scripts/local.js";
 
 test("build ownership, registered engines, immutable releases and withdrawal", async (t) => {
@@ -70,6 +71,21 @@ test("build ownership, registered engines, immutable releases and withdrawal", a
   const { id } = await owner("projects", 201, save);
   assert.equal((await owner("projects", 200, save)).id, id);
   const path = "projects/" + id;
+  const thumbnail = { revision: 1, pixels: Buffer.alloc(640 * 360 * 3, 123).toString("base64") };
+  const artwork = path + "/cover";
+  await other(artwork, 404);
+  await other(artwork, 404, thumbnail, "PUT");
+  await owner(artwork, 409, { ...thumbnail, revision: 9 }, "PUT");
+  await owner(artwork, 422, { ...thumbnail, pixels: "bad" }, "PUT");
+  await owner(artwork, 200, thumbnail, "PUT");
+  const image = async (source, status = 200) => {
+    const response = await fetch(origin + "/preview/" + source + ".png");
+    assert.equal(response.status, status);
+    if (status !== 200) return;
+    assert.match(response.headers.get("cache-control"), /no-store/);
+    return decode(new Uint8Array(await response.arrayBuffer())).data[0];
+  };
+  await image("game/" + id, 404);
   const partPath = "/" + opening.file + "?revision=1";
   const validate = (url, who) =>
     fetch(origin + "/api/" + url + partPath, {
@@ -82,6 +98,12 @@ test("build ownership, registered engines, immutable releases and withdrawal", a
   await other("games/" + id, 404);
   await owner(path + "/publish", 422, { revision: 1, shareSource: true });
   const first = await owner(path + "/publish", 201, { revision: 1, shareBuild: true });
+  assert.equal(await image("share/" + first.id), 123);
+  assert.equal(await image("game/" + id), 123);
+  assert.equal((await other("discover"))[0].hosted, 1);
+  assert.equal((await other("games/" + id)).reflections, false);
+  await bucket.put("engines/" + player.file + "." + opening.file + ".ssr", "1");
+  assert.equal((await other("games/" + id)).reflections, true);
   const fixed = "shared/" + first.id;
   assert.equal(await other(fixed + partPath), "game");
   assert.deepEqual((await other("games/" + id)).build, build);
@@ -98,9 +120,22 @@ test("build ownership, registered engines, immutable releases and withdrawal", a
   await owner(path + "/publish", 409, { revision: 1, shareBuild: true });
   const second = await owner(path + "/publish", 201, { revision: 2, shareBuild: true });
   assert.equal((await other("games/" + id)).revision, 2);
+  assert.equal((await other("games/" + id)).reflections, false);
+  assert.equal(await image("game/" + id), 123);
+  await owner(artwork, 409, thumbnail, "PUT");
+  await owner(
+    artwork,
+    200,
+    { revision: 2, pixels: Buffer.alloc(640 * 360 * 3, 87).toString("base64") },
+    "PUT",
+  );
+  assert.equal(await image("game/" + id), 87);
+  assert.equal(await image("share/" + first.id), 123);
   assert.equal(await other(fixed + partPath), "game");
   await owner("submissions/" + second.id + "/withdraw", 200, {});
   assert.equal((await other("games/" + id)).revision, 1);
+  await image("share/" + second.id, 404);
+  assert.equal(await image("game/" + id), 123);
   await owner("submissions/" + first.id + "/withdraw", 200, {});
   await other(fixed + partPath, 404);
   assert.equal((await validate(fixed, "other")).status, 404);

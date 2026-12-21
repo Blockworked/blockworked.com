@@ -76,6 +76,7 @@ export function previewHtml(response, origin, source, item) {
     : "Discover games and apps made with Blockloom.";
   const url = item ? origin + "/?" + source + "=" + item.id : origin + "/";
   const image = item ? origin + "/preview/" + source + "/" + item.id + ".png" : origin + "/logo.png";
+  const hosted = item?.object_key?.startsWith("builds/");
   const fields = {
     "og:type": "website",
     "og:site_name": "Blockloom",
@@ -84,9 +85,9 @@ export function previewHtml(response, origin, source, item) {
     "og:description": description,
     "og:image": image,
     "og:image:type": "image/png",
-    "og:image:width": item ? width : 256,
-    "og:image:height": item ? height : 256,
-    "og:image:alt": item ? "Opening scene of " + title : "Blockloom",
+    "og:image:width": hosted ? 640 : item ? width : 256,
+    "og:image:height": hosted ? 360 : item ? height : 256,
+    "og:image:alt": hosted ? title : item ? "Opening scene of " + title : "Blockloom",
     "twitter:card": item ? "summary_large_image" : "summary",
     "twitter:image": image,
     "twitter:title": title,
