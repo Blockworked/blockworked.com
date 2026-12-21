@@ -10,14 +10,43 @@ const escape = (s) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const clock = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
 
-export function enabled(env, url) {
+function eligible(env, url) {
   return (
-    env.LOOM_DESKTOP_PUBLISH === "1" &&
     url.origin === env.SITE_URL &&
     (url.origin === "https://loom.canary.blockworked.com" ||
       url.hostname === "127.0.0.1" ||
       url.hostname === "localhost")
   );
+}
+
+export function enabled(env, url) {
+  return env.LOOM_DESKTOP_PUBLISH === "1" && eligible(env, url);
+}
+
+// While the feature is off on a host that offers it, keep stored grants usable later:
+// a temporary error tells Blockloom to keep its refresh token instead of forgetting it.
+function paused(env, url) {
+  return env.LOOM_DESKTOP_PUBLISH !== "1" && eligible(env, url);
+}
+
+const unavailable = (headers) =>
+  Response.json(
+    {
+      error: "temporarily_unavailable",
+      error_description: "Publishing from Blockloom is paused. Try again later.",
+    },
+    { status: 503, headers: { ...headers, "Retry-After": "3600" } },
+  );
+
+export async function pausedRoute(req, env, url, helpers) {
+  const path = url.pathname;
+  if (!paused(env, url) || req.method !== "POST" || url.search) return;
+  if (path === "/revoke") return unavailable(helpers.headers);
+  const type = req.headers.get("content-type")?.split(";")[0];
+  if (path !== "/token" || type !== "application/x-www-form-urlencoded") return;
+  const params = await form(req, helpers.fail);
+  if (params.get("client_id") === client) return unavailable(helpers.headers);
+  helpers.tokenForm = params;
 }
 
 function fields(params, keys, fail) {
@@ -298,7 +327,17 @@ export async function desktopRoute(req, env, url, helpers) {
 
 export async function desktopUser(req, env, url, fail) {
   const token = /^Bearer ([\w-]{43})$/i.exec(req.headers.get("authorization"))?.[1];
-  if (!enabled(env, url) || !token || req.headers.has("cookie")) fail(401, "Sign in to Loom again.");
+  if (!token || req.headers.has("cookie")) fail(401, "Sign in to Loom again.");
+  // Paused: only a desktop grant's own bearer learns it should wait; others stay 401.
+  if (paused(env, url)) {
+    const grant = await env.DB.prepare(
+      "SELECT 1 FROM desktop_grants WHERE access_hash=? AND client_id=? AND resource=?",
+    )
+      .bind(await digest(token), client, url.origin + "/api")
+      .first();
+    if (grant) fail(503, "Publishing from Blockloom is paused. Try again later.");
+  }
+  if (!enabled(env, url)) fail(401, "Sign in to Loom again.");
   const row = await env.DB.prepare(
     `UPDATE desktop_grants SET last_used=${clock} WHERE access_hash=? AND client_id=?
     AND resource=? AND scope=? AND access_until>${clock} AND expires_at>${clock} RETURNING owner_id,auth_version`,

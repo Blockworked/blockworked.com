@@ -16,9 +16,11 @@ at `/token`. The local listener times out after ten minutes.
 
 Access lasts up to 15 minutes. Refresh rotates within a fixed 30-day grant.
 Replaying a spent refresh token revokes the whole connection. D1 stores hashes
-of the code and tokens. The editor keeps both credentials in memory and asks
-for browser sign-in again after restart. It uses the opaque owner_id from the
-token response to separate project links. No keyring or disk fallback is used.
+of the code and tokens. The editor keeps the access token in memory and the
+refresh token in the OS credential store, so a restart signs in again without
+the browser. With no usable store it keeps both in memory and asks for browser
+sign-in after restart; it never writes a token to a plain file. It uses the
+opaque owner_id from the token response to separate project links.
 
 Desktop requests use a bearer without cookies. The permitted operations are
 listing, reading, creating and updating owned drafts, starting uploads,
@@ -33,7 +35,12 @@ Closing the editor or signing out of a single browser leaves the server grant
 in place until revoked or expired. Account-wide sign-out and security changes
 invalidate grants through Community's auth_version. Access and refresh also
 check current account status. Disabling the feature blocks access but retains
-stored grants. The daily cleanup deletes expired rows when enabled.
+stored grants: on a host that offers desktop publishing, `/token`, `/revoke`
+and API calls with a desktop grant's bearer answer 503 `temporarily_unavailable`
+with `Retry-After`, so Blockloom keeps its stored refresh token until the feature
+returns. Other bearers, such as connected agents', still get 401. Only a 400
+from `/token` tells it to forget. The daily cleanup deletes expired rows
+when enabled.
 
 Run the local checks from the Loom app directory.
 

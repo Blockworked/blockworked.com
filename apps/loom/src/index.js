@@ -27,7 +27,7 @@ import { approved, insertDraft, replayCreate, withdraw } from "./projects.js";
 import { PenaltyRoom, publishedGame } from "./rooms.js";
 import { EditRoom, SNAPSHOT_MAX, isLoro } from "./edit-rooms.js";
 import { agentRoute, agents, cleanAgents } from "./agents.js";
-import { enabled, allowed, desktopRoute, desktopUser, cleanDesktop } from "./desktop.js";
+import { enabled, allowed, desktopRoute, desktopUser, cleanDesktop, pausedRoute } from "./desktop.js";
 
 export { PenaltyRoom, EditRoom };
 
@@ -713,7 +713,11 @@ export default {
       if (enabled(env, url)) {
         const response = await desktopRoute(req, env, url, helpers);
         if (response) return response;
-      } else if (url.pathname === "/connections" || url.pathname === "/revoke") missing();
+      } else {
+        const response = await pausedRoute(req, env, url, helpers);
+        if (response) return response;
+        if (url.pathname === "/connections" || url.pathname === "/revoke") missing();
+      }
       if (agentRoute(url.pathname)) {
         if (env.LOOM_CONNECTED_AGENTS !== "1" || url.origin !== env.SITE_URL) missing();
         return await agents(req, env, url, helpers);
