@@ -124,7 +124,8 @@ test("hosted game cancellation, sandbox and replay", { skip: !build, timeout: 12
     await frame.locator("#mouse-hint").waitFor();
     await click();
     await frame.waitForFunction(() => document.pointerLockElement === document.querySelector("canvas"));
-    assert.equal(await frame.locator("#mouse-hint").isVisible(), false);
+    // The lock changes before pointerlockchange fires. Beat the four-second hint timeout.
+    await frame.locator("#mouse-hint").waitFor({ state: "hidden", timeout: 2000 });
     await frame.evaluate(() => document.exitPointerLock());
   }
   assert.ok(
