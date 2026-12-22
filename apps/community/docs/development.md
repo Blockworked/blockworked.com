@@ -92,7 +92,26 @@ never the site's cookie:
 
 Once `COMMUNITY_DEPLOY_ENABLED` is set to `true` in the monorepo, changes
 to the Worker on `master` trigger the [community deploy workflow](../../../.github/workflows/community-deploy.yml).
-It typechecks, runs the tests, applies any new migrations and deploys the Worker. When a push changes `packs/`, it
-then runs `npm run seed:remote` to publish the starter packs to the live
-library. Manual workflow runs also reseed, so they can retry a failed seed.
+CI validates the release and publishes a Worker version. Prepare data locally
+before the first release and whenever migrations, starter packs, pack parsing,
+target resources or staff settings change.
+
+1. Use a clean, trusted release checkout in `apps/community`. Run `npm ci`,
+   `npm run i18n:check`, `npm run typecheck`, `npm test` and `npm run test:browser`.
+   Sign in locally with Wrangler for the target account and with GitHub CLI
+   for environment variable updates. Check backups and follow the
+   [account cutover](accounts.md#rollout) before migration 0024.
+2. Stop any competing releases. Run `npm run data:canary` for the canary
+   checkout. The command verifies storage bindings, migration history and
+   staff MFA. It marks the environment pending, applies D1 migrations,
+   seeds packs in R2 and D1, then records the matching data revision.
+3. Push the release to `dev` or start a fresh canary workflow on that branch.
+   Verify account flows on canary before repeating the preparation with
+   `npm run data:production` from the production checkout and releasing on
+   `master`. A code-only release reuses the matching data revision.
+
+If preparation fails, inspect D1 and the seed output, fix the cause and
+repeat the same command. Never set the data revision by hand. Dispatching
+a workflow cannot repair data or retry a seed.
+
 Configure separate [environment credentials](../../../docs/deployment.md#workflow-secrets).

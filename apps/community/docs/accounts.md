@@ -182,11 +182,10 @@ email delivery and Turnstile. Roll forward on failure. Restoring a database
 requires [invalidating old access](backups.md) before serving traffic.
 
 
-1. Apply D1 migrations `0012_local_accounts.sql`,
-   `0013_totp_and_support_recovery.sql` and `0014_account_connections.sql` **before deploying this code**:
-   `npm run migrate:remote`. The updated provider and desktop login code uses
-   the new schema even while local signup is disabled. Take the normal database
-   backup before migration and verify on staging first.
+1. Use the [local release steps](development.md#deploying) for each environment.
+   Prepare canary with `npm run data:canary` and verify it before running
+   `npm run data:production`. Provider and desktop login require the current
+   schema even when local signup is disabled.
 2. Use a paid Workers plan with the configured 30,000 ms CPU allowance. Benchmark
    representative logins under load and monitor CPU, memory and 503s; do not
    lower scrypt parameters to fit the free plan. D1 rate limits are application
