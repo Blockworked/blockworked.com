@@ -98,7 +98,7 @@ test("Connected agents preview, apply, undo, save and revoke in account Studio",
   const score = (n) => dialog.getByText("Test Score " + n, { exact: true });
   await score(0).waitFor({ timeout: 20000 });
   assert.equal(await dialog.locator("iframe").getAttribute("sandbox"), "allow-scripts");
-  await dialog.locator("canvas").focus();
+  await dialog.getByLabel("Playing project").focus();
   await page.keyboard.down("ArrowRight");
   await score(1).waitFor();
   await page.keyboard.up("ArrowRight");
@@ -248,7 +248,7 @@ test("Studio chat consents inline, stages via MCP and keeps Apply undoable", asy
   await click("Allow for 15 minutes");
   const dialog = page.locator("#agents");
   await dialog.getByText("Chat Score 0", { exact: true }).waitFor({ timeout: 15000 });
-  await dialog.locator("canvas").focus();
+  await dialog.getByLabel("Playing project").focus();
   await page.keyboard.down("ArrowRight");
   await dialog.getByText("Chat Score 5", { exact: true }).waitFor();
   await page.keyboard.up("ArrowRight");
