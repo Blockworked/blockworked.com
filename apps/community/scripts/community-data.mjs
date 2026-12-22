@@ -55,6 +55,21 @@ function run(command, args, capture = false) {
   return execFileSync(command, args, { encoding: 'utf8', stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit' });
 }
 
+export function checkStaff(target, query, invalidatesSessions) {
+  const [staff] = query(`SELECT count(*) AS active,
+    sum(factors = 0) AS missing, sum(factors = 1 AND NOT has_codes) AS no_backup
+    FROM (
+      SELECT (SELECT count(*) FROM passkeys WHERE user_id=u.id)
+        + EXISTS(SELECT 1 FROM totp_credentials WHERE user_id=u.id) AS factors,
+        EXISTS(SELECT 1 FROM backup_codes WHERE user_id=u.id) AS has_codes
+      FROM users u WHERE banned=0 AND deactivated_at=0 AND deleted_at=0 AND id IN ('${target.staff.join("','")}')
+    )`);
+  if (!staff?.active || staff.missing !== 0)
+    throw new Error('Staff MFA is incomplete: enroll a passkey or authenticator on the target site before migrating.');
+  if (invalidatesSessions && staff.no_backup !== 0)
+    throw new Error('Missing staff recovery method: add another factor or save backup codes before migration 0024.');
+}
+
 export function prepare(target, execute = run, env = process.env) {
   if (env.GITHUB_ACTIONS || env.CI)
     throw new Error('Remote data preparation is local only: use your own Wrangler login.');
@@ -73,12 +88,7 @@ export function prepare(target, execute = run, env = process.env) {
   const applied = history();
   if (JSON.stringify(applied) !== JSON.stringify(migrations().slice(0, applied.length)))
     throw new Error('Unexpected migration history: reconcile the database and checkout before continuing.');
-  const [staff] = query(`SELECT count(*) AS active,
-    sum(CASE WHEN NOT EXISTS (SELECT 1 FROM passkeys WHERE user_id=u.id)
-      AND NOT EXISTS (SELECT 1 FROM totp_credentials WHERE user_id=u.id) THEN 1 ELSE 0 END) AS missing
-    FROM users u WHERE banned=0 AND deactivated_at=0 AND deleted_at=0 AND id IN ('${target.staff.join("','")}')`);
-  if (!staff?.active || staff.missing !== 0)
-    throw new Error('Staff MFA is incomplete: enroll a passkey or authenticator on the target site before migrating.');
+  checkStaff(target, query, !applied.includes('0024_session_boundaries.sql'));
   execute(process.execPath, ['scripts/i18n.mjs', 'compile']);
   execute(wrangler, ['d1', 'migrations', 'list', ...args]);
   // Invalidate the old receipt before any writes, including a partial seed.
