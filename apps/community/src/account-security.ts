@@ -1,4 +1,5 @@
 // Shared authentication primitives. No secrets are kept in Worker memory between requests.
+import { destination } from './service-login.ts';
 import { tp } from './i18n.ts';
 import { scryptAsync } from '@noble/hashes/scrypt.js';
 import { cookie, cookies, hash, randomToken, safeNext, sessionCookies, type User } from './auth.ts';
@@ -81,6 +82,7 @@ export async function issueSession(env: Env, id: string, authVersion: number, st
   }
   const token = randomToken();
   const now = Date.now();
+  if (strength === 'recovery') next = '/account/security';
   const target = new URL(safeNext(next, env), env.SITE_URL);
   let unlock = target.origin === new URL(env.SITE_URL).origin && target.pathname === '/account/security' ? (unlockedAt ?? now) : 0;
   if (target.pathname === '/account/unlock/complete') {
@@ -91,9 +93,9 @@ export async function issueSession(env: Env, id: string, authVersion: number, st
   }
   const result = await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, expires_at, created_at, auth_strength, security_unlocked_at, security_last_used_at)
     SELECT ?, id, ?, ?, ?, ?, ? FROM users WHERE id = ? AND auth_version = ? AND banned = 0 AND deactivated_at = 0 AND deleted_at = 0`)
-    .bind(await hash(token), now + 30 * 86400_000, now, strength, unlock, unlock ? now : 0, id, authVersion).run();
+    .bind(await hash(token), now + 30 * 86400_000, unlockedAt ?? now, strength, unlock, unlock ? now : 0, id, authVersion).run();
   if (result.meta.changes !== 1) return new Response(tp('Sign-in expired. Try again.'), { status: 401 });
-  const headers = new Headers({ Location: safeNext(next, env), 'Cache-Control': 'no-store' });
+  const headers = new Headers({ Location: destination(env,next), 'Cache-Control': 'no-store' });
   for (const c of sessionCookies(env, token, 30 * 86400)) headers.append('Set-Cookie', c);
   headers.append('Set-Cookie', flowCookie('', 0));
   headers.append('Set-Cookie', flowCookie('', 0, '__Host-passkey-flow'));
@@ -113,7 +115,9 @@ export const SECURITY_MAX_MS = 60 * 60_000;
 export interface SecuritySession { token_hash: string; auth_version: number; auth_strength: string; security_unlocked_at: number }
 export async function securitySession(req: Request, env: Env, user: User, requireMfa = false): Promise<SecuritySession | null> {
   const now = Date.now();
-  for (const token of cookies(req, 'session').slice(0, 2)) {
+  if (user.auth_strength === 'recovery' && !['/account/security','/account/revoke','/account/device/revoke','/account/totp/setup','/account/totp/confirm',
+    '/auth/passkey/register-options','/auth/passkey/register-verify'].includes(new URL(req.url).pathname)) return null;
+  for (const token of cookies(req, '__Host-session').slice(0, 2)) {
     const row = await env.DB.prepare(`UPDATE sessions SET security_last_used_at = ? WHERE token_hash = ? AND user_id = ? AND kind = 'web'
       AND expires_at > ? AND security_unlocked_at > ? AND security_last_used_at > ?
       AND EXISTS (SELECT 1 FROM users WHERE id = sessions.user_id AND banned = 0 AND deactivated_at = 0 AND deleted_at = 0)
@@ -188,9 +192,11 @@ export async function replacePassword(env: Env, flow: Flow, encoded: string): Pr
   const results = await env.DB.batch([
     env.DB.prepare(`UPDATE email_credentials SET password_hash = ? WHERE user_id = ? AND ${exists} AND EXISTS (SELECT 1 FROM users WHERE id = ? AND auth_version = ? AND banned = 0)`)
       .bind(encoded, flow.user_id, flow.token_hash, now, flow.user_id, flow.auth_version),
+    env.DB.prepare(`INSERT INTO account_security_events(user_id,action,created_at) SELECT ?, 'password_changed', ? WHERE ${exists}`).bind(flow.user_id,now,flow.token_hash,now),
     env.DB.prepare(`UPDATE users SET auth_version = auth_version + 1 WHERE id = ? AND ${exists}`).bind(flow.user_id, flow.token_hash, now),
     env.DB.prepare(`DELETE FROM sessions WHERE user_id = ? AND ${exists}`).bind(flow.user_id, flow.token_hash, now),
     env.DB.prepare(`DELETE FROM app_codes WHERE user_id = ? AND ${exists}`).bind(flow.user_id, flow.token_hash, now),
+    env.DB.prepare(`DELETE FROM email_changes WHERE user_id = ? AND ${exists}`).bind(flow.user_id, flow.token_hash, now),
     env.DB.prepare(`DELETE FROM auth_flows WHERE user_id = ? AND ${exists}`).bind(flow.user_id, flow.token_hash, now),
   ]);
   return results[0].meta.changes === 1;

@@ -143,7 +143,7 @@ export function filterPacks<T extends ListedPack>(packs: T[], f: Filters): T[] {
       if (!score) return false;
       if (f.official && p.owner_id !== OFFICIAL_OWNER) return false;
       if (f.uses === "none") return caps.length === 0;
-      if (f.uses === "safe") return !caps.some((c) => risky.has(c));
+      if (f.uses === "safe") return caps.every(c => !risky.has(c) && CAPABILITIES.some(([known]) => known === c));
       return !f.uses || caps.includes(f.uses);
     });
   const byName = (a: { p: T }, b: { p: T }) => a.p.name.localeCompare(b.p.name, "en", { sensitivity: "base" });
@@ -195,8 +195,8 @@ function select(name: string, current: string, options: readonly (readonly [stri
 function packFilters(f: Filters): string {
   const uses: [string, string][] = [
     ["", tp("Any permissions")],
-    ["none", tp("Needs no permissions")],
-    ["safe", tp("Nothing risky")],
+    ["none", tp("No known permissions")],
+    ["safe", tp("No known risky permissions")],
     ...CAPABILITIES.map(([k, label]): [string, string] => [k, label]),
   ];
   return `<div class="filter-row">

@@ -3,7 +3,7 @@ main = "src/index.ts"
 compatibility_date = "2026-10-01"
 # AsyncLocalStorage carries each request's language (src/i18n.ts).
 compatibility_flags = ["nodejs_als"]
-# Blockworked domains share account cookies; OAuth callbacks stay on the community host.
+# Community holds the browser session and grants host-specific access.
 workers_dev = false
 routes = [
   { pattern = "community.blockworked.com", custom_domain = true },
@@ -40,11 +40,17 @@ SUPPORT_FROM = "support@blockworked.com"
 SUPPORT_NOTIFY = "ethan@blockworked.com"
 # Account ids who answer tickets besides ADMINS, comma-separated.
 SUPPORT_STAFF = ""
-# Sign-in cookies cover support.blockworked.com too.
+# Expire legacy cookies on the former shared domain.
 COOKIE_DOMAIN = "blockworked.com"
 # Cloudflare Turnstile's public site key; with the TURNSTILE_SECRET secret it turns the check on (docs/moderation.md).
+REQUIRE_TURNSTILE = "true"
 TURNSTILE_SITE_KEY = "0x4AAAAAAGGtFlAfqmSw4b2L"
 PLUGIN_PUBLISH_ENABLED = "true"
+
+[[ratelimits]]
+name = "AUTH_LIMIT"
+namespace_id = "31415928"
+simple = { limit = 30, period = 60 }
 
 [[d1_databases]]
 binding = "DB"
@@ -83,6 +89,9 @@ workers_dev = false
 routes = [{ pattern = "community.canary.blockworked.com", custom_domain = true }]
 
 [env.canary.vars]
+CANARY_MAIL_LIMIT = "50"
+REQUIRE_TURNSTILE = "false"
+TURNSTILE_SITE_KEY = ""
 LOOM_URL = "https://loom.canary.blockworked.com"
 TRANSLATE_URL = "https://translate.blockworked.com"
 WEBLATE_URL = "https://weblate.blockworked.com"
@@ -105,6 +114,11 @@ COOKIE_DOMAIN = "canary.blockworked.com"
 MACRO_PUBLISH_ENABLED = "true"
 MODEL_PUBLISH_ENABLED = "true"
 PLUGIN_PUBLISH_ENABLED = "true"
+
+[[env.canary.ratelimits]]
+name = "AUTH_LIMIT"
+namespace_id = "31415929"
+simple = { limit = 20, period = 60 }
 
 [[env.canary.d1_databases]]
 binding = "DB"

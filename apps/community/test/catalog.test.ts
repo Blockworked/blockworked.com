@@ -23,7 +23,7 @@ test("catalog publishing and exact downloads coexist with installed pack clients
       rootPath: build, modulesRoot: build, modules: [{ type: "ESModule", path: join(build, "index.js") }],
       compatibilityDate: "2026-10-01", compatibilityFlags: ["nodejs_als"],
       d1Databases: ["DB"], r2Buckets: ["PACKS"],
-      bindings: { SITE_URL: "http://localhost", ADMINS: "local:staff,local:staff2", LIBRARY_NAME: "Fixture library", MACRO_PUBLISH_ENABLED: "true", MODEL_PUBLISH_ENABLED: "true" },
+      bindings: { IP_HASH_KEY: "fixture", SITE_URL: "http://localhost", ADMINS: "local:staff,local:staff2", LIBRARY_NAME: "Fixture library", MACRO_PUBLISH_ENABLED: "true", MODEL_PUBLISH_ENABLED: "true" },
       outboundService: () => new Response("Unexpected outbound request", { status: 502 }),
     };
     mf = new Miniflare(convertV4MiniflareOptions(opts));
@@ -48,7 +48,7 @@ test("catalog publishing and exact downloads coexist with installed pack clients
     const now = Date.now();
     for (const [id, name, publicId] of [["staff", "Fixture staff", "staff"], ["staff2", "Other staff", "other_staff"], ["member", "Fixture member", "fixture_member"], ["other", "Other member", "other_member"]]) {
       await db.prepare("INSERT INTO users (id, name, public_id, created_at) VALUES (?, ?, ?, ?)").bind(`local:${id}`, name, publicId, now - 7 * 86400_000).run();
-      await db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
+      await db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, auth_strength, created_at) VALUES (?, ?, ?, 'strong', unixepoch()*1000)")
         .bind(hash(`fixture-${id}`), `local:${id}`, now + 60_000).run();
     }
     for (const pack of packIndex.packs) {
@@ -84,7 +84,7 @@ test("catalog publishing and exact downloads coexist with installed pack clients
       form.append("slug", slug);
       form.append("version", version);
       form.append("macro", new Blob([bytes]), "fixture.macro");
-      return send("/admin/macros/publish", form, { Cookie: `session=${cookie}`, Origin: source });
+      return send("/admin/macros/publish", form, { Cookie: `__Host-session=${cookie}`, Origin: source });
     };
     assert.equal((await post(fixture, undefined, "fixture-member")).status, 404);
     assert.equal((await post(fixture, undefined, undefined, "https://elsewhere.invalid")).status, 403);
@@ -139,7 +139,7 @@ test("catalog publishing and exact downloads coexist with installed pack clients
       const values = { slug: "front-doors", version: "1.0.0", name: "Front doors", description: "Finds doors <fast>", labels: "door, exit sign", input_size: "320", ...fields };
       for (const [key, value] of Object.entries(values)) form.append(key, value);
       form.append("model", new Blob([bytes]), "fixture.onnx");
-      return send("/admin/models/publish", form, { Cookie: `session=${cookie}`, Origin: origin });
+      return send("/admin/models/publish", form, { Cookie: `__Host-session=${cookie}`, Origin: origin });
     };
     assert.equal((await postModel(onnx, {}, "fixture-member")).status, 404);
     assert.equal((await postModel(Buffer.from("not a model at all, just text"))).status, 400);
@@ -176,7 +176,7 @@ test("catalog publishing and exact downloads coexist with installed pack clients
     }
 
     await t.test("members submit macros and models for private review", async () => {
-      const session = (id: string) => ({ Cookie: `session=fixture-${id}` });
+      const session = (id: string) => ({ Cookie: `__Host-session=fixture-${id}` });
       const read = (path: string, id: string) => mf!.dispatchFetch(origin + path, { headers: session(id), redirect: "manual" });
       const submit = (kind: "macro" | "model", slug: string, id = "member", version = "1.0.0", headers = {}) => {
         const form = new FormData();
@@ -286,7 +286,7 @@ test("catalog publishing and exact downloads coexist with installed pack clients
 
       const network = "192.0.2.50";
       await db.prepare("INSERT INTO blocklist(kind, value, created_at) VALUES ('ip', ?, ?)")
-        .bind(hash(`ip::${network}`).slice(0, 32), now).run();
+        .bind(hash(`ip:fixture:${network}`).slice(0, 32), now).run();
       assert.equal((await submit("model", "blocked-model", "member", "1.0.0", { "CF-Connecting-IP": network })).status, 403);
     });
 

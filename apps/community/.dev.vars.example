@@ -10,7 +10,10 @@ GITHUB_CLIENT_ID=
 GITHUB_CLIENT_SECRET=
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
-# Optional; without it ticket mail is only logged.
+# Local test setup. Use an independent random network hash key.
+IP_HASH_KEY=
+REQUIRE_TURNSTILE=false
+# Optional. Without it ticket mail is disabled.
 SMTP2GO_API_KEY=
 
 # Optional staff notifications for pack uploads, tickets and requester replies.

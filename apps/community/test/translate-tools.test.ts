@@ -9,7 +9,7 @@ import { CATALOGS } from '../src/locales.generated.ts';
 import type { User } from '../src/auth.ts';
 
 const user: User = {id:'local:translator-1',name:'Translator One',avatar:'',banned:0};
-const admin: User = {id:'github:1',name:'Admin',avatar:'',banned:0};
+const admin: User = {id:'github:1',name:'Admin',avatar:'',banned:0,auth_strength:'strong',created_at:Date.now()};
 const fr = {code:'fr',name:'French',direction:'ltr',plural:{number:2,formula:'n > 1'}};
 const API = 'https://weblate.example.com';
 

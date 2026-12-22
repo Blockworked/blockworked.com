@@ -1,4 +1,4 @@
-// Provider sign-in and shared cookie sessions backed by D1.
+// Provider sign-in and host-only sessions backed by D1.
 
 import type { Env } from "./index.ts";
 
@@ -7,9 +7,14 @@ export interface User {
   name: string;
   avatar: string;
   banned: number;
+  auth_strength?: string;
+  created_at?: number;
+  auth_version?: number;
 }
 
-const SESSION_DAYS = 30;
+export const SESSION = '__Host-session';
+export const SERVICE = '__Host-service';
+export const STAFF_WINDOW = 60 * 60_000;
 export const PROVIDERS = { github: "GitHub", google: "Google" } as const;
 export type Provider = keyof typeof PROVIDERS;
 
@@ -27,7 +32,7 @@ export function cookie(req: Request, name: string): string | null {
   return cookies(req, name)[0] ?? null;
 }
 
-/** Every value sent under a name: a host-only and a domain-wide session can both arrive. */
+/** Collect all values so ambiguous sessions can be rejected. */
 export function cookies(req: Request, name: string): string[] {
   const found: string[] = [];
   for (const part of (req.headers.get("Cookie") ?? "").split(";")) {
@@ -41,16 +46,27 @@ function setCookie(name: string, value: string, maxAge: number, path = "/", doma
   return `${name}=${value}; Path=${path}; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax${domain ? `; Domain=${domain}` : ""}`;
 }
 
-/** The session cookie, shared with the helpdesk's host when COOKIE_DOMAIN is set.
- *  Also clears the host-only one older sign-ins left, so only one is ever sent. */
-export function sessionCookies(env: Env, token: string, maxAge: number): string[] {
-  const out = [setCookie("session", token, maxAge, "/", env.COOKIE_DOMAIN ?? "")];
-  if (env.COOKIE_DOMAIN) out.unshift(setCookie("session", "", 0));
-  return out;
+export function sessionCookies(_env: Env, token: string, maxAge: number): string[] {
+  return [setCookie(SESSION, token, maxAge)];
+}
+
+export function retireSharedCookie(req: Request, env: Env, headers: Headers): void {
+  if (!env.COOKIE_DOMAIN || !cookie(req, 'session')) return;
+  for (const name of ['sd', 'session']) headers.append('Set-Cookie', setCookie(name, '', 0, '/', env.COOKIE_DOMAIN));
+  headers.append('Set-Cookie', setCookie('session', '', 0));
+}
+
+export function adminRole(env: Env, user: Pick<User, 'id'> | null): boolean {
+  return !!user && env.ADMINS.split(',').map(s => s.trim()).includes(user.id);
+}
+
+export function recentMfa(user: User | null): boolean {
+  return !!user && !user.banned && ['strong','totp'].includes(user.auth_strength ?? '') &&
+    (user.created_at ?? 0) > Date.now() - STAFF_WINDOW;
 }
 
 export function isAdmin(env: Env, user: User | null): boolean {
-  return !!user && env.ADMINS.split(",").map((s) => s.trim()).includes(user.id);
+  return adminRole(env, user) && recentMfa(user);
 }
 
 /**
@@ -70,16 +86,17 @@ export function isReservedName(name: string): boolean {
 }
 
 export async function currentUser(req: Request, env: Env): Promise<User | null> {
-  for (const token of cookies(req, "session").slice(0, 2)) {
-    const user = await env.DB.prepare(
-      "SELECT u.id, u.name, u.avatar, u.banned FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND s.kind = 'web' AND u.deactivated_at = 0 AND u.deleted_at = 0",
-    )
-      .bind(await hash(token), Date.now())
-      .first<User>();
-    // Sessions from before the name was reserved stop working.
-    if (user && !user.banned) return isReservedName(user.name) && !isAdmin(env, user) ? null : user;
-  }
-  return null;
+  const origin = new URL(req.url).origin;
+  const service = origin !== new URL(env.SITE_URL).origin;
+  const values = cookies(req, service ? SERVICE : SESSION);
+  if (values.length !== 1 || !values[0]) return null;
+  const now = Date.now(), digest = await hash(values[0]);
+  const user = await env.DB.prepare(`SELECT u.id,u.name,u.avatar,u.banned,u.auth_version,s.auth_strength,s.created_at
+    FROM sessions s JOIN users u ON u.id=s.user_id
+    WHERE s.kind='web' AND s.expires_at>? AND u.deactivated_at=0 AND u.deleted_at=0 AND u.banned=0
+    AND s.token_hash=${service ? '(SELECT parent FROM service_sessions WHERE token_hash=? AND audience=? AND expires_at>?)' : '?'}`)
+    .bind(now, digest, ...(service ? [origin,now] : [])).first<User>();
+  return user && (!isReservedName(user.name) || adminRole(env,user)) ? user : null;
 }
 
 /** Only configured origins can receive a Loom sign-in. Allow HTTP on local development hosts. */
@@ -116,25 +133,18 @@ export function safeNext(next: string | null, env?: Pick<Env, "SUPPORT_URL" | "T
   return "/";
 }
 
-/**
- * Sign-ins from before COOKIE_DOMAIN have a host-only cookie the helpdesk never
- * sees. Re-issues it domain-wide once, marked by the "sd" cookie.
- */
-export function shareSession(req: Request, env: Env, headers: Headers): void {
-  // Canary started with domain cookies and can also receive the parent production cookie.
-  if (!env.COOKIE_DOMAIN || env.COOKIE_DOMAIN === "canary.blockworked.com" || cookie(req, "sd")) return;
-  const found = cookies(req, "session");
-  if (found.length !== 1 || !found[0]) return;
-  for (const c of sessionCookies(env, found[0], SESSION_DAYS * 86400)) headers.append("Set-Cookie", c);
-  headers.append("Set-Cookie", setCookie("sd", "1", SESSION_DAYS * 86400, "/", env.COOKIE_DOMAIN));
-}
-
 export async function logout(req: Request, env: Env, to = "/"): Promise<Response> {
-  for (const token of cookies(req, "session").slice(0, 2)) {
-    await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await hash(token)).run();
+  const origin = new URL(req.url).origin;
+  const service = origin !== new URL(env.SITE_URL).origin;
+  const name = service ? SERVICE : SESSION;
+  const digest = await hash(cookie(req,name) ?? '');
+  if (service) {
+    await env.DB.prepare('DELETE FROM sessions WHERE token_hash IN (SELECT parent FROM service_sessions WHERE token_hash=? AND audience=? AND expires_at>?)')
+      .bind(digest,origin,Date.now()).run();
+  } else {
+    await env.DB.prepare("DELETE FROM sessions WHERE token_hash=? AND kind='web'").bind(digest).run();
   }
-  const headers = new Headers({ Location: to });
-  headers.append("Set-Cookie", setCookie("session", "", 0));
-  if (env.COOKIE_DOMAIN) headers.append("Set-Cookie", setCookie("session", "", 0, "/", env.COOKIE_DOMAIN));
+  const headers = new Headers({ Location: to, 'Cache-Control':'no-store' });
+  headers.append('Set-Cookie', setCookie(name, '', 0));
   return new Response(null, { status: 303, headers });
 }

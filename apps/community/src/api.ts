@@ -6,7 +6,7 @@ import { deployPlugin } from "./catalog-publishing.ts";
 // (a loopback redirect with PKCE), then JSON over a bearer token for pack
 // pages, comments, the signed-in account's packs and uploads.
 
-import { cookies, hash, isAdmin, isReservedName, randomToken, type User } from "./auth.ts";
+import { cookies, hash, adminRole, isReservedName, randomToken, type User } from "./auth.ts";
 import type { Env } from "./index.ts";
 import { esc, page } from "./pages.ts";
 import { OFFICIAL_OWNER, readPack, sha256Hex, stampPack, type PackMeta } from "./packs.ts";
@@ -14,7 +14,11 @@ import { listedPack, withBlockViews } from "./browse.ts";
 import { report, screen } from "./moderation.ts";
 import { addComment, canDelete, listComments, removeComment } from "./comments.ts";
 
-const APP_SESSION_DAYS = 365;
+import { notify as accountNotice } from './account-mail.ts';
+
+const ACCESS_SECONDS = 900;
+const REFRESH_DAYS = 30;
+const CONSENT_AGE = 10 * 60_000;
 const CODE_MINUTES = 5;
 
 export function json(value: unknown, status = 200): Response {
@@ -35,7 +39,7 @@ export async function bearerUser(req: Request, env: Env): Promise<User | null> {
   )
     .bind(await hash(m[1]), Date.now())
     .first<User>();
-  return user && (user.banned || (isReservedName(user.name) && !isAdmin(env, user))) ? null : user;
+  return user && (user.banned || (isReservedName(user.name) && !adminRole(env, user))) ? null : user;
 }
 
 // Sign-in
@@ -68,7 +72,7 @@ function loopback(ask: LoginAsk, query: Record<string, string>): string {
 export function appLoginPage(user: User | null, url: URL): Response {
   const ask = readLoginAsk(url.searchParams);
   if (!ask) return page(tp("Sign in to Blockwork"), user, false, `<h1>Sign in to Blockwork</h1><p>That sign-in link isn't right. Start again from Blockwork.</p>`, 400);
-  if (!user) {
+  if (!user || user.auth_strength === "recovery" || (user.created_at ?? 0) <= Date.now() - CONSENT_AGE) {
     return new Response(null, { status: 302, headers: { Location: `/login?next=${encodeURIComponent(url.pathname + url.search)}` } });
   }
   const hidden = Object.entries({ port: String(ask.port), state: ask.state, challenge: ask.challenge, label: ask.label })
@@ -96,11 +100,11 @@ export async function appLoginConfirm(req: Request, env: Env, user: User | null)
   if (!ask) return page(tp("Sign in to Blockwork"), user, false, `<h1>Sign in to Blockwork</h1><p>That sign-in link isn't right. Start again from Blockwork.</p>`, 400);
   if (!user) return new Response(null, { status: 303, headers: { Location: "/login" } });
   const code = randomToken();
-  const sessionHashes = await Promise.all(cookies(req, "session").slice(0, 2).map(hash));
+  const sessionHashes = await Promise.all(cookies(req, "__Host-session").slice(0, 2).map(hash));
   const result = await env.DB.prepare(`INSERT INTO app_codes (code_hash, user_id, challenge, label, expires_at, auth_version)
     SELECT ?, u.id, ?, ?, ?, u.auth_version FROM users u WHERE u.id = ? AND u.banned = 0 AND u.deactivated_at = 0 AND u.deleted_at = 0
-    AND EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.kind = 'web' AND s.expires_at > ? AND s.token_hash IN (?, ?))`)
-    .bind(await hash(code), ask.challenge, ask.label, Date.now() + CODE_MINUTES * 60_000, user.id, Date.now(), sessionHashes[0] ?? "", sessionHashes[1] ?? "").run();
+    AND EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.kind = 'web' AND s.auth_strength IN ('primary','strong','totp') AND s.created_at > ? AND s.expires_at > ? AND s.token_hash IN (?, ?))`)
+    .bind(await hash(code), ask.challenge, ask.label, Date.now() + CODE_MINUTES * 60_000, user.id, Date.now()-CONSENT_AGE, Date.now(), sessionHashes[0] ?? "", sessionHashes[1] ?? "").run();
   if (result.meta.changes !== 1) return new Response(null, {status: 303, headers: {Location: "/login"}});
   return new Response(null, { status: 303, headers: { Location: loopback(ask, { code }) } });
 }
@@ -135,7 +139,7 @@ async function profile(env: Env, user: User) {
 
 /** POST /api/v1/app/token: swaps the code and verifier for a token. */
 async function token(req: Request, env: Env): Promise<Response> {
-  const { code, verifier } = await body(req);
+  const { code, verifier, rotate } = await body(req);
   if (typeof code !== "string" || typeof verifier !== "string" || !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) {
     return fail("That sign-in didn't work. Try again.");
   }
@@ -147,13 +151,32 @@ async function token(req: Request, env: Env): Promise<Response> {
   }
   const user = await env.DB.prepare("SELECT id, name, avatar, banned FROM users WHERE id = ?").bind(row.user_id).first<User>();
   if (!user || user.banned) return fail("That sign-in didn't work. Try again.");
-  const secret = randomToken();
-  const now = Date.now();
-  const result = await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, expires_at, kind, label, created_at)
-    SELECT ?, id, ?, 'app', ?, ? FROM users WHERE id = ? AND auth_version = ? AND banned = 0 AND deactivated_at = 0 AND deleted_at = 0`)
-    .bind(await hash(secret), now + APP_SESSION_DAYS * 86400_000, row.label, now, user.id, row.auth_version).run();
-  if (result.meta.changes !== 1) return fail("That sign-in didn't work. Try again.");
-  return json({ token: secret, user: await profile(env, user) });
+  const secret = randomToken(), device = crypto.randomUUID();
+  const now = Date.now(), rotating = rotate === true;
+  const refreshToken = rotating ? randomToken() : null;
+  const lifetime = rotating ? ACCESS_SECONDS : 86400;
+  const result = await env.DB.prepare(`INSERT INTO sessions
+    (token_hash,user_id,expires_at,kind,label,created_at,device_id,refresh_hash,refresh_until,last_used)
+    SELECT ?,id,?,'app',?,?,?,?,?,? FROM users WHERE id=? AND auth_version=? AND banned=0 AND deactivated_at=0 AND deleted_at=0`)
+    .bind(await hash(secret),now+lifetime*1000,row.label,now,device,refreshToken && await hash(refreshToken),
+      rotating ? now+REFRESH_DAYS*86400_000 : 0,now,user.id,row.auth_version).run();
+  if (!result.meta.changes) return fail("That sign-in didn't work. Try again.");
+  await env.DB.prepare("INSERT INTO account_security_events(user_id,action,created_at) VALUES (?,'device_added',?)").bind(user.id,now).run();
+  await accountNotice(env,user.id,"A new Blockwork app connected to your account. Review connected devices in Account security.");
+  return json({token:secret,refresh_token:refreshToken,expires_in:lifetime,user:await profile(env,user)});
+}
+
+async function refresh(req:Request,env:Env):Promise<Response> {
+  const {refresh_token} = await body(req);
+  if (typeof refresh_token !== 'string' || !/^[\w-]{43}$/.test(refresh_token)) return fail('Session expired: sign in again.',401);
+  const access=randomToken(), next=randomToken(), now=Date.now();
+  const row=await env.DB.prepare(`UPDATE sessions SET token_hash=?,refresh_hash=?,last_used=?,expires_at=min(refresh_until,?)
+    WHERE refresh_hash=? AND kind='app' AND refresh_until>? AND EXISTS (
+      SELECT 1 FROM users WHERE id=sessions.user_id AND banned=0 AND deactivated_at=0 AND deleted_at=0)
+    RETURNING expires_at`).bind(await hash(access),await hash(next),now,now+ACCESS_SECONDS*1000,await hash(refresh_token),now)
+    .first<{expires_at:number}>();
+  if (!row) return fail('Session expired: sign in again.',401);
+  return json({token:access,refresh_token:next,expires_in:Math.ceil((row.expires_at-now)/1000)});
 }
 
 // Uploads
@@ -340,12 +363,13 @@ async function upload(req: Request, env: Env, user: User): Promise<Response> {
 /** Everything under /api/v1/. Never reads the cookie, so other sites can't use it. */
 export async function api(req: Request, env: Env, path: string): Promise<Response> {
   const method = req.method;
+  if (method === "POST" && path === "/api/v1/app/refresh") return refresh(req,env);
   if (method === "POST" && path === "/api/v1/app/token") return token(req, env);
   if (method === "POST" && path === "/api/v1/catalog/plugins") return deployPlugin(req, env);
   // Blockloom sends these signed out: no account is tied to a crash.
   if (method === "POST" && path === "/api/v1/crash-reports") return acceptCrashReport(req, env);
   const user = await bearerUser(req, env);
-  const admin = isAdmin(env, user);
+  const admin = false;
   let m: RegExpMatchArray | null;
   if (method === "GET" && (m = path.match(/^\/api\/v1\/packs\/([^/]{1,400})$/))) {
     let id = "";

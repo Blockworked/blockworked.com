@@ -1,0 +1,74 @@
+name: Website canary
+
+# Builds `dev` against the canary Community site and serves it at canary.blockworked.com.
+on:
+  push:
+    branches: [dev]
+    paths:
+      - 'apps/website/**'
+      - '.github/workflows/website-canary.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: website-canary
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: apps/website
+
+jobs:
+  build:
+    # Turn on with the WEBSITE_CANARY_ENABLED repo variable.
+    if: github.repository == 'Blockworked/blockworked.com' && github.ref == 'refs/heads/dev' && vars.WEBSITE_CANARY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    env:
+      SITE_URL: https://canary.blockworked.com
+      PUBLIC_COMMUNITY_URL: https://community.canary.blockworked.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          package_json_file: apps/website/package.json
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/website/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      # The Qt/Wasm editor demo is built only for the real site; canary links to it there.
+      - run: pnpm run build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: canary-site
+          path: apps/website/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    needs: build
+    environment: community-canary
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: canary-site
+          path: apps/website/dist
+      - run: npm ci --ignore-scripts
+        working-directory: apps/community
+      - name: Deploy
+        run: ../community/node_modules/.bin/wrangler deploy --config wrangler.canary.toml
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WEBSITE_CANARY_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

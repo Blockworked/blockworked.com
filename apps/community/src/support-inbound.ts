@@ -41,7 +41,8 @@ export async function receiveEmail(message: InboundEmail, env: Env): Promise<voi
   if (!isEmail(from) || from === normalizeEmail(fromAddress(env))) return;
   // Blocked senders are dropped quietly; a bounce would only confirm the address works.
   if (await blockedAddress(env, from)) return;
-  const auth = senderCheck((name) => message.headers.get(name));
+  // The MX prepends its result. Headers.get would merge later sender-supplied fields.
+  const auth = senderCheck(name => parsed.headers.find(h=>h.key===name)?.value ?? null);
   const name = (parsed.from?.name ?? "").trim();
   const emailId = (parsed.messageId ?? "").trim() || null;
   // A resent message (a retry, or the same mail to two of our addresses) lands once.
@@ -57,10 +58,8 @@ export async function receiveEmail(message: InboundEmail, env: Env): Promise<voi
   const note = skipped ? `\n\n(${skipped} non-image attachment(s) not kept. Send PNG, JPEG, GIF or WebP images.)` : "";
 
   const ticket = await findTicket(env, from, parsed.inReplyTo ?? "", parsed.references ?? "", parsed.subject ?? "");
-  if (ticket) {
+  if (ticket && auth === "verified") {
     const body = tidy(stripQuoted(text)) || "(empty reply)";
-    // A forged reply can't add to someone's ticket.
-    if (auth === "forged") return;
     await addMessage(env, ticket, "requester", null, body + note, emailId, images);
     return;
   }
@@ -74,26 +73,24 @@ export async function receiveEmail(message: InboundEmail, env: Env): Promise<voi
   const body = tidy(text) || "(empty message)";
   await openTicket(env, {
     subject: cleanSubject(parsed.subject ?? ""), body: body + note, email: from, name, userId: null, emailId, images,
-    spam: auth === "forged" || flood,
+    spam: auth !== "verified" || flood,
     // Only a verified sender gets a receipt, so spoofed mail causes no backscatter.
-    receipt: auth !== "unverified",
+    receipt: auth === "verified",
   });
 }
 
 export type SenderCheck = "verified" | "unknown" | "unverified" | "forged";
 
-/**
- * What the receiving server's SPF, DKIM and DMARC checks said about the sender,
- * from Authentication-Results (or ARC-Authentication-Results) headers. Forged
- * when DMARC failed; unverified when neither SPF nor DKIM passed; unknown when
- * no results came with the message.
- */
+// Accept only the simple, unambiguous DMARC result emitted by Cloudflare MX.
 export function senderCheck(header: (name: string) => string | null): SenderCheck {
-  const results = [header("authentication-results"), header("arc-authentication-results")].filter(Boolean).join(";").toLowerCase();
-  if (!results) return "unknown";
-  const verdict = (method: string) => new RegExp(`\\b${method}=([a-z]+)`).exec(results)?.[1] ?? "none";
-  if (verdict("dmarc") === "fail") return "forged";
-  return verdict("spf") === "pass" || verdict("dkim") === "pass" ? "verified" : "unverified";
+  const value = header('authentication-results');
+  if (!value) return "unknown";
+  const [server,...parts] = value.toLowerCase().split(';').map(s=>s.trim());
+  if (server !== 'mx.cloudflare.net' || /[\\()"\r\n]/.test(value)) return "unverified";
+  const results = parts.filter(p=>/^dmarc\s*=/.test(p));
+  if (results.length !== 1) return "unverified";
+  if (/^dmarc\s*=\s*fail(?:\s|$)/.test(results[0])) return "forged";
+  return /^dmarc\s*=\s*pass(?:\s+[\w.-]+=[^\s;]+)*$/.test(results[0]) ? "verified" : "unverified";
 }
 
 /** The ticket an email answers: by the ids it replies to, else the [#n] in its subject. Only the requester's own address counts. */

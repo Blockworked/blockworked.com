@@ -48,13 +48,16 @@ function conflict() {
   fail(409, "This revision has changed. Download your work before reloading.");
 }
 const uuid = () => crypto.randomUUID();
+function urlCookieName(env) {
+  return env.SITE_URL.startsWith("http://127.0.0.1:") ? "session" : "__Host-service";
+}
 async function identity(req, env) {
   const cookies = (req.headers.get("cookie") || "")
     .split(";")
     .map((s) => s.trim())
-    .filter((s) => s.startsWith("session="))
+    .filter((s) => s.startsWith(urlCookieName(env) + "="))
     .join("; ");
-  const user = cookies ? await env.ACCOUNT.identify(cookies) : null;
+  const user = cookies ? await env.ACCOUNT.identify(cookies.replace(/^session=/, "__Host-service=")) : null;
   // Bind the same-origin request token to this exact signed-in session.
   const csrf = user ? await digest(JSON.stringify(["loom-csrf-v1", user.id, cookies])) : null;
   return { user, csrf };
@@ -709,6 +712,9 @@ export default {
     try {
       if (req.headers.has("authorization") && url.pathname !== "/mcp" && !allowed(req, url))
         fail(401, "Use a browser session for this request.");
+      if (url.pathname.startsWith("/auth/service/") && url.origin === env.SITE_URL && req.method === "GET") {
+        return env.ACCOUNT.exchange(new Request(url, {headers:{Cookie:req.headers.get("Cookie") || ""}}));
+      }
       const helpers = { identity, body, read, json, fail, missing, conflict, headers };
       if (enabled(env, url)) {
         const response = await desktopRoute(req, env, url, helpers);

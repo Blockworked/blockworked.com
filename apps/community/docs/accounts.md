@@ -26,7 +26,7 @@ session store are required.
   other sessions; removing the last enrolled factor is refused.
 - Add email credentials to an existing provider account through **Account
   security → Verify email**, while recently signed in. Finish verification in
-  the same account after authenticating again if necessary. Accounts never merge
+  the same unlocked browser session. If it expires, request a new link. Accounts never merge
   automatically based on email. An email already attached to another account
   cannot be linked; sign into that account instead.
 - Password reset links expire in 30 minutes and work once. Reset changes the
@@ -117,7 +117,8 @@ reset token, set a password, expose TOTP seeds/backup codes, remove MFA, or issu
 an impersonation session. Provider-only accounts must recover access with the
 provider until their owner adds a verified local email.
 
-A D1 audit records the actor, target, ticket, reason, action and timestamp. The
+D1 retains the actor, target, ticket, reason, action, time and outcome for
+one year. Provider acceptance does not establish inbox delivery. The
 recovery screen shows recent actions for that account. Rate limits protect the
 tools and email delivery. Session revocation notifies the verified owner and
 preserves every credential and MFA enrollment. Infrastructure administrators can
@@ -147,11 +148,18 @@ passkeys with a zero counter are supported. Private keys never reach the server.
 D1 stores only hashes of session tokens, email links, authentication-flow cookies
 and backup codes. Authentication mutations require the exact `SITE_URL` origin;
 the helpdesk cannot enroll credentials. Strict host-only, HttpOnly, Secure cookies
-bind WebAuthn/recovery ceremonies to the browser. Sessions retain the existing
-HttpOnly, Secure, SameSite=Lax shared-domain cookie so the helpdesk works.
-**Every sibling subdomain under `COOKIE_DOMAIN` remains inside that trust
-boundary**: avoid untrusted hosting or dangling DNS there. Host-only sessions and
-an explicit helpdesk SSO exchange would be a separate architecture change.
+bind WebAuthn and recovery ceremonies to the browser. Only Community receives
+`__Host-session` (Secure, HttpOnly, SameSite=Lax, up to 30 days). A service
+generates a browser nonce, and Community binds a single-use 60-second grant to
+its digest, that service and the current session. The service exchanges it for
+its own `__Host-service` cookie lasting at most one day. Logout revokes the
+parent and dependent sessions. `COOKIE_DOMAIN` only retires old cookies.
+
+Staff access requires a passkey or authenticator sign-in within the last hour.
+Sign in again to renew access. Staff recovery additionally requires an active
+settings unlock and a ticket filed while signed in to the target account.
+Recovery by backup code limits access to restoring a factor, reviewing access
+and revoking sessions. Sign in normally after replacing the lost factor.
 
 Shared, atomic D1 limits cover IPs, password addresses and mail requests. Generic
 signup/reset responses and background delivery avoid exposing whether an address
@@ -163,6 +171,16 @@ uses the helpdesk's development logging fallback. Hourly cleanup removes expired
 proofs, rate-limit buckets, sessions and app codes.
 
 ## Rollout
+
+Migration 0024 invalidates sessions, pending proofs, desktop codes and old
+ticket links. Verify staff MFA and a backup sign-in method first. Back up both
+databases and confirm recovery of the authenticator key independently. Stage
+the matching Community, private identity and Loom Workers together. Apply
+Community 0024 and Loom 0008 with sign-in traffic paused. Switch all affected
+Workers before reopening access. Recheck sign-in, recovery, logout, consent,
+email delivery and Turnstile. Roll forward on failure. Restoring a database
+requires [invalidating old access](backups.md) before serving traffic.
+
 
 1. Apply D1 migrations `0012_local_accounts.sql`,
    `0013_totp_and_support_recovery.sql` and `0014_account_connections.sql` **before deploying this code**:
@@ -187,7 +205,7 @@ proofs, rate-limit buckets, sessions and app codes.
    unreadable. A future rotation must re-encrypt stored seeds before removing the
    old key; changing the key alone will break app verification.
 5. Keep `SITE_URL` on its canonical HTTPS host; passkeys are scoped to that host.
-   Review the shared cookie-domain trust boundary. Exclude authentication URLs,
+   Verify separate host-only cookies and logout on every connected host. Exclude authentication URLs,
    query tokens, cookies, passwords and request bodies from access/error logs and
    analytics. No reset/verification redirect is derived from a request Host header.
 6. Set `LOCAL_AUTH_ENABLED = "true"`, deploy, then test signup, verification,
@@ -267,7 +285,7 @@ the credential generation and issues a fresh session. It cannot bypass bans.
 Deletion removes email/password credentials, OAuth identities, passkeys, TOTP,
 backup codes, profile pictures and personal profile fields. It removes comment
 text, unlists packs, redacts owned support ticket contents and contact details,
-rotates ticket access keys and queues attachment removal from R2. Failed R2
+invalidates ticket access and queues attachment removal from R2. Failed R2
 cleanup retries hourly. An internal tombstone preserves ownership and audit
 references; deletion cannot restore sign-in or reassign old packs via OAuth.
 Published pack files and existing downloads/backups are not recalled. Minimal

@@ -1,12 +1,20 @@
 # Blockwork service backups
 
-Encrypted off-site backups are installed on `treetrain1@treetrain1-cachyos`.
+Mail now runs on Stalwart with Bulwark webmail. The checked-in capture and
+restore scripts describe the previous Mailcow installation. Verify the live
+timers, manifest and contents independently. A Mailcow archive does not
+establish coverage of Stalwart. Back up Stalwart configuration, data and
+blob stores together, plus Bulwark configuration, routing and required keys.
+Restore to a matching isolated version with outbound delivery disabled and
+verify test mailboxes and attachments before reopening mail.
+
+The original encrypted off-site backups ran on `treetrain1@treetrain1-cachyos`.
 The destination is the private Cloudflare R2 bucket `blockwork-server-backups`
 in account `02bbf53523ab2217dade43c8aad5e4b7`. These are full snapshots,
 encrypted with GnuPG AES256 before upload. A separate provider would also
 protect against losing access to the Cloudflare account.
 
-## Schedule and operation
+## Original schedule and operation
 
 - Nightly at 03:30 America/Chicago, with up to ten minutes of random delay.
 - Sundays at 05:00 America/Chicago: download, decrypt, check file checksums
@@ -36,7 +44,12 @@ alerts are not configured.** An external monitor should alert after 26 hours
 without a remote success heartbeat, through a channel independent of this PC
 and Blockwork mail.
 
-## Coverage
+Run [the heartbeat check](../ops/backups/check-heartbeat.py) on a separate
+monitor with a read-only fetch of the private remote `last-success.json` on
+stdin. Alert independently on fetch failure, missing runs or nonzero exit.
+This repository does not provision the monitor or its notification channel.
+
+## Historical coverage
 
 | Service | Captured data |
 | --- | --- |
@@ -120,6 +133,15 @@ Weblate's database and data volume together. Recreate/import D1 from
 `community.sql`; use `objects.json` to map hashed local R2 filenames to original
 keys, content types and metadata. Restore Worker source, variables, secrets,
 routes, DNS, Email Routing, tunnel/injector configuration and ntfy as required.
+
+After applying migrations to an isolated restore, run
+[invalidate-restored-access.sql](../ops/backups/invalidate-restored-access.sql)
+on Community. This retires all sessions, old links and potentially spent backup
+codes. Verify recovery with a separate enrolled factor first. Purge Loom
+desktop and agent grants separately to avoid reusing an account generation.
+Reconcile credential changes, bans and deletions made since the snapshot.
+Test a controlled authenticator account with the independently recovered
+key. Issue new backup codes after sign-in.
 
 Keep outbound mail, public traffic, notifications and translation pushes disabled
 until recovery is verified. Automated tests cover archive recovery, database

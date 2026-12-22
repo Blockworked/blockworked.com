@@ -8,7 +8,9 @@ use blockwork_core::{
         types::{Axis, Direction, MacroButton, MacroKey},
         value::{Evaluated, ExtOperator, Op, Value, register_operators},
     },
-    macros::{BlockKind, Instruction, InstructionKind as K, Macro, Run, backend::InputBackend},
+    macros::{
+        BlockKind, Body, Instruction, InstructionKind as K, Macro, Run, backend::InputBackend,
+    },
 };
 use std::{
     collections::HashMap,
@@ -137,7 +139,7 @@ fn op(name: &str, args: Vec<Value>) -> Value {
 }
 // Adapt only native clipboard/window writes; leave all control flow, arithmetic,
 // text operations, parameter scopes and mouse dispatch to the actual runtime.
-fn adapt(body: &mut Vec<Instruction>) {
+fn adapt(body: &mut Body) {
     for i in body {
         for b in 0..2 {
             if let Some(body) = i.kind.body_mut(b) {
@@ -203,7 +205,7 @@ fn run(pack_id: &str, identifier: &str, args: Vec<Value>) -> HashMap<String, Eva
         }
     };
     for strand in &mut pack.content.graph.strands {
-        adapt(&mut strand.instructions);
+        adapt(&mut std::sync::Arc::make_mut(strand).instructions);
     }
     let mut mac = Macro::new(
         "test".into(),
@@ -212,11 +214,13 @@ fn run(pack_id: &str, identifier: &str, args: Vec<Value>) -> HashMap<String, Eva
             body: vec![
                 Instruction::new(body),
                 Instruction::new(K::SetVariable("ok".into(), Value::number(1.))),
-            ],
+            ]
+            .into(),
             catch_body: vec![Instruction::new(K::SetVariable(
                 "error".into(),
                 op("LastError", vec![]),
-            ))],
+            ))]
+            .into(),
         })],
     );
     merge_into(&mut mac, &pack, "");

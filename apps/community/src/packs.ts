@@ -111,13 +111,13 @@ export function capabilities(blocks: unknown): string[] {
     if (Array.isArray(node)) return node.forEach(walk);
     if (!node || typeof node !== "object") return;
     const obj = node as Record<string, unknown>;
-    if (obj.kind === "Op" && typeof obj.op === "string" && OPERATORS[obj.op]) {
+    if (obj.kind === "Op" && typeof obj.op === "string" && Object.hasOwn(OPERATORS, obj.op)) {
       found.add(OPERATORS[obj.op]);
     }
     if ("id" in obj && "kind" in obj) {
       const name = variant(obj.kind);
-      if (name) {
-        BLOCKS[name]?.forEach((c) => found.add(c));
+      if (name && Object.hasOwn(BLOCKS, name)) {
+        BLOCKS[name].forEach((c) => found.add(c));
       }
     }
     Object.values(obj).forEach(walk);

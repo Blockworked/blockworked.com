@@ -39,9 +39,13 @@ if len(libraries) > 1:
 root = Path(__file__).resolve().parent.parent
 with tempfile.TemporaryDirectory(prefix='blockwork-pack-tests-') as directory:
     executable = str(Path(directory) / 'pack-runtime-tests')
+    # Newer Cargo builds can split metadata out of the rlib.
+    library = libraries[0]
+    metadata = library.with_suffix('.rmeta')
     subprocess.run([
         'rustc', '--edition=2024', str(root / 'test/official-packs-runtime.rs'),
-        '--extern', f'blockwork_core={libraries[0]}',
+        '--extern', f'blockwork_core={library}',
+        *(['--extern', f'blockwork_core={metadata}'] if metadata.exists() else []),
         *(arg for d in sorted(search) for arg in ('-L', f'dependency={d}')), '-o', executable,
     ], check=True, cwd=root)
     subprocess.run([executable], check=True, cwd=root)

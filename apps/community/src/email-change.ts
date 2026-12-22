@@ -86,7 +86,9 @@ export async function emailChange(req: Request, env: Env, user: User | null, bod
         sql: `EXISTS (SELECT 1 FROM email_changes c JOIN email_credentials e ON e.user_id = c.user_id WHERE c.id = ? AND c.user_id = ? AND c.auth_version = ? AND c.old_confirmed = 1 AND c.new_confirmed = 1 AND c.expires_at > ? AND e.email = c.old_email)
           AND NOT EXISTS (SELECT 1 FROM email_credentials WHERE email = ? AND user_id != ?)`,
         params: [change.id, user.id, proof.auth_version, Date.now(), change.new_email, user.id],
-      }, [{sql: `UPDATE email_credentials SET email = ? WHERE user_id = ? AND email = ? AND ${CHANGE_GATE}`, params: [change.new_email, user.id, change.old_email]}], 'email_changed');
+      }, [{sql: `UPDATE email_credentials SET email = ? WHERE user_id = ? AND email = ? AND ${CHANGE_GATE}`, params: [change.new_email, user.id, change.old_email]},
+        {sql:`UPDATE tickets SET email=? WHERE user_id=? AND ${CHANGE_GATE}`,params:[change.new_email,user.id]},
+        {sql:`UPDATE users SET support_email=NULL WHERE id=? AND ${CHANGE_GATE}`,params:[user.id]}], 'email_changed');
       if (!done) return result(env, user, tp('Email change'), tp('This request expired or the address is unavailable. Your email was not changed.'), 409);
     } catch { return result(env, user, tp('Email change'), tp('The change could not be completed. Your current address still works.'), 409); }
     const text = tp('Your Blockworked account email was changed. Other browsers, apps and pending recovery links were signed out or invalidated. Your password, passkeys, authenticator app and backup codes are unchanged. If this was not you, contact support immediately.');

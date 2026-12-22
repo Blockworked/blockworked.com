@@ -12,7 +12,7 @@ function reauthCookie(token: string): string {
 export async function securityUnlock(req: Request, env: Env, user: User | null): Promise<Response> {
   if (!user) return redirect('/login?next=%2Faccount%2Fsecurity');
   const url = new URL(req.url);
-  const hashes = await Promise.all(cookies(req, 'session').slice(0, 2).map(hash));
+  const hashes = await Promise.all(cookies(req, '__Host-session').slice(0, 2).map(hash));
   const session = await env.DB.prepare(`SELECT token_hash, created_at, auth_strength FROM sessions WHERE user_id = ? AND kind = 'web' AND expires_at > ? AND token_hash IN (?, ?) LIMIT 1`)
     .bind(user.id, Date.now(), hashes[0] ?? '', hashes[1] ?? '').first<{token_hash: string; created_at: number; auth_strength: string}>();
   if (!session) return redirect('/login?next=%2Faccount%2Fsecurity');

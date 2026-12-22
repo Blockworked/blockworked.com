@@ -226,10 +226,12 @@ ${siteFooter(shell.place)}</body></html>`;
 }
 
 export function capabilityList(kinds: string[]): string {
-  if (!kinds.length) return `<p class="muted">${t('Doesn\'t use any blocks that need permission.')}</p>`;
+  if (!kinds.length) return `<p class="muted">${t('No known permissions detected. Review the blocks before running.')}</p>`;
   const items = CAPABILITIES.filter(([k]) => kinds.includes(k)).map(
     ([, label, risky]) => `<li${risky ? ` class="risky"` : ""}>${esc(tp(label))}</li>`,
   );
+  if (kinds.some(kind => !CAPABILITIES.some(([known]) => known === kind)))
+    items.push(`<li class="risky">${t('Unknown permission: review the pack before running.')}</li>`);
   return `<ul class="caps">${items.join("")}</ul>`;
 }
 

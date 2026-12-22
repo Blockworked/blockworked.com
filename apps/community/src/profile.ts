@@ -30,7 +30,7 @@ export async function profileRoute(req: Request, env: Env, user: User | null): P
   try { body = await boundedBody(req, path.endsWith('/picture') ? 360000 : 2000); }
   catch { return fail(tp('The upload is too large or invalid.'), 413); }
   const now = Date.now(), cooldown = usernameCooldown(env);
-  const hashes = await Promise.all(cookies(req, 'session').slice(0,2).map(hash));
+  const hashes = await Promise.all(cookies(req, '__Host-session').slice(0,2).map(hash));
   // Recheck the browser session at the write, including after image processing.
   const guard = `id = ? AND banned = 0 AND EXISTS (SELECT 1 FROM sessions WHERE user_id = users.id AND kind = 'web' AND expires_at > ? AND token_hash IN (?,?))`;
   const guardValues = () => [user.id, Date.now(), hashes[0] ?? '', hashes[1] ?? ''];

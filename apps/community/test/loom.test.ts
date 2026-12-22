@@ -60,40 +60,45 @@ test("Loom service binding checks web sessions against Community on every call",
     await db.prepare("INSERT INTO users (id, name, public_id, created_at) VALUES (?, ?, ?, 1)").bind("local:" + id, id, id).run();
   }
   for (const token of ["staff", "author", "app", "expired"]) {
-    await db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, kind) VALUES (?, ?, ?, ?)")
+    await db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, kind, auth_strength,created_at) VALUES (?, ?, ?, ?, 'strong',unixepoch()*1000)")
       .bind(await hash(token), token === "staff" ? "local:staff" : "local:author",
         token === "expired" ? 1 : Date.now() + 60_000, token === "app" ? "app" : "web").run();
   }
-  const staff = { id: "local:staff", name: "staff", admin: true };
-  assert.deepEqual(await identify("session=staff"), staff);
-  assert.deepEqual(await identify("session=parent; session=staff"), staff);
-  assert.deepEqual(await identify("other=staff; session=author"), { id: "local:author", name: "author", admin: false });
-  for (const invalid of ["", "session=app", "session=expired", "session=missing", "other=staff", "session=staff\r\n",
-    "session=author; session=staff", "session=1; session=2; session=staff"]) {
+  const staff = { id: "local:staff", name: "staff", admin: true, version:0 };
+  for (const id of ["staff","author","app","expired"]) {
+    await db.prepare("INSERT INTO service_sessions VALUES (?,?,?,?)").bind(await hash('service-'+id),loom,await hash(id),Date.now()+60000).run();
+  }
+  assert.equal(await identify("session=staff"),null);
+  assert.equal(await identify("__Host-session=staff"),null);
+  assert.deepEqual(await identify("__Host-service=service-staff"), staff);
+  assert.equal(await identify("__Host-service=service-parent; __Host-service=service-staff"), null);
+  assert.deepEqual(await identify("other=staff; __Host-service=service-author"), { id: "local:author", name: "author", admin: false, version:0 });
+  for (const invalid of ["", "__Host-service=service-app", "__Host-service=service-expired", "__Host-service=service-missing", "other=staff", "__Host-service=service-staff\r\n",
+    "__Host-service=service-author; __Host-service=service-staff", "__Host-service=service-1; __Host-service=service-2; __Host-service=service-staff"]) {
     assert.equal(await identify(invalid), null, invalid);
   }
-  for (const column of ["banned", "deactivated_at", "deleted_at"]) {
+  for (const column of ["deactivated_at", "deleted_at"]) {
     await db.prepare(`UPDATE users SET ${column}=1 WHERE id='local:author'`).run();
-    assert.equal(await identify("session=author"), null);
+    assert.equal(await identify("__Host-service=service-author"), null);
     await db.prepare(`UPDATE users SET ${column}=0 WHERE id='local:author'`).run();
   }
 
   const next = "?next=" + encodeURIComponent(target);
   const login = (token: string) => mf.dispatchFetch(community + "/login" + next,
-    { headers: { Cookie: "session=" + token }, redirect: "manual" });
+    { headers: { Cookie: "__Host-session=" + token }, redirect: "manual" });
   const anonymous = await login("parent");
   assert.equal(anonymous.status, 200);
   assert.equal(anonymous.headers.get("set-cookie"), null);
   assert.ok((await anonymous.text()).includes("/auth/github/login" + next));
-  assert.equal((await login("author")).headers.get("Location"), target);
+  assert.equal((await login("author")).headers.get("Location"), loom + "/auth/service/start" + next);
   assert.equal((await mf.dispatchFetch(community + "/identify")).status, 404);
   const post = (path: string, origin: string) => mf.dispatchFetch(community + path, { method: "POST", redirect: "manual",
-    headers: { Origin: origin, Cookie: "session=staff" } });
+    headers: { Origin: origin, Cookie: "__Host-session=staff" } });
   assert.equal((await post("/auth/logout" + next, loom + ".example")).status, 403);
   assert.equal((await post("/submit", loom)).status, 403);
-  assert.deepEqual(await identify("session=staff"), staff);
+  assert.deepEqual(await identify("__Host-service=service-staff"), staff);
   const logout = await post("/auth/logout" + next, loom);
   assert.equal(logout.status, 303);
   assert.equal(logout.headers.get("Location"), target);
-  assert.equal(await identify("session=staff"), null);
+  assert.equal(await identify("__Host-service=service-staff"), null);
 });

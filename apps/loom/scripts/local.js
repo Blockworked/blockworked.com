@@ -142,9 +142,12 @@ export async function local(
         .bind(id, name, name, Date.now())
         .run();
       await users
-        .prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)")
+        .prepare("INSERT INTO sessions(token_hash,user_id,expires_at,created_at,auth_strength) VALUES(?,?,?,unixepoch()*1000,'strong')")
         .bind(createHash("sha256").update(token).digest("hex"), id, Date.now() + 3600000)
         .run();
+      const digest = createHash("sha256").update(token).digest("hex");
+      await users.prepare("INSERT INTO service_sessions VALUES (?,?,?,?)")
+        .bind(digest,url.origin,digest,Date.now()+3600000).run();
       sessions[name] = token;
     }
     return { origin: url.origin, mf, users, db, sessions, close };

@@ -163,6 +163,13 @@ main, .site-footer { transition: opacity 180ms var(--ease); }
  *  page fades out before following a link to the other site and leaves a
  *  short-lived cookie, and the other side fades in when it finds it. */
 export const SITE_JS = `(function () {
+  document.addEventListener('DOMContentLoaded', function () {
+    var form = document.querySelector('form[data-ticket-link]');
+    if (!form || !/^#[A-Za-z0-9_-]{43}$/.test(location.hash)) return;
+    form.elements.token.value = location.hash.slice(1);
+    history.replaceState(null, '', location.pathname);
+    form.querySelector('button').disabled = false;
+  });
   var root = document.documentElement;
   var domain = /(^|\\.)blockworked\\.com$/.test(location.hostname) ? '; domain=blockworked.com' : '';
 

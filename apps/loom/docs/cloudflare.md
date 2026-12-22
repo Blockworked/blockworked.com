@@ -19,18 +19,16 @@ identity bridge then the site Worker.
 | Account RPC | `blockloom-identity-canary#LoomIdentity`, binding `ACCOUNT` |
 | Existing sign-in UI | `https://community.canary.blockworked.com` |
 
-The private bridge re-exports Community's session lookup. The only data binding
-is the existing Community canary D1. The lookup performs reads only. D1 bindings
-can technically write, so review any changes to this method before rollout.
-Never run migrations against the bridge config. There are no routes, previews,
-workers.dev hostname, mail handler or scheduled jobs on the bridge. Neither Worker
-needs a copy of sign-in secrets.
+The bridge uses only Community canary D1. It reads identity and credential
+generation, creates single-use service sign-in state and exchanges it for a
+host-only Loom session. Never run migrations against the bridge config.
+Keep it private without routes, previews, mail handlers or scheduled jobs.
+Neither Worker needs copies of sign-in secrets.
 
-Use a separate canary account and test projects. The parent domain cookie may
-arrive alongside the canary cookie. The lookup matches only the canary session
-table. If signing in leaves you at Community, return to Loom and reload. Automatic
-return and cross-host sign-out require the updated Community canary with its
-exact Loom origin configured. Once Community itself exports the RPC, the extra
+Apply Community migration 0024 and Loom migration 0008 during the coordinated
+cutover. Use separate canary accounts and test projects. Verify the exact
+Loom redirect, global logout, desktop revocation and connected agent revocation.
+Once Community itself exports the RPC, the extra
 bridge can be retired after switching the service binding, updating preflight
 and testing sign-in on the direct binding.
 

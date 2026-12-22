@@ -19,7 +19,7 @@ test('Blockworked contributor browses languages, signs saves, and retains failed
   const unit={id:42,source:['Open project'],target:[''],state:0,content_hash:'original',context:'Welcome screen',note:'Button label',explanation:'',location:'Welcome.qml:42',flags:'',translation:'https://weblate.example.com/api/translations/blockwork/ui/fr/',has_failing_check:false};
   let saves=0, failSave=false;
   const options={rootPath:build,modulesRoot:build,modules:[{type:'ESModule',path:join(build,'index.js')}],compatibilityDate:'2026-10-01',compatibilityFlags:['nodejs_als'],d1Databases:['DB'],r2Buckets:['PACKS'],
-    bindings:{SITE_URL:'http://localhost',SUPPORT_URL:'http://localhost/support',ADMINS:'',LIBRARY_NAME:'Community',COOKIE_DOMAIN:'',WEBLATE_URL:'https://weblate.example.com',WEBLATE_COMPONENTS:'blockwork/ui',WEBLATE_READ_TOKEN:'read-secret',WEBLATE_SHARED_SECRET:secret},
+    bindings:{ IP_HASH_KEY: "fixture", SITE_URL:'http://localhost',SUPPORT_URL:'http://localhost/support',ADMINS:'',LIBRARY_NAME:'Community',COOKIE_DOMAIN:'',WEBLATE_URL:'https://weblate.example.com',WEBLATE_COMPONENTS:'blockwork/ui',WEBLATE_READ_TOKEN:'read-secret',WEBLATE_SHARED_SECRET:secret},
     outboundService:async(req:Request)=>{
       const url=new URL(req.url);
       assert.equal(url.origin,'https://weblate.example.com');
@@ -97,8 +97,10 @@ test('Blockworked contributor browses languages, signs saves, and retains failed
     assert.equal(new URL(signinUrl.searchParams.get('next')!).origin,translateOrigin);
     await signin.click();
     await expect(page).toHaveURL(signinUrl.href);
-    await context.addCookies([{name:'session',value:'browser-session',domain:'.blockworked.localhost',path:'/'}]);
-    await page.goto(signinUrl.searchParams.get('next')!);
+    await context.addCookies([{name:'__Host-session',value:'browser-session',domain:new URL(origin).hostname,path:'/',secure:true,httpOnly:true}]);
+    await page.goto(signinUrl.href);
+    assert.equal((await context.cookies(translateOrigin)).some(c=>c.name==='__Host-session'),false);
+    assert.equal((await context.cookies(translateOrigin)).some(c=>c.name==='__Host-service'),true);
     await page.reload();
     await expect(page.getByLabel('French',{exact:true})).toBeEnabled();
     await expect(page.getByText('Welcome screen',{exact:true})).toBeVisible();
