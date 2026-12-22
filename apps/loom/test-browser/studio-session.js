@@ -5,8 +5,15 @@ import { local } from "../scripts/local.js";
 
 export async function launch(t, options) {
   const { origin, close, sessions, db } = await local(0, options);
-  t.after(close);
-  const browser = await chromium.launch({
+  let browser;
+  t.after(async () => {
+    try {
+      await browser?.close();
+    } finally {
+      await close();
+    }
+  });
+  browser = await chromium.launch({
     executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
     args: [
       "--enable-unsafe-swiftshader",
@@ -16,7 +23,6 @@ export async function launch(t, options) {
         : ["--disable-webgpu"]),
     ],
   });
-  t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
   const page = await context.newPage();
   // Allow a separately staged bundle without replacing the developer's public assets.

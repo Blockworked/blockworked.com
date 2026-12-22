@@ -224,3 +224,33 @@ test("desktop endpoints are disabled by default", async (t) => {
   const agent = await post("/token", { client_id: "loom-local", grant_type: "refresh_token" });
   assert.equal(agent.status, 404);
 });
+
+test("Loom exchanges a Community authorization through the private identity bridge", async (t) => {
+  const { origin, mf, parents, close } = await local(0, { desktopPublish: true });
+  t.after(close);
+  const community = await mf.getWorker("account");
+  const parent = "__Host-session=" + parents.creator;
+  const next = origin + "/studio";
+  const start = await mf.dispatchFetch(origin + "/auth/service/start?next=" + encodeURIComponent(next), {redirect:"manual"});
+  assert.equal(start.status, 303);
+  const intent = start.headers.get("set-cookie").split(";")[0];
+  const approval = await community.fetch(start.headers.get("location"), {headers:{Cookie:parent},redirect:"manual"});
+  assert.equal(approval.status, 303);
+  const accept = () => mf.dispatchFetch(approval.headers.get("location"), {headers:{Cookie:intent},redirect:"manual"});
+  const result = await accept();
+  assert.equal(result.headers.get("location"), next);
+  assert.equal((await accept()).status, 403);
+  const service = result.headers.get("set-cookie").match(/__Host-service=([\w-]+)/)[1];
+  assert.notEqual(service, parents.creator);
+  const identify = async (value) => (await (await mf.dispatchFetch(origin + "/api/session", {
+    headers: {Cookie: "session=" + value},
+  })).json()).user;
+  assert.equal(await identify(parents.creator), null);
+  assert.ok(await identify(service));
+  const site = new URL(start.headers.get("location")).origin;
+  const logout = await community.fetch(site + "/auth/logout", {
+    method:"POST", headers:{Cookie:parent,Origin:origin}, redirect:"manual",
+  });
+  assert.equal(logout.status, 303);
+  assert.equal(await identify(service), null);
+});

@@ -133,24 +133,26 @@ export async function local(
         for (const sql of statements) await target.prepare(sql).run();
       }
     }
-    const sessions = {};
+    const sessions = {}, parents = {};
     for (const name of ["creator", "reviewer", "other", "four", "five", "six", "seven", "eight", "nine"]) {
       const token = randomBytes(32).toString("base64url");
       const id = "local:" + name;
+      parents[name] = randomBytes(32).toString("base64url");
+      const parent = createHash("sha256").update(parents[name]).digest("hex");
       await users
         .prepare("INSERT INTO users(id,name,public_id,created_at) VALUES(?,?,?,?)")
         .bind(id, name, name, Date.now())
         .run();
       await users
         .prepare("INSERT INTO sessions(token_hash,user_id,expires_at,created_at,auth_strength) VALUES(?,?,?,unixepoch()*1000,'strong')")
-        .bind(createHash("sha256").update(token).digest("hex"), id, Date.now() + 3600000)
+        .bind(parent, id, Date.now() + 3600000)
         .run();
       const digest = createHash("sha256").update(token).digest("hex");
       await users.prepare("INSERT INTO service_sessions VALUES (?,?,?,?)")
-        .bind(digest,url.origin,digest,Date.now()+3600000).run();
+        .bind(digest,url.origin,parent,Date.now()+3600000).run();
       sessions[name] = token;
     }
-    return { origin: url.origin, mf, users, db, sessions, close };
+    return { origin: url.origin, mf, users, db, sessions, parents, close };
   } catch (e) {
     await close();
     throw e;
