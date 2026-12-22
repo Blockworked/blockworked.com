@@ -37,12 +37,23 @@ Choose **Graphics quality** and **Ray tracing** before Play. Compatible
 including objects outside the camera view. Open a game menu to use the
 cursor. Closing the menu lets the game capture it again.
 
+With **Ray tracing** checked, set **Lighting** to **Path tracing** for
+direct and bounced light. Start at one path per pixel with **Filter**
+denoising. More paths reduce noise and more bounces let light travel
+farther through a scene. Both increase GPU work. **Game default** keeps
+each scene's authored settings. **Hybrid** costs less. Stop the game to
+change these options. They only change the in-memory launch copy.
+
 To upgrade a reviewed build, stage the compatible player and launcher,
 matching the game's engine plugins. Test each scene with tracing on and
 off. Store the new player's `{file, bytes}` descriptor as JSON at
 `engines/<original player.file>.<opening.file>.rays.json`. The override
 applies to this exact pair. Removing it restores the exported player.
 The original build, save identity and published revisions stay intact.
+Stage the matching player and launcher together. For a full material
+test, set `LOOM_TEST_RAY_GAME` to a trusted 3D export such as Belly Blast
+and run `node --test test-browser/scene-rays.test.js`. The test installs
+the upgrade in the local bucket only.
 
 Play and Fullscreen focus the game. Switching back to a fullscreen game
 restores mouse capture if it was active and the browser allows it. Press

@@ -67,25 +67,68 @@ export function graphicsSettings(item) {
   tracing.type = "checkbox";
   const supported = item.project ? usesTracing(item.project) : !!item.rayPlayer;
   tracing.checked = supported && !!item.project?.world.lighting.ray_tracing.enabled;
+  item.graphics = {};
+  const controls = [preset, tracing];
   if (supported) {
     const lighting = document.createElement("label");
     const hint = document.createElement("span");
     lighting.append(tracing, "Ray tracing");
-    hint.textContent = "Traces scene geometry for reflections and indirect light. Turn off for better performance.";
-    box.append(lighting, hint);
+    const options = document.createElement("div");
+    const detail = document.createElement("div");
+    function choice(parent, label, key, values) {
+      const row = document.createElement("label");
+      const control = document.createElement("select");
+      for (const [value, name] of values) control.add(new Option(name, value));
+      row.append(label, control);
+      parent.append(row);
+      controls.push(control);
+      control.onchange = () => {
+        item.graphics.rayTracing = "on";
+        item.graphics[key] = ["paths", "bounces"].includes(key) ? Number(control.value) : control.value;
+        update();
+      };
+      return control;
+    }
+    const mode = choice(options, "Lighting", "tracingMode", [
+      ["", "Game default"],
+      ["Hybrid", "Hybrid"],
+      ["PathTraced", "Path tracing"],
+    ]);
+    const counts = (limit) => [
+      ["", "Game default"],
+      ...Array.from({ length: limit }, (_, i) => [i + 1, i + 1]),
+    ];
+    choice(detail, "Paths per pixel", "paths", counts(16));
+    choice(detail, "Bounces", "bounces", counts(8));
+    choice(detail, "Denoising", "denoiser", [
+      ["", "Game default"],
+      ["Filter", "Filter"],
+      ["None", "Off"],
+    ]);
+    function update() {
+      const path = (mode.value || item.project?.world.lighting.ray_tracing.mode) === "PathTraced";
+      options.hidden = !tracing.checked;
+      detail.hidden = !path;
+      hint.textContent =
+        tracing.checked && path
+          ? "More paths and bounces can slow the game. Start with one path per pixel."
+          : "Traces scene geometry for reflections and indirect light.";
+    }
+    options.append(detail);
+    box.append(lighting, options, hint);
+    tracing.onchange = () => {
+      item.graphics.rayTracing = tracing.checked ? "on" : "off";
+      update();
+    };
+    update();
   }
-  item.graphics = {};
   preset.onchange = () => {
     item.graphics.preset = preset.value;
-  };
-  tracing.onchange = () => {
-    item.graphics.rayTracing = tracing.checked ? "on" : "off";
   };
   return {
     box,
     lock(active) {
-      preset.disabled = active;
-      tracing.disabled = active;
+      for (const control of controls) control.disabled = active;
     },
   };
 }
