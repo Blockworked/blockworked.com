@@ -67,8 +67,20 @@ jobs:
           path: apps/website/dist
       - run: npm ci --ignore-scripts
         working-directory: apps/community
-      - name: Deploy
-        run: ../community/node_modules/.bin/wrangler deploy --config wrangler.canary.toml
+      # The Worker editor token cannot manage DNS, domains or routes.
+      - name: Publish the static site version
+        shell: bash
+        run: |
+          wrangler=../community/node_modules/.bin/wrangler
+          output=$(mktemp)
+          trap 'rm -f "$output"' EXIT
+          WRANGLER_OUTPUT_FILE_PATH="$output" "$wrangler" versions upload --config wrangler.canary.toml
+          version=$(jq -ser '
+            [.[] | select(.type == "version-upload" and .worker_name == "blockworked-website-canary") | .version_id]
+            | select(length == 1) | .[0] | strings
+            | select(test("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))
+          ' "$output")
+          "$wrangler" versions deploy "$version@100%" --config wrangler.canary.toml --yes
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.WEBSITE_CANARY_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
