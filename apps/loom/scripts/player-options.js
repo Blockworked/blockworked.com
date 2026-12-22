@@ -82,7 +82,16 @@ function graphicsPack(text, graphics) {
       if (scene.world?.mode !== "ThreeD") continue;
       const lighting = (scene.world.lighting ??= {});
       lighting.ray_tracing ??= {};
-      lighting.ray_tracing.enabled = graphics.rayTracing === "on";
+      const rays = lighting.ray_tracing;
+      rays.enabled = graphics.rayTracing === "on";
+      if (!rays.enabled) continue;
+      if (["Hybrid", "PathTraced"].includes(graphics.tracingMode)) rays.mode = graphics.tracingMode;
+      if (rays.mode !== "PathTraced") continue;
+      for (const [key, limit] of [["paths", 16], ["bounces", 8]]) {
+        const count = graphics[key];
+        if (Number.isInteger(count) && count >= 1 && count <= limit) rays[key] = count;
+      }
+      if (["Auto", "Filter", "None"].includes(graphics.denoiser)) rays.denoiser = graphics.denoiser;
     }
   }
   return JSON.stringify(pack);

@@ -59,5 +59,5 @@ export async function hostedSite(t, build) {
     });
     return { ...saved, url: origin + "/?game=" + saved.id, share: origin + "/?share=" + release.id };
   }
-  return { register, origin, sessions };
+  return { register, origin, sessions, bucket };
 }
