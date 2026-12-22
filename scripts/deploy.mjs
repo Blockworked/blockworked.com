@@ -719,6 +719,19 @@ async function deploy(targetName, requestedApps) {
     );
   }
 
+  if (apps.includes("community")) {
+    const dir = join(ROOT, APPS.community.dir);
+    const stage = targetName === "prod" ? "production" : "canary";
+    const revision = capture("gh", [
+      "variable", "get", "COMMUNITY_DATA_REVISION", "--env", "community-" + stage, "-R", repoSlug(),
+    ]);
+    ensurePackage(dir, "npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"]);
+    run("node", ["scripts/community-data.mjs", "check", stage], {
+      cwd: dir,
+      env: { ...process.env, COMMUNITY_DATA_REVISION: revision.ok ? revision.stdout.trim() : "" },
+    });
+  }
+
   let pushed = false;
   if (sync.right > 0) {
     if (!OPTIONS.push) {
