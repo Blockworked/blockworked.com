@@ -4,7 +4,8 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { experimental_readRawConfig } from "wrangler";
 import { OFFICIAL_OWNER, readPack, sha256Hex } from "../src/packs.ts";
 
 const where = process.argv[2];
@@ -12,16 +13,15 @@ if (where !== "--local" && where !== "--remote") {
   console.error("Usage: node scripts/seed.js --local | --remote [--env canary]");
   process.exit(1);
 }
-// The database and bucket wrangler.toml binds, so a fork or staging copy seeds its own.
-const toml = readFileSync("wrangler.toml", "utf8");
-const setting = (key, text = toml) => text.match(new RegExp(`^${key}\\s*=\\s*"([^"]+)"`, "m"))?.[1] ?? (() => { throw new Error(`wrangler.toml has no ${key}`); })();
-// `--env canary` seeds the canary database and bucket instead.
+const { rawConfig, redirected } = experimental_readRawConfig({ config: "wrangler.toml" });
 const env = process.argv[3] === "--env" ? process.argv[4] : "";
-const section = env ? toml.slice(toml.indexOf(`[env.${env}]`)) : toml;
-if (env && !toml.includes(`[env.${env}]`)) throw new Error(`wrangler.toml has no [env.${env}]`);
-const database = setting("database_name", section);
-const bucket = setting("bucket_name", section);
-const envArgs = env ? ["--env", env] : [];
+if (redirected || (process.argv.length > 3 && (env !== "canary" || process.argv.length !== 5)))
+  throw new Error("Unknown seed target: use wrangler.toml and omit --env or specify --env canary.");
+const config = env ? rawConfig.env[env] : rawConfig;
+const bucket = config.r2_buckets.find(b => b.binding === "PACKS")?.bucket_name;
+if (!bucket) throw new Error("Missing pack bucket: configure the PACKS binding.");
+const envArgs = ["--env", env];
+const wrangler = resolve("node_modules/.bin/wrangler");
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const now = Date.now();
 const owner = OFFICIAL_OWNER;
@@ -34,7 +34,7 @@ for (const file of readdirSync("packs").filter((f) => f.endsWith(".json"))) {
   const meta = readPack(bytes);
   if (typeof meta === "string") throw new Error(`${file}: ${meta}`);
   const sha = await sha256Hex(bytes);
-  execFileSync("npx", ["wrangler", "r2", "object", "put", `${bucket}/packs/${sha}.json`, "--file", path, "--content-type", "application/json", where, ...envArgs], { stdio: "inherit" });
+  execFileSync(wrangler, ["r2", "object", "put", `${bucket}/packs/${sha}.json`, "--file", path, "--content-type", "application/json", where, ...envArgs], { stdio: "inherit" });
   sql.push(
     `INSERT OR IGNORE INTO packs (id, owner_id, created_at) VALUES (${q(meta.id)}, ${q(owner)}, ${now});`,
     `INSERT OR IGNORE INTO versions (pack_id, sha256, name, description, version, blocks, block_views, capabilities, status, submitted_by, submitted_at, reviewed_at)
@@ -43,4 +43,4 @@ for (const file of readdirSync("packs").filter((f) => f.endsWith(".json"))) {
 }
 const file = join(mkdtempSync(join(tmpdir(), "blockwork-seed-")), "seed.sql");
 writeFileSync(file, sql.join("\n"));
-execFileSync("npx", ["wrangler", "d1", "execute", database, "--file", file, where, ...envArgs], { stdio: "inherit" });
+execFileSync(wrangler, ["d1", "execute", "DB", "--file", file, where, ...envArgs], { stdio: "inherit" });

@@ -7,6 +7,8 @@
     "dev": "wrangler dev",
     "predeploy": "node scripts/i18n.mjs compile",
     "deploy": "wrangler deploy",
+    "data:canary": "node scripts/community-data.mjs prepare canary",
+    "data:production": "node scripts/community-data.mjs prepare production",
     "migrate:local": "wrangler d1 migrations apply DB --local",
     "migrate:remote": "wrangler d1 migrations apply DB --remote",
     "seed:local": "node scripts/seed.js --local",

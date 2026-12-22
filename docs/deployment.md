@@ -61,7 +61,7 @@ Options:
 - The script does not merge `dev` into `master` or cherry-pick commits. Land
   the release on `master`, push it, then run `deploy prod`. `plan prod` and
   `status` show when the two branches have diverged.
-- Community workflows apply pending D1 migrations before deploying the Worker.
+- Prepare [Community data](../apps/community/docs/development.md#deploying) locally before deployment.
   Loom lists and applies its canary D1 migrations before deploying the identity
   bridge and site Worker.
 - The Website production workflow builds the Qt/Wasm editor from
@@ -83,7 +83,19 @@ Loom's canary deploy needs:
 
 Restrict `community-production` to `master` and `community-canary` to `dev`.
 Set `COMMUNITY_PRODUCTION_DEPLOY_TOKEN` and `COMMUNITY_CANARY_DEPLOY_TOKEN`
-only in their corresponding environments. The static site uses
+only in their corresponding environments. Give each Individual Workers Editor
+on its own Worker, `blockwork-library` or `blockwork-library-canary` respectively.
+Keep direct D1, R2 and route permissions out of CI. Treat deployment access
+as sensitive because uploaded code can use the Worker's bindings. Review
+binding changes before release.
+
+Run the [local data preparation](../apps/community/docs/development.md#deploying)
+with Wrangler and GitHub CLI. Each environment has its own
+`COMMUNITY_DATA_REVISION` variable. The workflow stops before upload if
+the recorded revision is missing, pending or stale. The check guards against
+accidental releases and assumes a trusted workflow and protected branches.
+
+The static site uses
 `WEBSITE_CANARY_DEPLOY_TOKEN` in the canary environment. Restrict it to Individual Workers Editor on
 `blockworked-website-canary`. The website job publishes only the version
 it just uploaded. Manage the existing custom domain separately. Supply

@@ -25,33 +25,11 @@ jobs:
   validate:
     # Enable from the destination repo only after retiring the old deploy workflow.
     if: github.repository == 'Blockworked/blockworked.com' && github.ref == 'refs/heads/master' && vars.COMMUNITY_DEPLOY_ENABLED == 'true'
-    outputs:
-      packs: ${{ steps.packs.outputs.changed }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          fetch-depth: 0
-
-      - name: Detect changed packs
-        id: packs
-        env:
-          BEFORE: ${{ github.event.before }}
-        shell: bash
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" || -z "$BEFORE" ]] \
-            || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          else
-            files="$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- packs/)"
-            if [[ -n "$files" ]]; then
-              echo "changed=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "changed=false" >> "$GITHUB_OUTPUT"
-            fi
-          fi
-
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
@@ -85,21 +63,14 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --ignore-scripts
-      - name: Migrate the database
-        run: npm run migrate:remote
+      - name: Verify locally prepared Community data
+        run: node scripts/community-data.mjs check production
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.COMMUNITY_PRODUCTION_DEPLOY_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-
-      - name: Deploy the Worker
-        run: npm run deploy
+          COMMUNITY_DATA_REVISION: ${{ vars.COMMUNITY_DATA_REVISION }}
+      - run: npm run predeploy
+      - name: Publish the Community Worker version
+        run: node scripts/publish-worker.mjs production
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.COMMUNITY_PRODUCTION_DEPLOY_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-
-      - name: Reseed changed community packs
-        if: needs.validate.outputs.packs == 'true'
-        run: npm run seed:remote
-        env:
+          COMMUNITY_DATA_REVISION: ${{ vars.COMMUNITY_DATA_REVISION }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.COMMUNITY_PRODUCTION_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

@@ -53,18 +53,14 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --ignore-scripts
-      - name: Migrate the canary database
-        run: npm run migrate:canary
+      - name: Verify locally prepared Community data
+        run: node scripts/community-data.mjs check canary
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.COMMUNITY_CANARY_DEPLOY_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Deploy the canary Worker
-        run: npm run deploy:canary
+          COMMUNITY_DATA_REVISION: ${{ vars.COMMUNITY_DATA_REVISION }}
+      - run: npm run predeploy
+      - name: Publish the Community Worker version
+        run: node scripts/publish-worker.mjs canary
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.COMMUNITY_CANARY_DEPLOY_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Seed the official packs
-        run: npm run seed:canary
-        env:
+          COMMUNITY_DATA_REVISION: ${{ vars.COMMUNITY_DATA_REVISION }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.COMMUNITY_CANARY_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
