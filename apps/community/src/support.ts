@@ -4,9 +4,9 @@ import { formImages, imageField, mailImages, storeImages, type ImageAttachment, 
 // The helpdesk at support.blockworked.com. Anyone signed in to the community
 // site can file a ticket, and anyone can email support@. Staff answer here;
 // every answer is emailed to whoever filed the ticket, and they can reply by
-// email or on the ticket's page, which the emailed link opens without signing in.
+// email or on the ticket page. Account-owned tickets require sign-in.
 
-import { hash, isAdmin, logout, PROVIDERS, randomToken, type User } from "./auth.ts";
+import { cookie, hash, adminRole, recentMfa, isAdmin, logout, PROVIDERS, randomToken, type User } from "./auth.ts";
 import type { Env } from "./index.ts";
 import { accountMenu, esc, page, toolbarAction, type Shell } from "./pages.ts";
 import { blockedAddress, passedTurnstile, record, screen, TURNSTILE_FAILED, turnstileWidget, type Change } from "./moderation.ts";
@@ -41,6 +41,7 @@ export interface Ticket {
   name: string;
   user_id: string | null;
   access_key: string;
+  sender_verified: number;
   created_at: number;
   updated_at: number;
 }
@@ -57,8 +58,12 @@ interface TicketMessage {
 }
 
 export function isStaff(env: Env, user: User | null): boolean {
+  return staffRole(env,user) && recentMfa(user);
+}
+
+export function staffRole(env: Env, user: User | null): boolean {
   if (!user || user.banned) return false;
-  return isAdmin(env, user) || (env.SUPPORT_STAFF ?? "").split(",").map((s) => s.trim()).includes(user.id);
+  return adminRole(env, user) || (env.SUPPORT_STAFF ?? "").split(",").map((s) => s.trim()).includes(user.id);
 }
 
 /** The helpdesk's address, without a trailing slash. */
@@ -116,7 +121,7 @@ export async function supportRoute(req: Request, env: Env, path: string, user: U
   if (method === "GET" && (m = path.match(/^\/attachments\/([a-f0-9-]{36})$/))) {
     const image = await env.DB.prepare("SELECT a.*, m.ticket_id, m.kind FROM ticket_attachments a JOIN ticket_messages m ON m.id = a.message_id WHERE a.id = ?").bind(m[1]).first<StoredImage & { ticket_id: number; kind: string }>();
     const ticket = image ? await loadTicket(env, image.ticket_id) : null;
-    if (!image || !ticket || (image.kind === "note" && !staff) || !(await canRead(env, user, staff, ticket, url.searchParams.get("k")))) return notFound(env, user, staff);
+    if (!image || !ticket || (image.kind === "note" && !staff) || !(await canRead(env, user, staff, ticket, cookie(req,ticketCookie(ticket.id))))) return notFound(env, user, staff);
     const object = await env.PACKS.get(`support/${image.id}`);
     if (!object) return notFound(env, user, staff);
     return new Response(object.body, { headers: { "Content-Type": image.type, "Cache-Control": "private, no-store", "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(image.name)}`, "Referrer-Policy": "no-referrer" } });
@@ -139,9 +144,41 @@ export async function supportRoute(req: Request, env: Env, path: string, user: U
     if (!found) return notFound(env, user, staff);
     return page(found.title, user, true, found.body, 200, shell(env, user, true));
   }
-  if ((m = path.match(/^\/tickets\/(\d{1,9})(\/reply|\/status)?$/))) {
+  if ((m = path.match(/^\/tickets\/(\d{1,9})(\/reply|\/status|\/open|\/revoke)?$/))) {
     const id = Number(m[1]);
-    const key = method === "GET" ? url.searchParams.get("k") : null;
+    const key = cookie(req,ticketCookie(id));
+    if (method === "GET" && m[2] === "/open") {
+      return page(tp("Open ticket"),user,staff,`<form data-ticket-link method="post" action="${link(env,`/tickets/${id}/open`)}">
+        <input type="hidden" name="token"><button disabled>${tt("Open ticket")}</button>
+        <p>${tt("If this button stays disabled, open the full link with JavaScript enabled or reply to the email.")}</p></form>`,200,shell(env,user,staff));
+    }
+    if (method === "POST" && m[2] === "/open") {
+      const token = String((await req.formData()).get("token") ?? "");
+      if (!/^[\w-]{43}$/.test(token)) return notFound(env,user,staff);
+      const now=Date.now(), session=randomToken(), digest=await hash(token);
+      const result = await env.DB.batch([
+        env.DB.prepare(`INSERT INTO ticket_sessions(token_hash,ticket_id,expires_at) SELECT ?,id,? FROM tickets
+          WHERE id=? AND user_id IS NULL AND access_key=? AND link_expires>? AND status NOT IN ('closed','spam')`)
+          .bind(await hash(session),now+3600000,id,digest,now),
+        env.DB.prepare("UPDATE tickets SET access_key='',link_expires=0 WHERE id=? AND access_key=?").bind(id,digest)
+      ]);
+      if (!result[0].meta.changes) return notFound(env,user,staff);
+      const res=redirect(link(env,`/tickets/${id}`));
+      res.headers.append('Set-Cookie', ticketSession(id,session));
+      return res;
+    }
+    if (method === "POST" && m[2] === "/revoke") {
+      const t = await loadTicket(env,id);
+      if (!t || t.user_id || !await canRead(env,user,staff,t,key)) return notFound(env,user,staff);
+      await env.DB.batch([
+        env.DB.prepare("UPDATE tickets SET access_key='',link_expires=0 WHERE id=?").bind(id),
+        env.DB.prepare('DELETE FROM ticket_sessions WHERE ticket_id=?').bind(id)
+      ]);
+      const res=redirect(link(env,"/"));
+      res.headers.append('Set-Cookie',ticketSession(id,""));
+      return res;
+    }
+    if (!user && !key && method === 'GET' && !m[2]) return redirect(link(env,`/login?next=/tickets/${id}`));
     if (method === "GET" && !m[2]) return ticketPage(env, user, staff, id, key);
     if (method === "POST" && m[2] === "/reply") return reply(req, env, user, staff, id);
     if (method === "POST" && m[2] === "/status") {
@@ -152,8 +189,7 @@ export async function supportRoute(req: Request, env: Env, path: string, user: U
   return notFound(env, user, staff);
 }
 
-/** Sign-in on the helpdesk's own pages. The providers send everyone back to the
- *  library's address, whose cookie covers this host too, and on to `next` here. */
+/** Community returns a one-time sign-in grant for this host. */
 function loginPage(env: Env, user: User | null, staff: boolean, next: string): Response {
   const path = next.startsWith("/") && !next.startsWith("//") ? next : "/";
   if (user) return redirect(link(env, path));
@@ -265,7 +301,7 @@ async function createFromForm(req: Request, env: Env, user: User, staff: boolean
   return redirect(link(env, `/tickets/${ticket.id}`));
 }
 
-/** Files a ticket and sends the receipt and the staff notice. Returns it and its key. */
+/** Files a ticket and sends the receipt and the staff notice. */
 export async function openTicket(
   env: Env,
   t: {
@@ -276,13 +312,13 @@ export async function openTicket(
     receipt?: boolean;
     ipHash?: string | null;
   },
-): Promise<{ ticket: Ticket; key: string }> {
+): Promise<{ ticket: Ticket }> {
   const now = Date.now();
-  const key = randomToken();
+  const key = !t.userId && !t.spam && t.receipt === true ? randomToken() : '';
   const ticket = (await env.DB.prepare(
-    "INSERT INTO tickets (subject, status, email, name, user_id, access_key, created_at, updated_at, ip_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
+    "INSERT INTO tickets (subject, status, email, name, user_id, access_key, created_at, updated_at, ip_hash, link_expires, sender_verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
   )
-    .bind(t.subject, t.spam ? "spam" : "open", t.email, t.name.slice(0, 120), t.userId, key, now, now, t.ipHash ?? null)
+    .bind(t.subject, t.spam ? "spam" : "open", t.email, t.name.slice(0, 120), t.userId, key ? await hash(key) : "", now, now, t.ipHash ?? null, key ? now+3600000 : 0, key ? 1 : 0)
     .first<Ticket>())!;
   const first = await env.DB.prepare(
     "INSERT INTO ticket_messages (ticket_id, kind, user_id, body, email_id, created_at) VALUES (?, 'requester', ?, ?, ?, ?) RETURNING id",
@@ -293,9 +329,9 @@ export async function openTicket(
   const receiptId = messageId(env, ticket.id, first!.id);
   // The receipt is what an emailed reply answers when the ticket came from the site.
   if (!t.emailId) await env.DB.prepare("UPDATE ticket_messages SET email_id = ? WHERE id = ?").bind(receiptId, first!.id).run();
-  if (t.spam) return { ticket, key };
+  if (t.spam) return { ticket };
   await Promise.all([
-    t.email && t.receipt !== false ? sendMail(env, {
+    t.email && (t.userId || key) && t.receipt !== false ? sendMail(env, {
       to: [t.email],
       subject: `[#${ticket.id}] ${ticket.subject}`,
       text: `Thanks for getting in touch. We've got your message and will answer as soon as we can.\n\nTo add anything, reply to this email or open the ticket:\n${keyLink(env, ticket.id, key)}\n\n---\n${t.body}`,
@@ -305,24 +341,29 @@ export async function openTicket(
       references: t.emailId ? [t.emailId] : undefined,
       automated: true,
     }) : Promise.resolve(false),
-    notifyStaff(env, ticket, `New ticket from ${t.name || t.email} <${t.email}>`, t.body, t.images),
+    notifyStaff(env, ticket),
   ]);
-  return { ticket, key };
+  return { ticket };
 }
 
 function keyLink(env: Env, id: number, key: string): string {
-  return link(env, `/tickets/${id}?k=${encodeURIComponent(key)}`);
+  return link(env, `/tickets/${id}`) + (key ? `/open#${encodeURIComponent(key)}\nThis link works once and expires in one hour.` : "");
 }
 
-async function notifyStaff(env: Env, ticket: Ticket, headline: string, body: string, images: ImageAttachment[] = []): Promise<void> {
-  await notify(env, { title: `[#${ticket.id}] ${ticket.subject}`, text: `${headline}\n\n${body}`, url: link(env, `/tickets/${ticket.id}`), attachments: mailImages(images) });
+async function notifyStaff(env: Env, ticket: Ticket): Promise<void> {
+  await notify(env, { title: `Support ticket #${ticket.id}`, text: "Sign in to review this ticket.", url: link(env, `/tickets/${ticket.id}`) });
 }
 
-/** Whether this visitor may read the ticket: staff, the account that filed it, or the emailed key. */
+const ticketCookie = (id:number) => '__Host-ticket-' + id;
+function ticketSession(id:number, value:string):string {
+  return `${ticketCookie(id)}=${value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${value ? 3600 : 0}`;
+}
+
 async function canRead(env: Env, user: User | null, staff: boolean, t: Ticket, key: string | null): Promise<boolean> {
   if (staff) return true;
   if (user && !user.banned && t.user_id === user.id) return true;
-  return !!key && (await hash(key)) === (await hash(t.access_key));
+  return !t.user_id && !!key && !!await env.DB.prepare('SELECT 1 FROM ticket_sessions WHERE ticket_id=? AND token_hash=? AND expires_at>?')
+    .bind(t.id,await hash(key),Date.now()).first();
 }
 
 export async function loadTicket(env: Env, id: number): Promise<Ticket | null> {
@@ -348,7 +389,7 @@ async function ticketPage(env: Env, user: User | null, staff: boolean, id: numbe
         ? `<img class="avatar" src="${esc(m.avatar)}" alt="">`
         : `<span class="avatar blank" aria-hidden="true">${esc((name || "?").slice(0, 1).toUpperCase())}</span>`;
       const images = attachments.results.filter(a => a.message_id === m.id).map(a => {
-        const url = link(env, `/attachments/${a.id}${key ? `?k=${encodeURIComponent(key)}` : ""}`);
+        const url = link(env, `/attachments/${a.id}`);
         return `<a href="${esc(url)}" target="_blank" rel="noreferrer"><img src="${esc(url)}" alt="${esc(a.name)}" loading="lazy" style="max-width:100%;max-height:320px"><span>${esc(a.name)}</span></a>`;
       }).join("");
       return `<li class="comment ${m.kind}" id="m-${m.id}">${avatar}<div class="comment-main"><div class="comment-meta"><strong>${esc(name)}</strong>${pill}
@@ -356,8 +397,8 @@ async function ticketPage(env: Env, user: User | null, staff: boolean, id: numbe
     })
     .join("");
   const action = link(env, `/tickets/${t.id}/reply`);
-  const keyField = key ? `<input type="hidden" name="k" value="${esc(key)}">` : "";
-  const replyForm = `<form class="comment-form" enctype="multipart/form-data" method="post" action="${action}" id="reply">${keyField}
+  const revoke = !t.user_id ? `<form method="post" action="${link(env,`/tickets/${id}/revoke`)}"><button>${tt("Revoke ticket links and sessions")}</button></form>` : "";
+  const replyForm = `<form class="comment-form" enctype="multipart/form-data" method="post" action="${action}" id="reply">
       ${error ? `<p class="risky">${esc(error)}</p>` : ""}
       <label class="sr" for="body">${tt('Reply')}</label>
       <textarea id="body" name="body" rows="6" required maxlength="${MAX_BODY}" placeholder="${staff ? `${t.email ? `Your answer is emailed to ${esc(t.email)}` : "Your answer appears in the requester’s My tickets"}` : tp("Add a reply")}">${esc(draft)}</textarea>
@@ -366,7 +407,7 @@ async function ticketPage(env: Env, user: User | null, staff: boolean, id: numbe
       <span>${staff ? `<button name="kind" value="note">${tt('Add note')}</button> ` : ""}<button class="primary" name="kind" value="${staff ? "staff" : "requester"}">${staff ? "Send answer" : tp("Send reply")}</button></span></p>
     </form>`;
   const staffBits = staff
-    ? `<p class="muted meta"><span>From ${esc(t.name ? `${t.name} <${t.email}>` : t.email)}</span>${t.user_id ? `<span>account ${esc(t.user_id)}</span>` : `<span>${tt('by email')}</span>`}<span>opened ${esc(when(t.created_at))}</span></p>
+    ? `<p class="muted meta"><span>From ${esc(t.name ? `${t.name} <${t.email}>` : t.email)}</span>${t.user_id ? `<span>account ${esc(t.user_id)}</span>` : `<span>${t.sender_verified ? tt('Verified email sender') : tt('Unverified email sender')}</span>`}<span>opened ${esc(when(t.created_at))}</span></p>
        <form class="ticket-actions" method="post" action="${link(env, `/tickets/${t.id}/status`)}">
          ${t.status === "closed" || t.status === "spam" ? `<button name="status" value="open">${t.status === "spam" ? "Not spam" : tt('Reopen')}</button>` : `<button name="status" value="closed">${tt('Close')}</button>`}
          ${t.status === "open" ? `<button class="ghost" name="status" value="answered">${tt('Mark answered')}</button>` : ""}
@@ -380,7 +421,7 @@ async function ticketPage(env: Env, user: User | null, staff: boolean, id: numbe
     user,
     staff,
     `${crumbs}<h1>${esc(t.subject)} <span class="version">#${t.id}</span></h1>
-     <p>${statusMark(t.status, staff)}</p>${staffBits}
+     <p>${statusMark(t.status, staff)}</p>${staffBits}${revoke}
      <ol class="thread comment-list">${items}</ol>${t.account_deleted ? `<p class="muted">${tt('This account was deleted. The ticket is read-only.')}</p>` : replyForm}`,
     error ? 400 : 200,
     shell(env, user, staff),
@@ -389,7 +430,7 @@ async function ticketPage(env: Env, user: User | null, staff: boolean, id: numbe
 
 async function reply(req: Request, env: Env, user: User | null, staff: boolean, id: number): Promise<Response> {
   const form = await req.formData();
-  const key = String(form.get("k") ?? "") || null;
+  const key = cookie(req,ticketCookie(id));
   const t = await loadTicket(env, id);
   if (!t || !(await canRead(env, user, staff, t, key))) return notFound(env, user, staff);
   if (t.account_deleted) return new Response(tp("This account was deleted. The ticket is read-only."),{status:409});
@@ -400,7 +441,7 @@ async function reply(req: Request, env: Env, user: User | null, staff: boolean, 
   let images: ImageAttachment[];
   try { images = await formImages(form); } catch (error) { return ticketPage(env, user, staff, id, key, (error as Error).message, body); }
   await addMessage(env, t, kind, staff || t.user_id === user?.id ? (user?.id ?? null) : null, body, null, images);
-  const back = key ? `/tickets/${id}?k=${encodeURIComponent(key)}` : `/tickets/${id}`;
+  const back = `/tickets/${id}`;
   return redirect(link(env, back));
 }
 
@@ -418,7 +459,7 @@ export async function addMessage(env: Env, t: Ticket, kind: "requester" | "staff
   await env.DB.prepare("UPDATE tickets SET status = ?, updated_at = ? WHERE id = ?").bind(status, now, t.id).run();
   if (kind === "requester" && t.status === "spam") return;
   if (kind === "requester") {
-    await notifyStaff(env, t, `${t.name || t.email} replied${t.status === "closed" ? " and reopened it" : ""}:`, body, images);
+    await notifyStaff(env, t);
   } else if (kind === "staff" && t.email) {
     // Threads under everything sent or received so far, so mail apps keep one conversation.
     const { results } = await env.DB.prepare("SELECT email_id FROM ticket_messages WHERE ticket_id = ? AND email_id IS NOT NULL ORDER BY id")
@@ -427,10 +468,13 @@ export async function addMessage(env: Env, t: Ticket, kind: "requester" | "staff
     const refs = results.map((r) => r.email_id).slice(-20);
     const outgoing = messageId(env, t.id, row!.id);
     await env.DB.prepare("UPDATE ticket_messages SET email_id = ? WHERE id = ?").bind(outgoing, row!.id).run();
+    const key = t.user_id ? "" : randomToken();
+    if (key) await env.DB.prepare("UPDATE tickets SET access_key=?,link_expires=? WHERE id=? AND user_id IS NULL")
+      .bind(await hash(key),Date.now()+3600000,t.id).run();
     await sendMail(env, {
       to: [t.email],
       subject: `Re: [#${t.id}] ${t.subject}`,
-      text: `${body}\n\n---\nReply to this email to answer, or see the whole conversation:\n${keyLink(env, t.id, t.access_key)}`,
+      text: `${body}\n\n---\nReply to this email to answer, or see the whole conversation:\n${keyLink(env, t.id, key)}`,
       attachments: mailImages(images),
       messageId: outgoing,
       inReplyTo: refs[refs.length - 1],

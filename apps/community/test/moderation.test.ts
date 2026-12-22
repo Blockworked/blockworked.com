@@ -59,7 +59,7 @@ test("lockdown pauses new accounts, or everyone but admins", async () => {
   const { env, sql, account, from } = setup();
   const fresh = account("new:2", 0);
   const old = account("old:2", 30);
-  const admin = account("admin:1", 0);
+  const admin = {...account("admin:1", 0), auth_strength:"strong", created_at: Date.now()};
   sql.exec("INSERT INTO moderation_settings (key, value, updated_at) VALUES ('lockdown', 'new', 0)");
   assert.equal((await screen(env, from("4.4.4.4"), fresh, "comment")).ok, false);
   assert.equal((await screen(env, from("4.4.4.4"), old, "comment")).ok, true);
@@ -172,7 +172,7 @@ test("sender checks read the receiving server's SPF, DKIM and DMARC results", ()
 });
 
 function email(from: string, auth: string | null, subject = "Help") {
-  const raw = `From: ${from}\r\nTo: support@blockworked.com\r\nSubject: ${subject}\r\nMessage-ID: <${crypto.randomUUID()}@x>\r\n\r\nHello\r\n`;
+  const raw = `${auth ? "Authentication-Results: " + auth + "\r\n" : ""}From: ${from}\r\nTo: support@blockworked.com\r\nSubject: ${subject}\r\nMessage-ID: <${crypto.randomUUID()}@x>\r\n\r\nHello\r\n`;
   const headers = new Headers(auth ? { "Authentication-Results": auth } : {});
   return { from, raw: new Blob([raw]).stream(), rawSize: raw.length, headers, setReject() {} };
 }
@@ -188,10 +188,10 @@ test("support mail: blocked senders vanish, forged mail lands in spam, unverifie
   assert.equal(sent.length, 0);
 
   await receiveEmail(email("who@unknown.example", "mx.cloudflare.net; spf=none; dkim=none; dmarc=none"), env);
-  assert.deepEqual(sent.map((m) => m.to[0]), ["staff@example.com"]);
+  assert.equal(sent.length,0);
 
   await receiveEmail(email("real@person.example", "mx.cloudflare.net; spf=pass; dkim=pass; dmarc=pass"), env);
-  assert.deepEqual(sent.slice(1).map((m) => m.to[0]).sort(), ["real@person.example", "staff@example.com"]);
+  assert.deepEqual(sent.map((m) => m.to[0]).sort(), ["real@person.example", "staff@example.com"]);
 });
 
 test("the admin pages draw, and their bulk actions log what they did", async () => {

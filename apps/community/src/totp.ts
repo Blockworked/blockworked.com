@@ -7,6 +7,7 @@ import { esc } from './pages.ts';
 import { accountPage } from './account-views.ts';
 import { flowCookie, flowToken, issueSession, limit, makeFlow, readFlow, securityProof, securitySession, unhex, hex } from './account-security.ts';
 import { notify } from './account-mail.ts';
+import { CHANGE_GATE, commitCredentialChange } from './credential-change.ts';
 import { json } from './passkeys.ts';
 
 const issuer = 'Blockworked';
@@ -72,7 +73,7 @@ export async function totpRoute(req: Request, env: Env, path: string, body: Reco
   if (path === '/account/totp/setup') {
     const secret = new OTPAuth.Secret({size: 20}).base32;
     const encrypted = await sealSecret(env, user.id, secret);
-    const token = await makeFlow(env, 'totp-enroll', user.id, {encrypted}, 600);
+    const token = await makeFlow(env, 'totp-enroll', user.id, {encrypted, session: proof.token_hash}, 600);
     if (!await securityProof(req, env, user)) return fail();
     const qr = qrcode(0, 'M');
     qr.addData(totp(secret, user.name).toString()); qr.make();
@@ -88,24 +89,18 @@ export async function totpRoute(req: Request, env: Env, path: string, body: Reco
     if (!await limit(env, 'totp-enroll-user', user.id, 8, 300)) return fail(tp('Too many attempts. Try again in five minutes.'));
     const flow = await readFlow(env, flowToken(req, '__Host-totp-enroll'), 'totp-enroll');
     if (!flow || flow.user_id !== user.id) return fail();
-    const encrypted = JSON.parse(flow.data).encrypted;
+    const { encrypted, session } = JSON.parse(flow.data);
+    if (session !== proof.token_hash) return fail();
     const step = acceptedStep(await openSecret(env, user.id, encrypted), code);
     if (step === null) return accountPage(user, env, tp('Authenticator app not confirmed'), `<p>${t('The code was incorrect or expired. Return to the setup page and try a fresh code, or start setup again from Account security.')}</p>`, 400);
-    const now = Date.now();
-    const exists = 'EXISTS (SELECT 1 FROM auth_flows f JOIN users u ON u.id = f.user_id WHERE f.token_hash = ? AND f.expires_at > ? AND u.auth_version = f.auth_version AND u.banned = 0)';
-    const guard = 'EXISTS (SELECT 1 FROM auth_flows WHERE token_hash = ? AND expires_at > ?)';
-    const results = await env.DB.batch([
-      env.DB.prepare(`INSERT INTO totp_credentials (user_id, encrypted_secret, last_step, created_at) SELECT ?, ?, ?, ? WHERE ${exists}
-        ON CONFLICT(user_id) DO UPDATE SET encrypted_secret = excluded.encrypted_secret, last_step = excluded.last_step, created_at = excluded.created_at`)
-        .bind(user.id, encrypted, step, now, flow.token_hash, now),
-      env.DB.prepare(`UPDATE users SET auth_version = auth_version + 1 WHERE id = ? AND ${guard}`).bind(user.id, flow.token_hash, now),
-      env.DB.prepare(`DELETE FROM sessions WHERE user_id = ? AND ${guard}`).bind(user.id, flow.token_hash, now),
-      env.DB.prepare(`DELETE FROM app_codes WHERE user_id = ? AND ${guard}`).bind(user.id, flow.token_hash, now),
-      env.DB.prepare(`DELETE FROM auth_flows WHERE user_id = ? AND ${guard}`).bind(user.id, flow.token_hash, now),
-    ]);
-    if (results[0].meta.changes !== 1) return fail();
+    const added = await commitCredentialChange(env, flow, proof, {sql:'1',params:[]}, [{
+      sql: `INSERT INTO totp_credentials (user_id, encrypted_secret, last_step, created_at) SELECT ?, ?, ?, ? WHERE ${CHANGE_GATE}
+        ON CONFLICT(user_id) DO UPDATE SET encrypted_secret = excluded.encrypted_secret, last_step = excluded.last_step, created_at = excluded.created_at`,
+      params: [user.id,encrypted,step,Date.now()]
+    }], 'totp_added');
+    if (!added) return fail();
     await notify(env, user.id, tp('An authenticator app was enabled or replaced on your Blockworked account. Other browsers and apps have been signed out. Save backup codes in Account security.'));
-    return issueSession(env, user.id, flow.auth_version + 1, 'totp', '/account/security', proof.security_unlocked_at);
+    return issueSession(env, user.id, flow.auth_version + 1, proof.auth_strength === 'recovery' ? 'recovery' : 'totp', '/account/security', proof.security_unlocked_at);
   }
   if (path === '/account/totp/delete') {
     if (!await env.DB.prepare('SELECT 1 FROM passkeys WHERE user_id = ?').bind(user.id).first()) return fail('Add a passkey before removing your last authenticator app. You can replace the app by setting up a new one.');
@@ -113,16 +108,11 @@ export async function totpRoute(req: Request, env: Env, path: string, body: Reco
     if (!await securityProof(req, env, user)) return fail();
     const flow = await readFlow(env, token, 'totp-delete');
     if (!flow) return fail();
-    const guard = 'EXISTS (SELECT 1 FROM auth_flows WHERE token_hash = ? AND expires_at > ?)';
-    const now = Date.now();
-    const results = await env.DB.batch([
-      env.DB.prepare(`DELETE FROM totp_credentials WHERE user_id = ? AND EXISTS (SELECT 1 FROM passkeys WHERE user_id = ?) AND ${guard}`).bind(user.id, user.id, flow.token_hash, now),
-      env.DB.prepare(`UPDATE users SET auth_version = auth_version + 1 WHERE id = ? AND ${guard}`).bind(user.id, flow.token_hash, now),
-      env.DB.prepare(`DELETE FROM sessions WHERE user_id = ? AND ${guard}`).bind(user.id, flow.token_hash, now),
-      env.DB.prepare(`DELETE FROM app_codes WHERE user_id = ? AND ${guard}`).bind(user.id, flow.token_hash, now),
-      env.DB.prepare(`DELETE FROM auth_flows WHERE user_id = ? AND ${guard}`).bind(user.id, flow.token_hash, now),
-    ]);
-    if (results[0].meta.changes !== 1) return fail();
+    const removed = await commitCredentialChange(env,flow,proof,{
+      sql:'EXISTS (SELECT 1 FROM passkeys WHERE user_id=?) AND EXISTS (SELECT 1 FROM totp_credentials WHERE user_id=?)',
+      params:[user.id,user.id]
+    },[{sql:`DELETE FROM totp_credentials WHERE user_id=? AND ${CHANGE_GATE}`,params:[user.id]}],'totp_removed');
+    if (!removed) return fail();
     await notify(env, user.id, tp('An authenticator app was removed from your Blockworked account. All browsers and apps have been signed out.'));
     return new Response(null, {status: 303, headers: {Location: '/login?next=%2Faccount%2Fsecurity'}});
   }

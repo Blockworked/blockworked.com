@@ -20,7 +20,7 @@ test('email verification, passwords, browser passkeys, backup codes and reset in
   const options = {
     rootPath: build, modulesRoot: build, modules: [{type: 'ESModule', path: join(build, 'index.js')}], compatibilityDate: '2026-10-01', compatibilityFlags: ['nodejs_als'],
     d1Databases: ['DB'], r2Buckets: ['PACKS'],
-    bindings: {SITE_URL: 'http://localhost', ADMINS: '', LIBRARY_NAME: 'Test community', LOCAL_AUTH_ENABLED: 'true', AUTH_TOTP_KEY: 'A'.repeat(43), SMTP2GO_API_KEY: 'test', GITHUB_CLIENT_ID: 'test-client', GITHUB_CLIENT_SECRET: 'test-secret'},
+    bindings: { IP_HASH_KEY: "fixture", SITE_URL: 'http://localhost', ADMINS: '', LIBRARY_NAME: 'Test community', LOCAL_AUTH_ENABLED: 'true', AUTH_TOTP_KEY: 'A'.repeat(43), SMTP2GO_API_KEY: 'test', GITHUB_CLIENT_ID: 'test-client', GITHUB_CLIENT_SECRET: 'test-secret'},
     outboundService: async (req: Request) => {
       const url = new URL(req.url);
       if (url.href === 'https://github.com/login/oauth/access_token') {
@@ -289,6 +289,19 @@ test('email verification, passwords, browser passkeys, backup codes and reset in
     assert.equal((await db.prepare('SELECT count(*) n FROM email_credentials').first())!.n,0);
     assert.equal((await db.prepare('SELECT count(*) n FROM passkeys').first())!.n,0);
     assert.equal((await db.prepare('SELECT count(*) n FROM totp_credentials').first())!.n,0);
+    const grant = crypto.randomUUID().replaceAll('-', '') + 'exampletest';
+    const digest = createHash('sha256').update(grant).digest('hex');
+    const ticket = await db.prepare("INSERT INTO tickets(subject,email,access_key,link_expires,created_at,updated_at) VALUES('Email ticket','owner@example.com',?,?,1,1) RETURNING id")
+      .bind(digest,Date.now()+60000).first();
+    const path = origin+'/support/tickets/'+ticket!.id;
+    await page.goto(path+'/open#'+grant);
+    await expect(page).toHaveURL(path+'/open');
+    await page.getByRole('button',{name:'Open ticket'}).click();
+    await expect(page).toHaveURL(path);
+    await expect(page.getByRole('heading',{name:/Email ticket/})).toBeVisible();
+    await page.getByRole('button',{name:'Revoke ticket links and sessions'}).click();
+    await expect(page).toHaveURL(origin+'/support/');
+    assert.equal((await db.prepare('SELECT count(*) n FROM ticket_sessions').first())!.n,0);
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

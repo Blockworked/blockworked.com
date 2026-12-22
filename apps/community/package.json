@@ -27,9 +27,9 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261019.1",
     "@playwright/test": "^1.65.0",
-    "miniflare": "^5.20261109.0-beta",
+    "miniflare": "^5.20261217.1",
     "typescript": "^7.0.2",
-    "wrangler": "^4.159.0"
+    "wrangler": "^4.177.0"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",

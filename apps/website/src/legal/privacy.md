@@ -127,10 +127,11 @@ are seen only by moderators.
 
 When you file a ticket or email support@blockworked.com, we keep your
 messages, any images you attach, your name and the email address we reply
-to. Signed-in tickets use your account's verified address. Staff read and
-answer tickets. New tickets and replies, including their text, notify staff
-by email, by push notification to staff phones through ntfy, and in a private
-staff channel on Discord. Mail to and from the @blockworked.com
+to. Tickets filed while signed in follow changes to your verified address
+and require sign-in to read online. For tickets filed by email, a single-use
+link expires after an hour. Staff read and answer tickets. Staff notifications
+include a ticket number and staff link. We send them by email, by push
+notification through ntfy and in a private staff channel on Discord. Mail to and from the @blockworked.com
 mailboxes is handled by Cloudflare Email Routing and our own mail server,
 and replies are sent through SMTP2GO.
 
@@ -182,7 +183,9 @@ cookies:
 
 | Cookie | What it does | How long |
 | --- | --- | --- |
-| `session`, `sd` | Keeps you signed in across the Blockworked sites | 30 days |
+| `__Host-session` | Keeps you signed in on Community | 30 days |
+| `__Host-service` | Signs you in on one connected site | Up to 1 day |
+| `__Host-ticket-…` | Opens one email support ticket | 1 hour |
 | `__Host-…` | Protects one sign-in, passkey, authenticator setup or settings step | Minutes, at most an hour |
 | `bw-theme` | Remembers light or dark theme | 1 year |
 | `bw-lang` | Remembers the language you picked | 1 year |
@@ -203,8 +206,8 @@ We use these services to run Blockworked's sites. Each gets only what it needs:
   translation repositories, and provides GitHub sign-in.
 - **Google** provides Google sign-in.
 - **SMTP2GO** sends our emails.
-- **ntfy** and **Discord** carry support notifications to staff (ticket text
-  and links, never attachments or ticket access keys), and the first line of
+- **ntfy** and **Discord** carry support notifications to staff (ticket numbers
+  and staff links), and the first line of
   each new kind of Blockloom crash.
 - **Have I Been Pwned** answers the password breach check described above.
 - **Our own server** runs the Blockworked mailboxes and Weblate.
@@ -219,8 +222,12 @@ who would be bound by this policy.
 ## How long we keep it
 
 - Accounts and what you post stay until you delete them or we remove them.
-- Sign-in sessions last 30 days; expired sessions, links and codes are
-  deleted automatically.
+- Community browser sessions last up to 30 days. Connected sites sign you
+  out when that session ends. The Blockwork app renews 15-minute access
+  tokens for up to 30 days. Older versions sign in for up to one day.
+  You can revoke devices in account settings. We remove expired sessions,
+  links and codes automatically.
+- We keep staff account recovery requests and their outcomes for one year.
 - Support tickets are kept so we can help you again later, until you ask us
   to delete them or delete your account.
 - IP hashes are dropped after 90 days, as described above.

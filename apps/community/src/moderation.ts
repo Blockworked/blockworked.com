@@ -42,7 +42,9 @@ export function clientIp(req: Request | null): string | null {
 
 /** A keyed hash of an address, so the database never holds one. */
 export async function ipHash(env: Env, ip: string | null): Promise<string | null> {
-  return ip ? (await hash(`ip:${env.IP_HASH_KEY ?? ""}:${ip}`)).slice(0, 32) : null;
+  if (!ip) return null;
+  if (!env.IP_HASH_KEY) throw new Error("Missing network hash key: configure IP_HASH_KEY.");
+  return (await hash(`ip:${env.IP_HASH_KEY}:${ip}`)).slice(0, 32);
 }
 
 export async function setting(env: Env, key: string, fallback = ""): Promise<string> {
@@ -160,7 +162,7 @@ export function turnstileConfigured(env: Env): boolean {
 
 /** Whether forms ask for Turnstile: set up, and not switched off by an admin. */
 export async function turnstileOn(env: Env): Promise<boolean> {
-  return turnstileConfigured(env) && (await setting(env, "turnstile", "on")) !== "off";
+  return turnstileConfigured(env) && (env.REQUIRE_TURNSTILE === "true" || (await setting(env, "turnstile", "on")) !== "off");
 }
 
 export const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
@@ -174,15 +176,16 @@ export async function turnstileWidget(env: Env): Promise<string> {
 
 /** Checks the token a form sent. Passes when Turnstile isn't set up or is switched off. */
 export async function passedTurnstile(env: Env, req: Request | null, token: unknown): Promise<boolean> {
-  if (!(await turnstileOn(env))) return true;
+  if (!(await turnstileOn(env))) return env.REQUIRE_TURNSTILE !== "true";
   if (typeof token !== "string" || !token || token.length > 2048) return false;
   const body = new URLSearchParams({ secret: env.TURNSTILE_SECRET!, response: token });
   const ip = clientIp(req);
   if (ip) body.set("remoteip", ip);
   try {
     const res = await fetch(`${TURNSTILE_ORIGIN}/turnstile/v0/siteverify`, { method: "POST", body, signal: AbortSignal.timeout(8000) });
-    const result = (await res.json()) as { success?: boolean };
-    return result.success === true;
+    const result = (await res.json()) as { success?: boolean; hostname?: string };
+    return res.ok && result.success === true &&
+      (env.REQUIRE_TURNSTILE !== "true" || (!!req && result.hostname === new URL(req.url).hostname));
   } catch {
     return false;
   }
@@ -376,7 +379,6 @@ export async function rollbackAccount(
   const span = since > 0 ? `since ${new Date(since).toISOString()}` : "all time";
   const logId = await record(env, actor, "rollback", { kind: "user", id: userId }, `${span}; ${ban}${blockNetwork ? "; network blocked" : ""}${reason ? `; ${reason}` : ""}`, changes);
   // Signed-out sessions aren't put back by an undo; they sign in again.
-  if (ban === "ban") await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId).run();
   return { logId, counts };
 }
 

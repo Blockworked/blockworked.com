@@ -135,7 +135,7 @@ export async function moderationPage(env: Env, user: User, notice = ""): Promise
     }>(),
     lockdown(env),
     setting(env, "signups", "open"),
-    setting(env, "turnstile", "on"),
+    env.REQUIRE_TURNSTILE === "true" ? "on" : setting(env, "turnstile", "on"),
   ]);
   const s = stats!;
   const turnstile = turnstileConfigured(env) && turnstileSetting !== "off";
@@ -145,7 +145,7 @@ export async function moderationPage(env: Env, user: User, notice = ""): Promise
       <option value="new"${mode === "new" ? " selected" : ""}>paused for new accounts</option>
       <option value="all"${mode === "all" ? " selected" : ""}>paused for everyone but admins</option></select></label>
     <label>Sign-ups <select name="signups"><option value="open"${signups !== "closed" ? " selected" : ""}>open</option><option value="closed"${signups === "closed" ? " selected" : ""}>closed</option></select></label>
-    <label>Turnstile <select name="turnstile"${turnstileConfigured(env) ? "" : " disabled"}><option value="on"${turnstileSetting !== "off" ? " selected" : ""}>on</option><option value="off"${turnstileSetting === "off" ? " selected" : ""}>off</option></select></label>
+    <label>Turnstile <select name="turnstile"${turnstileConfigured(env) && env.REQUIRE_TURNSTILE !== "true" ? "" : " disabled"}><option value="on"${turnstileSetting !== "off" ? " selected" : ""}>on</option><option value="off"${turnstileSetting === "off" ? " selected" : ""}>off</option></select></label>
     <button class="primary">Save</button></form>`;
   const accountRows = accounts.results.length
     ? `<table class="mod"><thead><tr><th></th><th>Account</th><th>Joined</th><th>Comments</th><th>Uploads</th><th>Tickets</th></tr></thead><tbody>${accounts.results
@@ -292,7 +292,7 @@ export async function settingsAction(req: Request, env: Env, actor: User): Promi
   const mode = String(form.get("lockdown") ?? "off");
   const signups = String(form.get("signups") ?? "open");
   // A disabled select sends nothing, so keep what's saved.
-  const turnstile = String(form.get("turnstile") ?? (await setting(env, "turnstile", "on")));
+  const turnstile = env.REQUIRE_TURNSTILE === "true" ? "on" : String(form.get("turnstile") ?? (await setting(env, "turnstile", "on")));
   if (!["off", "new", "all"].includes(mode) || !["open", "closed"].includes(signups) || !["on", "off"].includes(turnstile)) return new Response("Bad request", { status: 400 });
   const now = Date.now();
   await env.DB.batch(
@@ -417,7 +417,6 @@ export async function userAction(req: Request, env: Env, actor: User, id: string
       for (const v of pending.results) changes.push({ kind: "version", id: v.id, before: { status: "pending", reason: v.reason, reviewed_at: v.reviewed_at }, after: { status: "rejected", reason: "Account banned", reviewed_at: Date.now() } });
     }
     await record(env, actor.id, action, { kind: "user", id }, String(form.get("reason") ?? ""), changes);
-    if (action === "ban") await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id).run();
     const back = String(form.get("back") ?? "");
     return redirect(back.startsWith("/admin/") ? back : `/admin/users/${encodeURIComponent(id)}`);
   }

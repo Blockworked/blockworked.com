@@ -8,7 +8,8 @@ import { totpRoute } from './totp.ts';
 import { staffAccounts } from './staff-accounts.ts';
 import { isEmail, normalizeEmail } from './support-mail.ts';
 import { notify, sendAccountToken } from './account-mail.ts';
-import { boundedBody, DUMMY_HASH, finishPrimary, flowToken, hex, limit, makeFlow, newPasswordError, passwordHash,
+import { commitCredentialChange, CHANGE_GATE } from './credential-change.ts';
+import { issueSession, securitySession, boundedBody, DUMMY_HASH, finishPrimary, flowToken, hex, limit, makeFlow, newPasswordError, passwordHash,
   passwordMatches, readFlow, securityProof, redirect, replacePassword, version, type Flow } from './account-security.ts';
 import { passkeyRoute } from './passkeys.ts';
 import { securityUnlock } from './security-unlock.ts';
@@ -17,7 +18,7 @@ import { oauthSettings } from './oauth.ts';
 import { lifecycleRoute } from './account-lifecycle.ts';
 import { profileRoute } from './profile.ts';
 import { ACCOUNT_JS } from './account-ui.ts';
-import { blockedAddress, passedTurnstile, signupsOpen, TURNSTILE_FAILED, turnstileWidget } from './moderation.ts';
+import { blockedAddress, ipHash, passedTurnstile, signupsOpen, TURNSTILE_FAILED, turnstileWidget } from './moderation.ts';
 
 const field = (body: Record<string, unknown>, name: string) => typeof body[name] === 'string' ? body[name] as string : '';
 function input(name: string, label: string, type = 'text', autocomplete = name): string {
@@ -33,18 +34,40 @@ function mailNotice(env: Env): Response {
   return screen(null, env, tp('Check your email'), `<p>${t('If this address is eligible, an email with the next steps will arrive shortly.')}</p><p><a href="/login">${t('Back to sign in')}</a></p>`);
 }
 
+function eventLabel(action: string): string {
+  switch (action) {
+    case 'email_changed': return tp('Linked email changed');
+    case 'oauth_connected': return tp('Sign-in connected');
+    case 'oauth_disconnected': return tp('Sign-in disconnected');
+    case 'password_changed': return tp('Password changed');
+    case 'passkey_added': return tp('Passkey added');
+    case 'passkey_removed': return tp('Passkey removed');
+    case 'totp_added': return tp('Authenticator set up');
+    case 'totp_removed': return tp('Authenticator removed');
+    case 'email_added': return tp('Email sign-in added');
+    case 'backup_created': return tp('Backup codes generated');
+    case 'backup_used': return tp('Backup code used');
+    case 'revoked': return tp('All sessions revoked');
+    case 'device_added': return tp('App connected');
+    case 'device_revoked': return tp('App disconnected');
+    default: return tp('Account updated');
+  }
+}
+
 async function settings(req: Request, env: Env, user: User): Promise<Response> {
+  const recovering = user.auth_strength === 'recovery';
   const email = await env.DB.prepare('SELECT email FROM email_credentials WHERE user_id = ?').bind(user.id).first<{email: string}>();
   const keys = await env.DB.prepare('SELECT id, label FROM passkeys WHERE user_id = ? ORDER BY created_at').bind(user.id).all<{id: string; label: string}>();
   const app = await env.DB.prepare('SELECT 1 FROM totp_credentials WHERE user_id = ?').bind(user.id).first();
   const codes = await env.DB.prepare('SELECT count(*) AS n FROM backup_codes WHERE user_id = ?').bind(user.id).first<{n: number}>();
-  const sessions = await env.DB.prepare('SELECT kind, label, created_at FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC LIMIT 50')
-    .bind(user.id, Date.now()).all<{kind: string; label: string; created_at: number}>();
+  const sessions = await env.DB.prepare('SELECT kind,label,created_at,device_id,last_used FROM sessions WHERE user_id=? AND max(expires_at,refresh_until)>? ORDER BY created_at DESC')
+    .bind(user.id, Date.now()).all<{kind: string; label: string; created_at: number; device_id:string|null; last_used:number}>();
   const identities = await env.DB.prepare('SELECT provider, label FROM oauth_identities WHERE user_id = ?').bind(user.id).all<{provider: keyof typeof PROVIDERS; label: string}>();
   const activity = await env.DB.prepare('SELECT action,detail,created_at FROM account_security_events WHERE user_id = ? ORDER BY id DESC LIMIT 10').bind(user.id).all<{action: string; detail: string; created_at: number}>();
   const pending = await env.DB.prepare('SELECT new_email,old_confirmed,new_confirmed FROM email_changes WHERE user_id = ? AND expires_at > ? AND auth_version = (SELECT auth_version FROM users WHERE id = ?)').bind(user.id, Date.now(), user.id).first<{new_email: string; old_confirmed: number; new_confirmed: number}>();
   return settingsPage(user, env, 'Security', `
     <p>${t('Security settings are unlocked for this browser. Settings lock after 30 minutes of inactivity or one hour total.')}</p><form method="post" action="/account/lock"><button>${t('Lock security settings')}</button></form>
+    ${recovering ? `<p>${t('Recovery mode. Add a replacement factor and sign in again to make other changes.')}</p><a href="/login">${t('Sign in')}</a>` : `
     <section class="card"><h2>${t('Email and password')}</h2>${email ? `<p>${esc(email.email)}</p><form method="post" action="/account/password">${input('password', tp('New password'), 'password', 'new-password')}<button>${t('Change password')}</button></form>
       <h3>${t('Change linked email')}</h3><form method="post" action="/account/email-change/start">${input('email', tp('New email address'), 'email')}<button>${t('Request email change')}</button></form>
       ${pending ? `<p>${t('Pending: {email}', { email: pending.new_email })} · ${pending.old_confirmed ? t('Current address: confirmed') : t('Current address: waiting')} · ${pending.new_confirmed ? t('New address: confirmed') : t('New address: waiting')}</p><form method="post" action="/account/email-change/finish"><button ${pending.old_confirmed && pending.new_confirmed ? '' : 'disabled'}>${t('Finish email change')}</button></form>` : ''}` :
@@ -56,22 +79,25 @@ async function settings(req: Request, env: Env, user: User): Promise<Response> {
       return `<div class="connection-row"><p>${esc(name)}: ${connected ? esc(connected.label) : t('Not connected')}</p><form ${connected ? '' : 'data-oauth-connect'} method="post" action="/account/oauth/${provider}/${connected ? 'disconnect' : 'connect'}"><button>${connected ? 'Disconnect' : 'Connect'} ${esc(name)}</button></form></div>`;
     }).join('')}
     </section>
+    `}
     <section class="card"><h2>${t('Passkeys')}</h2><p>${t('Use a passkey to sign in directly, or as a second step after your password or Google/GitHub sign-in.')}</p>
-    <ul>${keys.results.map(k => `<li>${esc(k.label)} <form class="inline" method="post" action="/account/passkey/delete"><input type="hidden" name="id" value="${esc(k.id)}"><button>${t('Remove')}</button></form></li>`).join('') || `<li>${t('No passkeys yet.')}</li>`}</ul>
+    <ul>${(recovering ? [] : keys.results).map(k => `<li>${esc(k.label)} <form class="inline" method="post" action="/account/passkey/delete"><input type="hidden" name="id" value="${esc(k.id)}"><button>${t('Remove')}</button></form></li>`).join('') || `<li>${t('No passkeys yet.')}</li>`}</ul>
     <p><label>${t('Passkey name')} <input id="passkey-label" type="text" maxlength="80" value="My passkey"></label></p><button type="button" data-passkey="register">${t('Add passkey')}</button>
     <p>${t('Keep at least one passkey or authenticator app. Add a replacement before removing a lost device.')}</p></section>
     <section class="card"><h2>${t('Authenticator app')}</h2><p>${app ? tp('Enabled. Your app generates a new six-digit code every 30 seconds.') : tp('Use six-digit codes from an authenticator app as a second sign-in step.')}</p>
     <div class="settings-actions"><form method="post" action="/account/totp/setup"><button>${app ? tp('Replace authenticator app') : tp('Set up authenticator app')}</button></form>
-    ${app ? `<form method="post" action="/account/totp/delete"><button>${t('Remove authenticator app')}</button></form>` : ''}</div></section>
+    ${app && !recovering ? `<form method="post" action="/account/totp/delete"><button>${t('Remove authenticator app')}</button></form>` : ''}</div></section>
     <section class="card"><h2>${t('Backup codes')}</h2><p>${codes?.n ?? 0} unused codes. Save these somewhere safe, separate from your device. Each works once after your password or Google/GitHub sign-in.</p>
-    <form method="post" action="/account/backup"><button ${keys.results.length || app ? '' : 'disabled'}>${t('Generate new backup codes')}</button></form><p>${t('Generating codes invalidates all previous codes.')}</p></section>
-    <section class="card"><h2>${t('Signed-in sessions')}</h2><ul>${sessions.results.map(s => `<li>${s.kind === 'app' ? 'App' : 'Browser'} ${esc(s.label)}${s.created_at ? ` — ${esc(new Date(s.created_at).toISOString().slice(0, 10))}` : ''}</li>`).join('')}</ul>
+    <form method="post" action="/account/backup"><button ${!recovering && (keys.results.length || app) ? '' : 'disabled'}>${t('Generate new backup codes')}</button></form><p>${t('Generating codes invalidates all previous codes.')}</p></section>
+    <section class="card"><h2>${t('Signed-in sessions')}</h2><ul>${sessions.results.map(s => `<li>${s.kind === 'app' ? 'App' : 'Browser'} ${esc(s.label)} ${s.created_at ? esc(new Date(s.created_at).toISOString().slice(0,10)) : ''}
+      ${s.device_id ? `<span>${t('Last used')} ${esc(new Date(s.last_used).toISOString().slice(0,16))} UTC</span>
+        <form method="post" action="/account/device/revoke"><input type="hidden" name="device" value="${esc(s.device_id)}"><button>${t('Disconnect app')}</button></form>` : ''}</li>`).join('')}</ul>
     <form method="post" action="/account/revoke"><button>${t('Sign out all browsers and apps')}</button></form></section>
     <section class="card"><h2>${t('Recent account changes')}</h2><ul>${activity.results.map(event => {
-      const label = event.action === 'email_changed' ? tp('Linked email changed') : event.action === 'oauth_connected' ? tp('Sign-in connected') : tp('Sign-in disconnected');
+      const label = eventLabel(event.action);
       return `<li>${esc(label)}${event.detail ? `: ${esc(PROVIDERS[event.detail as keyof typeof PROVIDERS] || event.detail)}` : ''} · ${esc(new Date(event.created_at).toISOString())}</li>`;
     }).join('') || `<li>${t('No recent changes.')}</li>`}</ul></section>
-    <section class="card"><h2>${t('Account status')}</h2><a class="button" href="/account/lifecycle">${t('Deactivate or delete account')}</a></section>
+    ${recovering ? '' : `<section class="card"><h2>${t('Account status')}</h2><a class="button" href="/account/lifecycle">${t('Deactivate or delete account')}</a></section>`}
     <p id="auth-status" role="status"></p><script src="/account.js" defer></script>`);
 }
 
@@ -86,6 +112,13 @@ export async function localAuth(req: Request, env: Env, ctx?: Pick<ExecutionCont
   if (req.method !== 'GET' && req.method !== 'POST') return new Response('Method not allowed', {status: 405, headers: {Allow: 'GET, POST'}});
   if (req.method === 'POST' && req.headers.get('Origin') !== new URL(env.SITE_URL).origin) return error(env, 'Cross-site request refused.', 403);
   const user = await currentUser(req, env);
+  if (user?.auth_strength === 'recovery' && ![
+    '/account/security','/account/lock','/account/unlock','/account/revoke','/account/device/revoke',
+    '/auth/passkey/register-options','/auth/passkey/register-verify','/account/totp/setup','/account/totp/confirm'
+  ].includes(path) && (path.startsWith('/account/') || path === '/account')) {
+    if (path.startsWith('/account/lifecycle')) return redirect('/account/unlock');
+    return error(env,tp('Sign in again with a passkey or authenticator app to continue.'),403);
+  }
   if (path === '/account/reactivate' || path.startsWith('/account/lifecycle')) return lifecycleRoute(req,env,user,ctx);
   if (path === '/account' || path === '/account/profile' || path === '/account/profile/picture') return profileRoute(req, env, user);
   if (path.startsWith('/staff/accounts')) return staffAccounts(req, env, user, ctx);
@@ -117,7 +150,7 @@ export async function localAuth(req: Request, env: Env, ctx?: Pick<ExecutionCont
     }
     return error(env, tp('Not found'), 404);
   }
-  const ip = req.headers.get('CF-Connecting-IP') ?? 'local';
+  const ip = await ipHash(env,req.headers.get('CF-Connecting-IP')) ?? 'local';
   if (!await limit(env, 'auth-ip', ip, 40)) return error(env, tp('Too many attempts. Try again in 15 minutes.'), 429);
   let body: Record<string, unknown>;
   try { body = await boundedBody(req); } catch { return error(env, tp('Invalid or oversized request.'), 413); }
@@ -125,7 +158,7 @@ export async function localAuth(req: Request, env: Env, ctx?: Pick<ExecutionCont
   if (path.startsWith('/account/oauth/')) return oauthSettings(req, env, user, path, body);
   if (path.startsWith('/account/totp/') || path === '/auth/totp/verify') return totpRoute(req, env, path, body, user);
   if (path.startsWith('/auth/passkey/') || path === '/auth/backup/verify') return passkeyRoute(req, env, path, body);
-  const deliver = async (job: Promise<void>) => {
+  const deliver = async (job: Promise<unknown>) => {
     if (ctx) ctx.waitUntil(job.catch(() => { console.error('Account email could not be queued'); }));
     else await job;
   };
@@ -152,9 +185,10 @@ export async function localAuth(req: Request, env: Env, ctx?: Pick<ExecutionCont
     if (path === '/auth/email/forgot') {
       if (known && await version(env, known.user_id) >= 0) await deliver(sendAccountToken(env, email, 'reset', known.user_id, {}, tp('Reset your Blockworked password')));
     } else if (path === '/account/email') {
-      if (!user || !await securityProof(req, env, user)) return error(env, tp('Unlock Account security before adding email credentials.'), 401);
+      const proof = user && await securitySession(req,env,user);
+      if (!user || !proof) return error(env, tp('Unlock Account security before adding email credentials.'), 401);
       const attached = await env.DB.prepare('SELECT 1 FROM email_credentials WHERE user_id = ?').bind(user.id).first();
-      if (!known && !attached) await deliver(sendAccountToken(env, email, 'verify', user.id, {email, link: true}, tp('Verify your Blockworked email')));
+      if (!known && !attached) await deliver(sendAccountToken(env, email, 'verify', user.id, {email, link: true, session_hash:proof.token_hash}, tp('Verify your Blockworked email')));
     } else {
       const name = field(body, 'name').trim();
       if (!name || name.length > 80 || /[\u0000-\u001f\u007f]/.test(name) || isReservedName(name)) return error(env, tp('Choose a display name between 1 and 80 characters. Team names are reserved.'));
@@ -173,21 +207,36 @@ export async function localAuth(req: Request, env: Env, ctx?: Pick<ExecutionCont
     } else flow = await readFlow(env, field(body, 'token'), path.endsWith('reset') ? 'reset' : 'verify');
     if (!flow) return error(env);
     const data = JSON.parse(flow.data);
-    if (data.link && (!user || user.id !== flow.user_id || !await securityProof(req, env, user))) return error(env, tp('Sign in to the account that requested this email address, then reopen the link.'), 401);
+    const proof = (data.link || path === '/account/password') && user ? await securitySession(req,env,user) : null;
+    if (data.link && (!user || user.id !== flow.user_id || !proof || proof.auth_strength==='recovery' || proof.token_hash!==data.session_hash)) return error(env, tp('Sign in to the account that requested this email address, then reopen the link.'), 401);
     const invalid = await newPasswordError(password);
     if (invalid) return error(env, invalid);
     const encoded = await passwordHash(password);
     if (flow.purpose !== 'verify') {
-      if (!await replacePassword(env, flow, encoded)) return error(env);
+      const changed = flow.purpose === 'password-change'
+        ? proof && await commitCredentialChange(env,flow,proof,{
+          sql:'EXISTS (SELECT 1 FROM email_credentials WHERE user_id=?)',params:[flow.user_id]
+        },[{sql:`UPDATE email_credentials SET password_hash=? WHERE user_id=? AND ${CHANGE_GATE}`,params:[encoded,flow.user_id]}],'password_changed')
+        : await replacePassword(env, flow, encoded);
+      if (!changed) return error(env);
       await notify(env, flow.user_id!, tp('Your Blockworked password changed. All browsers and apps have been signed out. Your passkeys, authenticator app and backup codes remain active.'));
       return screen(null, env, tp('Password updated'), `<p>${t('All browsers and apps have been signed out. Sign in with your new password and, if enrolled, a passkey, authenticator-app code or backup code.')}</p><p><a href="/login">${t('Sign in')}</a></p>`);
     }
+    if (data.link && proof && user) {
+      const linked = await commitCredentialChange(env,flow,proof,{
+        sql:'NOT EXISTS (SELECT 1 FROM email_credentials WHERE user_id=? OR email=?)',params:[user.id,data.email]
+      },[{sql:`INSERT INTO email_credentials(user_id,email,password_hash) SELECT ?,?,? WHERE ${CHANGE_GATE}`,params:[user.id,data.email,encoded]},
+        {sql:`UPDATE tickets SET email=? WHERE user_id=? AND ${CHANGE_GATE}`,params:[data.email,user.id]}],'email_added');
+      if (!linked) return error(env);
+      await notify(env,user.id,tp('Email and password sign-in was added. Other browsers and apps have been signed out.'));
+      return issueSession(env,user.id,proof.auth_version+1,proof.auth_strength,'/account/security',proof.security_unlocked_at);
+    }
     // GET/email scanners never consume links. Account creation and link consumption are atomic.
-    const id = flow.user_id ?? `local:${crypto.randomUUID()}`;
+    const id = `local:${crypto.randomUUID()}`;
     const guard = 'EXISTS (SELECT 1 FROM auth_flows WHERE token_hash = ? AND expires_at > ?)';
     const now = Date.now();
     const statements = [];
-    if (!data.link) statements.push(env.DB.prepare(`INSERT INTO users (id, name, created_at, public_id) SELECT ?, ?, ?, lower(hex(randomblob(6))) WHERE ${guard}`)
+    statements.push(env.DB.prepare(`INSERT INTO users (id, name, created_at, public_id) SELECT ?, ?, ?, lower(hex(randomblob(6))) WHERE ${guard}`)
       .bind(id, data.name, now, flow.token_hash, now));
     statements.push(env.DB.prepare(`INSERT INTO email_credentials (user_id, email, password_hash) SELECT ?, ?, ? WHERE ${guard}`)
       .bind(id, data.email, encoded, flow.token_hash, now));
@@ -200,7 +249,16 @@ export async function localAuth(req: Request, env: Env, ctx?: Pick<ExecutionCont
     return screen(null, env, tp('Email verified'), `<p>${t('Your email and password are ready. You can now sign in.')}</p><p><a href="/login">${t('Sign in')}</a></p>`);
   }
   if (path.startsWith('/account/')) {
-    if (!user || !await securityProof(req, env, user)) return error(env, tp('Unlock Account security before changing security settings.'), 401);
+    const proof = user && await securitySession(req,env,user);
+    if (!user || !proof) return error(env, tp('Unlock Account security before changing security settings.'), 401);
+    if (path === '/account/device/revoke') {
+      const result = await env.DB.prepare(`DELETE FROM sessions WHERE user_id=? AND kind='app' AND device_id=?
+        AND EXISTS(SELECT 1 FROM sessions WHERE token_hash=? AND security_unlocked_at>0 AND expires_at>?)`)
+        .bind(user.id,field(body,'device'),proof.token_hash,Date.now()).run();
+      if (!result.meta.changes) return error(env);
+      await env.DB.prepare("INSERT INTO account_security_events(user_id,action,created_at) VALUES (?,'device_revoked',?)").bind(user.id,Date.now()).run();
+      return redirect('/account/security');
+    }
     const token = await makeFlow(env, 'security-change', user.id, {});
     if (!await securityProof(req, env, user)) return error(env);
     const flow = await readFlow(env, token, 'security-change');
@@ -213,6 +271,7 @@ export async function localAuth(req: Request, env: Env, ctx?: Pick<ExecutionCont
       const results = await env.DB.batch([
         env.DB.prepare(`DELETE FROM backup_codes WHERE user_id = ? AND ${guard}`).bind(user.id, flow.token_hash, now),
         ...await Promise.all(codes.map(async code => env.DB.prepare(`INSERT INTO backup_codes (code_hash, user_id) SELECT ?, ? WHERE ${guard}`).bind(await hash(code), user.id, flow.token_hash, now))),
+        env.DB.prepare(`INSERT INTO account_security_events(user_id,action,created_at) SELECT ?, 'backup_created', ? WHERE ${guard}`).bind(user.id,now,flow.token_hash,now),
         env.DB.prepare('DELETE FROM auth_flows WHERE token_hash = ?').bind(flow.token_hash),
       ]);
       if (results[1].meta.changes !== 1) return error(env);
@@ -225,28 +284,20 @@ export async function localAuth(req: Request, env: Env, ctx?: Pick<ExecutionCont
       const primary = await env.DB.prepare('SELECT 1 FROM email_credentials WHERE user_id = ? UNION ALL SELECT 1 FROM oauth_identities WHERE user_id = ? LIMIT 1').bind(user.id, user.id).first();
       if (count?.n === 1 && !primary) return error(env, tp('Add a password or provider sign-in before removing your last passkey.'));
       if (!count || (count.n <= 1 && !hasApp)) return error(env, tp('Add a replacement passkey or authenticator app before removing the last one.'));
-      const results = await env.DB.batch([
-        env.DB.prepare(`DELETE FROM passkeys WHERE id = ? AND user_id = ? AND ((SELECT count(*) FROM passkeys WHERE user_id = ?) > 1 OR EXISTS (SELECT 1 FROM totp_credentials WHERE user_id = ?)) AND ((SELECT count(*) FROM passkeys WHERE user_id = ?) > 1 OR EXISTS (SELECT 1 FROM email_credentials WHERE user_id = ?) OR EXISTS (SELECT 1 FROM oauth_identities WHERE user_id = ?)) AND ${guard}`)
-          .bind(field(body, 'id'), user.id, user.id, user.id, user.id, user.id, user.id, flow.token_hash, now),
-        // The first statement must succeed; a second guard ties invalidation to the removed ID.
-        env.DB.prepare(`UPDATE users SET auth_version = auth_version + 1 WHERE id = ? AND ${guard} AND NOT EXISTS (SELECT 1 FROM passkeys WHERE id = ?)`)
-          .bind(user.id, flow.token_hash, now, field(body, 'id')),
-        env.DB.prepare(`DELETE FROM sessions WHERE user_id = ? AND ${guard}`).bind(user.id, flow.token_hash, now),
-        env.DB.prepare(`DELETE FROM app_codes WHERE user_id = ? AND ${guard}`).bind(user.id, flow.token_hash, now),
-        env.DB.prepare(`DELETE FROM auth_flows WHERE user_id = ? AND ${guard}`).bind(user.id, flow.token_hash, now),
-      ]);
-      if (results[0].meta.changes !== 1) return error(env);
+      const key = field(body, 'id');
+      const removed = await commitCredentialChange(env, flow, proof, {
+        sql: `EXISTS (SELECT 1 FROM passkeys WHERE id=? AND user_id=?) AND
+          (EXISTS (SELECT 1 FROM passkeys WHERE user_id=? AND id!=?) OR
+           (EXISTS (SELECT 1 FROM totp_credentials WHERE user_id=?) AND
+            (EXISTS (SELECT 1 FROM email_credentials WHERE user_id=?) OR EXISTS (SELECT 1 FROM oauth_identities WHERE user_id=?))))`,
+        params: [key,user.id,user.id,key,user.id,user.id,user.id]
+      }, [{sql:`DELETE FROM passkeys WHERE id=? AND user_id=? AND ${CHANGE_GATE}`,params:[key,user.id]}], 'passkey_removed');
+      if (!removed) return error(env);
       await notify(env, user.id, 'A passkey was removed from your Blockworked account. All browsers and apps have been signed out.');
       return redirect('/login?next=%2Faccount%2Fsecurity');
     }
     if (path === '/account/revoke') {
-      const results = await env.DB.batch([
-        env.DB.prepare(`UPDATE users SET auth_version = auth_version + 1 WHERE id = ? AND ${guard}`).bind(user.id, flow.token_hash, now),
-        env.DB.prepare(`DELETE FROM sessions WHERE user_id = ? AND ${guard}`).bind(user.id, flow.token_hash, now),
-        env.DB.prepare(`DELETE FROM app_codes WHERE user_id = ? AND ${guard}`).bind(user.id, flow.token_hash, now),
-        env.DB.prepare(`DELETE FROM auth_flows WHERE user_id = ? AND ${guard}`).bind(user.id, flow.token_hash, now),
-      ]);
-      if (results[0].meta.changes !== 1) return error(env);
+      if (!await commitCredentialChange(env,flow,proof,{sql:'1',params:[]},[],'revoked')) return error(env);
       return redirect('/login');
     }
   }

@@ -63,7 +63,12 @@ makes you an admin.
 Blockwork signs in through the browser: it listens on `127.0.0.1`, opens
 `/app/login?port&state&challenge&label`, and the page sends a one-time code
 back to that port once the person confirms. The app swaps the code and its
-PKCE verifier at `POST /api/v1/app/token` for a token that lasts a year.
+PKCE verifier at `POST /api/v1/app/token`. Consent requires sign-in within
+ten minutes. Send `rotate: true` to receive a 15-minute access token and
+a rotating refresh credential valid for up to 30 days from authorization.
+Send `refresh_token` to `POST /api/v1/app/refresh` and replace both credentials
+together. Legacy clients receive one day of access. Disconnect an individual
+app in Account security. App sessions do not confer staff privileges.
 Everything under `/api/v1/` takes that token as `Authorization: Bearer`,
 never the site's cookie:
 
@@ -90,6 +95,4 @@ to the Worker on `master` trigger the [community deploy workflow](../../../.gith
 It typechecks, runs the tests, applies any new migrations and deploys the Worker. When a push changes `packs/`, it
 then runs `npm run seed:remote` to publish the starter packs to the live
 library. Manual workflow runs also reseed, so they can retry a failed seed.
-It needs two repository secrets: `CLOUDFLARE_API_TOKEN` (a token from the
-"Edit Cloudflare Workers" template, with permission to edit D1 and write
-R2 objects) and `CLOUDFLARE_ACCOUNT_ID`.
+Configure separate [environment credentials](../../../docs/deployment.md#workflow-secrets).

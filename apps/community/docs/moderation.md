@@ -17,9 +17,13 @@ requests and translation saves. Moderation pages are under `/admin/moderation`
 - **Flood brake.** Past 25 comments an hour from new accounts, every new
   account's comment waits for review and admins are told once an hour.
 - **Turnstile** (Cloudflare's CAPTCHA) on email sign-up, password reset, new
-  tickets, web uploads and new accounts' comments. Off until both
-  `TURNSTILE_SITE_KEY` (a var) and `TURNSTILE_SECRET` (a secret) are set.
-  Once they are, admins can switch it off and on under Emergency switches.
+  tickets, web uploads and new accounts' comments. Production requires
+  both bindings and a matching hostname even if the saved switch is off.
+  Alert on failed synthetic checks or changes to `REQUIRE_TURNSTILE`.
+  Canary limits authentication writes to 20 per minute per IP per edge
+  location and account email to 50 per hour across the database. Production
+  allows 30 authentication writes per minute per IP per location. Both
+  environments retain shared database limits and require `IP_HASH_KEY`.
 - **Reports.** Signed-in people can report a comment or pack. Three reports
   hold a comment.
 - **Emergency switches** on `/admin/moderation`: pause posting for new

@@ -6,11 +6,12 @@ export const CHANGE_GATE = "EXISTS (SELECT 1 FROM auth_flows WHERE token_hash = 
 export interface Write { sql: string; params: (string | number | null)[] }
 /** Every supplied write must include CHANGE_GATE and bind the flow hash last. */
 export async function commitCredentialChange(env: Env, flow: Flow, proof: SecuritySession, condition: Write, writes: Write[], action: string, detail = ''): Promise<boolean> {
+  if (proof.auth_strength === 'recovery' && !['passkey_added','totp_added','revoked'].includes(action)) return false;
   const now = Date.now();
   const user = flow.user_id!;
   const results = await env.DB.batch([
     env.DB.prepare(`UPDATE auth_flows SET purpose = 'credential-applied' WHERE token_hash = ? AND purpose = ? AND expires_at > ? AND user_id = ? AND auth_version = ?
-      AND EXISTS (SELECT 1 FROM users WHERE id = ? AND auth_version = ? AND banned = 0)
+      AND EXISTS (SELECT 1 FROM users WHERE id = ? AND auth_version = ? AND banned = 0 AND deleted_at = 0 AND deactivated_at = 0)
       AND EXISTS (SELECT 1 FROM sessions WHERE token_hash = ? AND user_id = ? AND kind = 'web' AND expires_at > ? AND security_unlocked_at > ? AND security_last_used_at > ?)
       AND (${condition.sql})`)
       .bind(flow.token_hash, flow.purpose, now, user, proof.auth_version, user, proof.auth_version, proof.token_hash, user, now, now - SECURITY_MAX_MS, now - SECURITY_IDLE_MS, ...condition.params),

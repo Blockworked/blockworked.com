@@ -8,7 +8,7 @@ import { buildExample } from "../src/examples.js";
 import starter from "../src/starter.json" with { type: "json" };
 
 async function setup(t, connectedAgents = true) {
-  const { mf, origin, db, sessions, close } = await local(0, { connectedAgents });
+  const { mf, origin, db, users, sessions, close } = await local(0, { connectedAgents });
   t.after(close);
   async function request(path, status = 200, body, headers = {}, method = body ? "POST" : "GET") {
     const res = await mf.dispatchFetch(origin + path, {
@@ -34,7 +34,7 @@ async function setup(t, connectedAgents = true) {
   assert.equal(session.connectedAgents, connectedAgents ? true : undefined);
   assert.equal((await request("/api/session")).data.connectedAgents, undefined);
   owner["X-Loom-CSRF"] = session.csrf;
-  return { request, origin, db, mf, owner, other };
+  return { request, origin, db, users, mf, owner, other };
 }
 
 test("connected routes are absent by default", async (t) => {
@@ -50,7 +50,7 @@ test("connected routes are absent by default", async (t) => {
 });
 
 test("Community consent, PKCE, scoped MCP and creator review use disposable D1 and R2", async (t) => {
-  const { request, origin, db, mf, owner, other } = await setup(t);
+  const { request, origin, db, users, mf, owner, other } = await setup(t);
   const project = (await request("/api/examples/platformer")).data;
   const draft = { project, title: "Private <test>", kind: "game" };
   const create = async () => (await request("/api/projects", 201, draft, owner)).data.id;
@@ -175,7 +175,7 @@ test("Community consent, PKCE, scoped MCP and creator review use disposable D1 a
   const count = async () => (await db.prepare("SELECT count(*) AS n FROM agent_candidates").first()).n;
   const initialCount = await count();
   await assert.rejects(
-    handleAgents(stageRequest, { DB: db, SITE_URL: origin }, endpoint, {
+    handleAgents(stageRequest, { DB: db, SITE_URL: origin, ACCOUNT: { activeVersion: async (id, version) => !!await users.prepare("SELECT 1 FROM users WHERE id=? AND auth_version=?").bind(id, version).first() } }, endpoint, {
       body: async () => ({
         jsonrpc: "2.0",
         id: 1,
@@ -209,6 +209,9 @@ test("Community consent, PKCE, scoped MCP and creator review use disposable D1 a
   await db.prepare("UPDATE agent_grants SET access_until=0").run();
   await rpc("tools/list", {}, 401, bearer(another.access_token));
   const replacement = await token({ ...refresh, refresh_token: another.refresh_token });
+  await users.prepare("UPDATE users SET auth_version=auth_version+1").run();
+  await rpc("tools/list", {}, 401, bearer(replacement.access_token));
+  await token({ ...refresh, refresh_token: replacement.refresh_token }, 400);
   await db.prepare("UPDATE agent_grants SET expires_at=0").run();
   await token({ ...refresh, refresh_token: replacement.refresh_token }, 400);
   await rpc("tools/list", {}, 401, bearer(replacement.access_token));

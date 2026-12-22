@@ -52,7 +52,7 @@ export async function lifecycleRoute(req: Request, env: Env, user: User | null, 
     writes.push({sql:`INSERT OR IGNORE INTO account_cleanup_objects (object_key) SELECT 'support/' || a.id FROM ticket_attachments a JOIN ticket_messages m ON m.id = a.message_id WHERE (m.user_id = ? OR m.ticket_id IN (SELECT id FROM tickets WHERE user_id = ?)) AND ${CHANGE_GATE}`,params:[user.id,user.id]});
     write('DELETE FROM ticket_attachments WHERE message_id IN (SELECT id FROM ticket_messages WHERE user_id = ? OR ticket_id IN (SELECT id FROM tickets WHERE user_id = ?))',[user.id,user.id]);
     write("UPDATE ticket_messages SET body = '[Removed with account deletion]', email_id = NULL WHERE (user_id = ? OR ticket_id IN (SELECT id FROM tickets WHERE user_id = ?))",[user.id,user.id]);
-    write("UPDATE tickets SET email = '', name = 'Deleted account', status = 'closed', subject = 'Deleted account ticket', access_key = lower(hex(randomblob(32))) WHERE user_id = ?",[user.id]);
+    write("UPDATE tickets SET email = '', name = 'Deleted account', status = 'closed', subject = 'Deleted account ticket', access_key = '' WHERE user_id = ?",[user.id]);
     write("UPDATE support_recovery_audit SET reason = '[Account deleted]' WHERE (actor_id = ? OR target_id = ?)",[user.id,user.id]);
     write("UPDATE comments SET body = '[Removed]', deleted_at = ? WHERE user_id = ?",[now,user.id]);
     write('UPDATE packs SET listed = 0 WHERE owner_id = ?',[user.id]);

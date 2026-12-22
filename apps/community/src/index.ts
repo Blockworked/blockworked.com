@@ -13,9 +13,10 @@ import { inLanguage, negotiate, t, tp } from './i18n.ts';
 import { cleanupAccountObjects } from './account-lifecycle.ts';
 import { profilePicture } from './profile.ts';
 import { AuthBusyError } from "./account-security.ts";
+import { destination, serviceLogin } from './service-login.ts';
 import { localAuth } from "./local-auth.ts";
 import { login, callback } from "./oauth.ts";
-import { currentUser, loomOrigin, safeNext, shareSession, isAdmin, logout, PROVIDERS, type Provider, type User } from "./auth.ts";
+import { currentUser, loomOrigin, safeNext, retireSharedCookie, isAdmin, logout, PROVIDERS, type Provider, type User } from "./auth.ts";
 import { esc, loginPage, message, page } from "./pages.ts";
 import { authorPage, home, packCard, packPage, published, sourcePage, type VersionRow } from "./browse.ts";
 import { deleteComment, postComment } from "./comments.ts";
@@ -79,11 +80,14 @@ export interface Env {
   DISCORD_WEBHOOK_URL?: string;
   /** Comma-separated account ids who answer tickets, besides ADMINS. */
   SUPPORT_STAFF?: string;
-  /** Set to blockworked.com so a sign-in here also signs in on the helpdesk. */
+  /** Legacy scope used only to expire old cookies. */
   COOKIE_DOMAIN?: string;
   /** smtp2go API key for sending ticket email (a secret). */
   SMTP2GO_API_KEY?: string;
   /** Cloudflare Turnstile on sign-up, tickets, uploads and new accounts' comments. Off unless both are set. */
+  REQUIRE_TURNSTILE?: string;
+  AUTH_LIMIT?: RateLimit;
+  CANARY_MAIL_LIMIT?: string;
   TURNSTILE_SITE_KEY?: string;
   /** A secret. */
   TURNSTILE_SECRET?: string;
@@ -93,21 +97,23 @@ export interface Env {
 
 /** Private service binding. There is no HTTP identity endpoint. */
 export class LoomIdentity extends WorkerEntrypoint<Env> {
-  async identify(cookie: string): Promise<{ id: string; name: string; admin: boolean } | null> {
-    if (!loomOrigin(this.env.LOOM_URL) || typeof cookie !== "string" || cookie.length > 8192 || /[\r\n]/.test(cookie)) return null;
-    const sessions = cookie.split(";").map(part => part.trim()).filter(part => part.startsWith("session="));
-    if (sessions.length > 2) return null;
-    // The parent domain's production cookie can accompany a canary session.
-    let user: User | null = null;
-    for (const session of new Set(sessions)) {
-      if (!/^session=[A-Za-z0-9_-]{1,128}$/.test(session)) continue;
-      const req = new Request(this.env.SITE_URL, { headers: { Cookie: session } });
-      const account = await currentUser(req, this.env);
-      if (!account) continue;
-      if (user && account.id !== user.id) return null;
-      user = account;
-    }
-    return user && { id: user.id, name: user.name, admin: isAdmin(this.env, user) };
+  async identify(cookie: string): Promise<{ id: string; name: string; admin: boolean; version?: number } | null> {
+    const origin = loomOrigin(this.env.LOOM_URL);
+    if (!origin || typeof cookie !== "string" || cookie.length > 8192 || /[\r\n]/.test(cookie)) return null;
+    const user = await currentUser(new Request(origin,{headers:{cookie}}), this.env);
+    return user && { id: user.id, name: user.name, admin: isAdmin(this.env,user), version: user.auth_version };
+  }
+
+  async activeVersion(id: string, version: number): Promise<boolean> {
+    if (!loomOrigin(this.env.LOOM_URL) || typeof id !== "string" || !Number.isSafeInteger(version)) return false;
+    return !!await this.env.DB.prepare(`SELECT 1 FROM users WHERE id=? AND auth_version=?
+      AND banned=0 AND deactivated_at=0 AND deleted_at=0`).bind(id,version).first();
+  }
+
+  async exchange(req: Request): Promise<Response> {
+    const url = new URL(req.url);
+    if (url.origin !== loomOrigin(this.env.LOOM_URL)) return new Response(null,{status:403});
+    return serviceLogin(req,this.env);
   }
 }
 
@@ -136,9 +142,14 @@ export default {
   async scheduled(_event: ScheduledEvent, env: Env): Promise<void> {
     await cleanupAccountObjects(env);
     await env.DB.batch([
+      env.DB.prepare("DELETE FROM service_sessions WHERE expires_at <= ?").bind(Date.now()),
+      env.DB.prepare("DELETE FROM ticket_sessions WHERE expires_at <= ?").bind(Date.now()),
+      env.DB.prepare("UPDATE tickets SET access_key='',link_expires=0 WHERE link_expires>0 AND link_expires<=?").bind(Date.now()),
+      env.DB.prepare("DELETE FROM support_recovery_audit WHERE created_at < ?").bind(Date.now()-365*86400_000),
+      env.DB.prepare("DELETE FROM account_security_events WHERE created_at < ?").bind(Date.now()-365*86400_000),
       env.DB.prepare("DELETE FROM auth_flows WHERE expires_at <= ?").bind(Date.now()),
       env.DB.prepare("DELETE FROM auth_limits WHERE expires_at <= ?").bind(Date.now()),
-      env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(Date.now()),
+      env.DB.prepare("DELETE FROM sessions WHERE max(expires_at,refresh_until) <= ?").bind(Date.now()),
       env.DB.prepare("DELETE FROM app_codes WHERE expires_at <= ?").bind(Date.now()),
       env.DB.prepare("DELETE FROM username_history WHERE hold_until <= ?").bind(Date.now()),
       // Network hashes are kept 90 days, long enough to spot a returning spammer.
@@ -178,7 +189,13 @@ export default {
     const loopbackForm = headers.has("X-Loopback-Form");
     headers.delete("X-Loopback-Form");
     for (const [k, v] of Object.entries(securityHeaders(env, loopbackForm, new URL(req.url).pathname === "/login"))) headers.set(k, v);
-    if (!headers.has("Set-Cookie")) shareSession(req, env, headers);
+    retireSharedCookie(req, env, headers);
+    const requestUrl = new URL(req.url);
+    if ((headers.get("Content-Type") ?? "").startsWith("text/html") || requestUrl.pathname.startsWith("/app/") ||
+        requestUrl.origin === new URL(supportUrl(env)).origin || requestUrl.pathname.startsWith("/support/")) {
+      headers.set("Cache-Control", "private, no-store");
+      headers.set("Referrer-Policy","strict-origin");
+    }
     if (new URL(req.url).pathname.startsWith("/auth/") || new URL(req.url).pathname.startsWith("/account") || new URL(req.url).pathname.startsWith("/staff/accounts") || new URL(req.url).pathname === "/login") {
       headers.set("Cache-Control", "no-store");
       headers.set("Referrer-Policy", "strict-origin");
@@ -193,7 +210,17 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   const path = url.pathname;
   const method = req.method;
   const translationHost = translationSite(env).origin;
-  const sharedAsset = ["/logo.png", "/favicon.png", "/site.js"].includes(path) || /^\/fonts\/[a-z-]+\.woff2$/.test(path);
+  if (path.startsWith("/auth/service/")) return serviceLogin(req,env);
+  const community = new URL(env.SITE_URL).origin;
+  if (method === "POST" && req.headers.get("Origin") !== url.origin && !path.startsWith("/api/") &&
+      !path.startsWith("/hooks/") && !(path === "/auth/logout" && url.origin === community &&
+      req.headers.get("Origin") === loomOrigin(env.LOOM_URL))) return new Response("Cross-site request refused", {status:403});
+  if (method === "POST" && env.AUTH_LIMIT && /^\/(auth|account|app|api\/v1\/app)(\/|$)/.test(path)) {
+    const key = req.headers.get("CF-Connecting-IP") || "unknown";
+    if (!(await env.AUTH_LIMIT.limit({key})).success)
+      return new Response("Too many attempts: try again in a minute.", {status:429,headers:{"Retry-After":"60"}});
+  }
+  const sharedAsset = path.startsWith("/avatars/") || ["/logo.png", "/favicon.png", "/site.js"].includes(path) || /^\/fonts\/[a-z-]+\.woff2$/.test(path);
   // Keep account/API routes on the community host; this host serves translations and shared assets.
   if (url.origin === translationHost && translationHost !== new URL(env.SITE_URL).origin && !sharedAsset) {
     if (path === "/hooks/github/" || path === "/hooks/github") return webLateGithubHook(req, env);
@@ -202,6 +229,11 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   // Preserve the initial community URLs as links to the canonical translation site.
   if (method === "GET" && url.origin === new URL(env.SITE_URL).origin && (path === "/translate" || path.startsWith("/translate/")) && translationHost !== url.origin) {
     return Response.redirect(new URL(translationLink(env, path) + url.search, env.SITE_URL).href, 308);
+  }
+  if (url.origin !== community && !sharedAsset) {
+    const support = supportPath(env,url);
+    if (support === null) return new Response(null,{status:404});
+    return supportRoute(req,env,support,await currentUser(req,env));
   }
   const avatar = method === 'GET' ? /^\/avatars\/([a-f0-9-]{36})\.png$/.exec(path) : null;
   if (avatar) return profilePicture(env, avatar[1]);
@@ -238,6 +270,8 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   }
 
   const user = await currentUser(req, env);
+  if (user?.auth_strength === "recovery" && path !== "/login" && !path.startsWith("/auth/"))
+    return Response.redirect(community + "/account/security", 303);
   const support = supportPath(env, url);
   if (support !== null) return supportRoute(req, env, support, user);
   // The helpdesk's host serves nothing else.
@@ -302,8 +336,8 @@ async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Res
   if (method === "GET" && path === "/login") {
     const target = url.searchParams.get("next");
     const next = safeNext(target, env);
-    if (user && new URL(next, env.SITE_URL).origin === loomOrigin(env.LOOM_URL)) {
-      return new Response(null, { status: 303, headers: { Location: next } });
+    if (user && user.auth_strength !== "recovery" && new URL(next, env.SITE_URL).origin !== community) {
+      return new Response(null, { status: 303, headers: { Location: destination(env,next) } });
     }
     return loginPage(user, target ? next : "", env.LOCAL_AUTH_ENABLED === "true");
   }

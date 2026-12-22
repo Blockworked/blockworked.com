@@ -3,6 +3,7 @@ import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthe
   type AuthenticationResponseJSON, type RegistrationResponseJSON, type AuthenticatorTransport } from '@simplewebauthn/server';
 import type { Env } from './index.ts';
 import { notify } from './account-mail.ts';
+import { CHANGE_GATE, commitCredentialChange } from './credential-change.ts';
 import { currentUser, hash, safeNext } from './auth.ts';
 import { flowCookie, flowToken, hex, issueSession, makeFlow, readFlow, securityProof, securitySession, unhex, type Flow } from './account-security.ts';
 
@@ -38,7 +39,7 @@ export async function passkeyRoute(req: Request, env: Env, path: string, body: R
     const options = await generateAuthenticationOptions({rpID, userVerification: 'required',
       ...(keys ? {allowCredentials: keys.results.map(k => ({id: k.id, transports: JSON.parse(k.transports)}))} : {})});
     const token = await makeFlow(env, 'passkey-login', second?.user_id ?? null,
-      {challenge: options.challenge, parent: second ? flowToken(req) : null, next: second ? JSON.parse(second.data).next : safeNext(String(body.next ?? '/account/security'), env)});
+      {challenge: options.challenge, parent: second?.token_hash ?? null, next: second ? JSON.parse(second.data).next : safeNext(String(body.next ?? '/account/security'), env)});
     return json(options, 200, token);
   }
   if (path === '/auth/passkey/verify') {
@@ -57,7 +58,7 @@ export async function passkeyRoute(req: Request, env: Env, path: string, body: R
       const update = await env.DB.prepare('UPDATE passkeys SET counter = ? WHERE id = ? AND counter = ?')
         .bind(result.authenticationInfo.newCounter, key.id, key.counter).run();
       if (update.meta.changes !== 1) return fail();
-      if (data.parent && !await readFlow(env, data.parent, 'second-factor', true)) return fail();
+      if (data.parent && (data.parent !== await hash(flowToken(req)) || !await readFlow(env,flowToken(req),'second-factor',true))) return fail();
       return complete(env, {...flow, user_id: key.user_id, auth_version: flow.user_id ? flow.auth_version : key.auth_version}, key.user_id, 'strong', data.next);
     } catch { return fail(); }
   }
@@ -73,30 +74,29 @@ export async function passkeyRoute(req: Request, env: Env, path: string, body: R
         userID: unhex(await hash(user.id)), userName: user.name,
         attestationType: 'none', authenticatorSelection: {residentKey: 'required', userVerification: 'required'},
         excludeCredentials: keys.results.map(k => ({id: k.id})), supportedAlgorithmIDs: [-7, -257]});
-      const token = await makeFlow(env, 'passkey-register', user.id, {challenge: options.challenge, label: String(body.label || 'Passkey').slice(0, 80)});
+      const token = await makeFlow(env, 'passkey-register', user.id, {session: proof.token_hash, challenge: options.challenge, label: String(body.label || 'Passkey').slice(0, 80)});
       if (!await securityProof(req, env, user)) return fail();
       return json(options, 200, token);
     }
-    const flow = await readFlow(env, flowToken(req, '__Host-passkey-flow'), 'passkey-register', true);
+    const flow = await readFlow(env, flowToken(req, '__Host-passkey-flow'), 'passkey-register');
     if (!flow || flow.user_id !== user.id) return fail();
     try {
       const data = JSON.parse(flow.data);
+      if (data.session !== proof.token_hash) return fail();
       const result = await verifyRegistrationResponse({response: body as unknown as RegistrationResponseJSON, expectedChallenge: data.challenge,
         expectedOrigin, expectedRPID: rpID, requireUserVerification: true, supportedAlgorithmIDs: [-7, -257]});
       if (!result.verified || !result.registrationInfo) return fail();
       const key = result.registrationInfo.credential;
-      const results = await env.DB.batch([
-        env.DB.prepare(`INSERT INTO passkeys (id, user_id, public_key, counter, transports, label, created_at)
-          SELECT ?, id, ?, ?, ?, ?, ? FROM users WHERE id = ? AND auth_version = ? AND banned = 0`)
-          .bind(key.id, hex(key.publicKey), key.counter, JSON.stringify(key.transports ?? [] satisfies AuthenticatorTransport[]), data.label, Date.now(), user.id, flow.auth_version),
-        env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND EXISTS (SELECT 1 FROM passkeys WHERE id = ?)').bind(user.id, key.id),
-        env.DB.prepare('DELETE FROM app_codes WHERE user_id = ? AND EXISTS (SELECT 1 FROM passkeys WHERE id = ?)').bind(user.id, key.id),
-        env.DB.prepare('DELETE FROM auth_flows WHERE user_id = ? AND EXISTS (SELECT 1 FROM passkeys WHERE id = ?)').bind(user.id, key.id),
-        env.DB.prepare('UPDATE users SET auth_version = auth_version + 1 WHERE id = ? AND auth_version = ?').bind(user.id, flow.auth_version),
-      ]);
-      if (results[0].meta.changes !== 1) return fail();
+      const added = await commitCredentialChange(env, flow, proof, {
+        sql: '(SELECT count(*) FROM passkeys WHERE user_id=?) < 10', params: [user.id]
+      }, [{
+        sql: `INSERT INTO passkeys (id,user_id,public_key,counter,transports,label,created_at)
+          SELECT ?,?,?,?,?,?,? WHERE ${CHANGE_GATE}`,
+        params: [key.id,user.id,hex(key.publicKey),key.counter,JSON.stringify(key.transports ?? [] satisfies AuthenticatorTransport[]),data.label,Date.now()]
+      }], 'passkey_added');
+      if (!added) return fail();
       await notify(env, user.id, 'A passkey was added to your Blockworked account. Other browsers and apps have been signed out. Save backup codes in Account security.');
-      return complete(env, {...flow, auth_version: flow.auth_version + 1}, user.id, 'strong', '/account/security?enrolled=1', proof.security_unlocked_at);
+      return complete(env, {...flow, auth_version: flow.auth_version + 1}, user.id, proof.auth_strength === 'recovery' ? 'recovery' : 'strong', '/account/security?enrolled=1', proof.security_unlocked_at);
     } catch { return fail(); }
   }
   if (path === '/auth/backup/verify') {
@@ -106,6 +106,7 @@ export async function passkeyRoute(req: Request, env: Env, path: string, body: R
       AND EXISTS (SELECT 1 FROM users WHERE id = ? AND auth_version = ?) RETURNING code_hash`)
       .bind(flow.user_id, await hash(body.code.trim().replace(/-/g, '').toLowerCase()), flow.user_id, flow.auth_version).first();
     if (!consumed) return fail();
+    await env.DB.prepare("INSERT INTO account_security_events(user_id,action,created_at) VALUES (?,'backup_used',?)").bind(flow.user_id,Date.now()).run();
     await notify(env, flow.user_id, 'A backup code was used to sign in to your Blockworked account. If a device was lost, add a replacement passkey and remove the old one in Account security.');
     return complete(env, flow, flow.user_id, 'recovery', JSON.parse(flow.data).next);
   }

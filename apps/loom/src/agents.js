@@ -118,8 +118,8 @@ async function authorize(req, env, url, { identity, fail, missing, headers, json
   if (data.decision === "allow") {
     const code = random();
     const grant = await env.DB.prepare(
-      `INSERT INTO agent_grants(id,draft_id,owner_id,resource,challenge,code_hash,client_id,expires_at)
-      SELECT ?,id,owner_id,?,?,?,?,${now}+60000 FROM drafts WHERE id=? AND owner_id=? AND revision=?
+      `INSERT INTO agent_grants(id,draft_id,owner_id,resource,challenge,code_hash,client_id,auth_version,expires_at)
+      SELECT ?,id,owner_id,?,?,?,?,?,${now}+60000 FROM drafts WHERE id=? AND owner_id=? AND revision=?
       AND (SELECT count(*) FROM agent_grants WHERE draft_id=? AND expires_at>${now})<8 RETURNING id`,
     )
       .bind(
@@ -128,6 +128,7 @@ async function authorize(req, env, url, { identity, fail, missing, headers, json
         p.code_challenge,
         await digest(code),
         p.client_id,
+        user.version,
         p.project_id,
         user.id,
         draft.revision,
@@ -179,11 +180,11 @@ async function token(req, env, resource, { fail, json, tokenForm }) {
     expires_at=${until},access_until=min(${until},${now}+300000)
     WHERE resource=? AND client_id=? AND ${condition} AND expires_at>${now}
     AND EXISTS(SELECT 1 FROM drafts d WHERE d.id=agent_grants.draft_id AND d.owner_id=agent_grants.owner_id)
-    RETURNING access_until-${now} AS lifetime`,
+    RETURNING owner_id,auth_version,access_until-${now} AS lifetime`,
   )
     .bind(await digest(access_token), await digest(refresh_token), resource, p.client_id, ...proof)
     .first();
-  if (!grant) fail(400, "invalid_grant");
+  if (!(await activeGrant(env, grant))) fail(400, "invalid_grant");
   return json({
     access_token,
     refresh_token,
@@ -191,6 +192,11 @@ async function token(req, env, resource, { fail, json, tokenForm }) {
     scope,
     expires_in: Math.floor(grant.lifetime / 1000),
   });
+}
+
+async function activeGrant(env, grant) {
+  if (!grant) return false;
+  return env.ACCOUNT.activeVersion(grant.owner_id, grant.auth_version);
 }
 
 const joined = "agent_grants g JOIN drafts d ON d.id=g.draft_id AND d.owner_id=g.owner_id";
@@ -275,10 +281,10 @@ async function mcp(req, env, resource, helpers) {
   const grant =
     keys &&
     (await db
-      .prepare(`SELECT g.id,d.id AS project,d.revision,d.object_key FROM ${joined} WHERE ${authorized}`)
+      .prepare(`SELECT g.id,g.owner_id,g.auth_version,d.id AS project,d.revision,d.object_key FROM ${joined} WHERE ${authorized}`)
       .bind(...keys)
       .first());
-  if (!grant)
+  if (!(await activeGrant(env, grant)))
     return new Response(null, {
       status: 401,
       headers: {

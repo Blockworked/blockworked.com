@@ -32,7 +32,7 @@ export function fixture(beforeConnections?: (sql: DatabaseSync) => void) {
     try { const results = []; for (const statement of statements) results.push(await statement.run()); sql.exec('COMMIT'); return results; }
     catch (e) { sql.exec('ROLLBACK'); throw e; }
   }};
-  const env = {DB: db, SITE_URL: 'https://community.example.com', ADMINS: '', LOCAL_AUTH_ENABLED: 'true', AUTH_TOTP_KEY: 'A'.repeat(43), SMTP2GO_API_KEY: 'test', COOKIE_DOMAIN: 'example.com'} as unknown as Env;
+  const env = {DB: db, IP_HASH_KEY: 'fixture', SITE_URL: 'https://community.example.com', ADMINS: '', LOCAL_AUTH_ENABLED: 'true', AUTH_TOTP_KEY: 'A'.repeat(43), SMTP2GO_API_KEY: 'test', COOKIE_DOMAIN: 'example.com'} as unknown as Env;
   async function request(path: string, body?: object, cookie = '', origin = env.SITE_URL) {
     const req = new Request(env.SITE_URL + path, body ? {method: 'POST', headers: {Origin: origin, Cookie: cookie, 'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {headers: {Cookie: cookie}});
     let response = await localAuth(req, env);
@@ -45,7 +45,7 @@ export function fixture(beforeConnections?: (sql: DatabaseSync) => void) {
   }
   return {sql, env, request};
 }
-export function cookieOf(response: Response, name = 'session'): string {
+export function cookieOf(response: Response, name = '__Host-session'): string {
   const item = response.headers.getSetCookie().find(s => s.startsWith(name + '=') && !s.startsWith(name + '=;'));
   return item?.split(';')[0] ?? '';
 }

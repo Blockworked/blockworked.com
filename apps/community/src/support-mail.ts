@@ -89,11 +89,10 @@ export interface Outgoing {
   attachments?: { filename: string; fileblob: string; mimetype: string }[];
 }
 
-/** Sends through smtp2go. Without an API key (local runs) it only logs. Never throws. */
 export async function sendMail(env: Env, mail: Outgoing): Promise<boolean> {
   if (!mail.to.length) return true;
   if (!env.SMTP2GO_API_KEY) {
-    console.log(`[mail not sent: no SMTP2GO_API_KEY] to ${mail.to.join(", ")}: ${mail.subject}\n${mail.text}`);
+    console.error("Support delivery unavailable");
     return false;
   }
   const headers = [{ header: "Reply-To", value: fromAddress(env) }];
@@ -117,12 +116,12 @@ export async function sendMail(env: Env, mail: Outgoing): Promise<boolean> {
       }),
     });
     if (!res.ok) {
-      console.error(`smtp2go refused mail to ${mail.to.join(", ")}: ${res.status} ${await res.text()}`);
+      console.error("Support delivery failed",res.status);
       return false;
     }
     return true;
   } catch (e) {
-    console.error("smtp2go unreachable", e);
+    console.error("Support mail provider unreachable");
     return false;
   }
 }

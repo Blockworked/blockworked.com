@@ -136,6 +136,7 @@ test('real passkey registration, signed authentication, MFA and backup recovery'
   const pendingCookie = cookieOf(pending, '__Host-auth-flow');
   // Cancelling a passkey prompt must leave the backup-code flow available.
   const assertionOptions = await f.request('/auth/passkey/options', {}, pendingCookie);
+  assert.ok(!f.sql.prepare("SELECT data FROM auth_flows WHERE purpose='passkey-login'").get()!.data.toString().includes(pendingCookie.split('=')[1]));
   const both = pendingCookie + '; ' + cookieOf(assertionOptions, '__Host-passkey-flow');
   const recovered = await f.request('/auth/backup/verify', {code: backup}, both);
   assert.equal(recovered.status, 200, await recovered.clone().text());
@@ -181,7 +182,10 @@ test('security settings require an active unlock, and credential linking require
   assert.equal((await f.request('/auth/email/verify', {token, password})).status, 401);
   const other = await userSession(f, 'github:456');
   assert.equal((await f.request('/auth/email/verify', {token, password}, other)).status, 401);
-  assert.equal((await f.request('/auth/email/verify', {token, password}, session)).status, 200);
+  const linked = await f.request('/auth/email/verify', {token, password}, session);
+  assert.equal(linked.status,303);
+  assert.ok(cookieOf(linked));
+  assert.equal(await currentUser(new Request(f.env.SITE_URL,{headers:{Cookie:session}}),f.env),null);
   assert.equal(f.sql.prepare('SELECT user_id FROM email_credentials').get()!.user_id, 'github:123');
   f.sql.prepare('UPDATE sessions SET security_last_used_at = 0').run();
   assert.equal((await f.request('/account/password', {password}, session)).status, 401);
@@ -328,4 +332,17 @@ test('redirect destinations cannot turn control characters or backslashes into e
   const {safeNext} = await import('../src/auth.ts');
   for (const value of ['/\t/evil.example', '/\n/evil.example', '/\\evil.example', '//evil.example', 'https://evil.example']) assert.equal(safeNext(value), '/');
   assert.equal(safeNext('/app/login?port=49152&state=abc'), '/app/login?port=49152&state=abc');
+});
+
+test('locking settings during password screening cancels the first mailbox link', async t => {
+  const f = fixture(), mail = mockMail(t);
+  const cookie = await userSession(f, 'github:owner');
+  await f.request('/account/email',{email:'owner@example.com'},cookie);
+  const token = mail[0].text_body.match(/token=([\w-]+)/)[1];
+  t.mock.method(globalThis,'fetch',async () => {
+    await f.request('/account/lock',{},cookie);
+    return new Response('0'.repeat(35)+':0');
+  });
+  assert.equal((await f.request('/auth/email/verify',{token,password},cookie)).status,400);
+  assert.equal(f.sql.prepare('SELECT count(*) n FROM email_credentials').get()!.n,0);
 });

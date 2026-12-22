@@ -158,11 +158,11 @@ msgid "Any permissions"
 msgstr ""
 
 #: src/browse.ts
-msgid "Needs no permissions"
+msgid "No known permissions"
 msgstr ""
 
 #: src/browse.ts
-msgid "Nothing risky"
+msgid "No known risky permissions"
 msgstr ""
 
 #: src/browse.ts src/catalog.ts
@@ -1160,11 +1160,75 @@ msgid "Back to sign in"
 msgstr ""
 
 #: src/local-auth.ts
+msgid "Linked email changed"
+msgstr ""
+
+#: src/local-auth.ts
+msgid "Sign-in connected"
+msgstr ""
+
+#: src/local-auth.ts
+msgid "Sign-in disconnected"
+msgstr ""
+
+#: src/local-auth.ts
+msgid "Password changed"
+msgstr ""
+
+#: src/local-auth.ts
+msgid "Passkey added"
+msgstr ""
+
+#: src/local-auth.ts
+msgid "Passkey removed"
+msgstr ""
+
+#: src/local-auth.ts
+msgid "Authenticator set up"
+msgstr ""
+
+#: src/local-auth.ts
+msgid "Authenticator removed"
+msgstr ""
+
+#: src/local-auth.ts
+msgid "Email sign-in added"
+msgstr ""
+
+#: src/local-auth.ts
+msgid "Backup codes generated"
+msgstr ""
+
+#: src/local-auth.ts
+msgid "Backup code used"
+msgstr ""
+
+#: src/local-auth.ts
+msgid "All sessions revoked"
+msgstr ""
+
+#: src/local-auth.ts
+msgid "App connected"
+msgstr ""
+
+#: src/local-auth.ts
+msgid "App disconnected"
+msgstr ""
+
+#: src/local-auth.ts
+msgid "Account updated"
+msgstr ""
+
+#: src/local-auth.ts
 msgid "Security settings are unlocked for this browser. Settings lock after 30 minutes of inactivity or one hour total."
 msgstr ""
 
 #: src/local-auth.ts
 msgid "Lock security settings"
+msgstr ""
+
+#: src/local-auth.ts
+msgid "Recovery mode. Add a replacement factor and sign in again to make other changes."
 msgstr ""
 
 #: src/local-auth.ts
@@ -1305,23 +1369,19 @@ msgid "Signed-in sessions"
 msgstr ""
 
 #: src/local-auth.ts
+msgid "Last used"
+msgstr ""
+
+#: src/local-auth.ts
+msgid "Disconnect app"
+msgstr ""
+
+#: src/local-auth.ts
 msgid "Sign out all browsers and apps"
 msgstr ""
 
 #: src/local-auth.ts
 msgid "Recent account changes"
-msgstr ""
-
-#: src/local-auth.ts
-msgid "Linked email changed"
-msgstr ""
-
-#: src/local-auth.ts
-msgid "Sign-in connected"
-msgstr ""
-
-#: src/local-auth.ts
-msgid "Sign-in disconnected"
 msgstr ""
 
 #: src/local-auth.ts
@@ -1338,6 +1398,10 @@ msgstr ""
 
 #: src/local-auth.ts
 msgid "Email accounts and passkeys are not enabled yet."
+msgstr ""
+
+#: src/local-auth.ts
+msgid "Sign in again with a passkey or authenticator app to continue."
 msgstr ""
 
 #: src/local-auth.ts src/pages.ts
@@ -1462,6 +1526,10 @@ msgstr ""
 
 #: src/local-auth.ts
 msgid "All browsers and apps have been signed out. Sign in with your new password and, if enrolled, a passkey, authenticator-app code or backup code."
+msgstr ""
+
+#: src/local-auth.ts
+msgid "Email and password sign-in was added. Other browsers and apps have been signed out."
 msgstr ""
 
 #: src/local-auth.ts
@@ -1707,7 +1775,11 @@ msgid "Sign out"
 msgstr ""
 
 #: src/pages.ts
-msgid "Doesn't use any blocks that need permission."
+msgid "No known permissions detected. Review the blocks before running."
+msgstr ""
+
+#: src/pages.ts
+msgid "Unknown permission: review the pack before running."
 msgstr ""
 
 #: src/pages.ts
@@ -2014,6 +2086,14 @@ msgid "Blockworked Support"
 msgstr ""
 
 #: src/support.ts
+msgid "Open ticket"
+msgstr ""
+
+#: src/support.ts
+msgid "If this button stays disabled, open the full link with JavaScript enabled or reply to the email."
+msgstr ""
+
+#: src/support.ts
 #, python-brace-format
 msgid "Use your Blockwork community account, or make one by signing in. You can also email {address} without an account."
 msgstr ""
@@ -2109,6 +2189,10 @@ msgid "staff"
 msgstr ""
 
 #: src/support.ts
+msgid "Revoke ticket links and sessions"
+msgstr ""
+
+#: src/support.ts
 msgid "Reply"
 msgstr ""
 
@@ -2133,7 +2217,11 @@ msgid "Send reply"
 msgstr ""
 
 #: src/support.ts
-msgid "by email"
+msgid "Verified email sender"
+msgstr ""
+
+#: src/support.ts
+msgid "Unverified email sender"
 msgstr ""
 
 #: src/support.ts
@@ -2776,6 +2864,11 @@ msgstr ""
 #. Something a block pack can do, listed on its page
 #: src/capabilities.json
 msgid "Runs commands and opens or closes apps"
+msgstr ""
+
+#. Something a block pack can do, listed on its page
+#: src/capabilities.json
+msgid "Reads or controls desktop apps through accessibility"
 msgstr ""
 
 #. Something a block pack can do, listed on its page

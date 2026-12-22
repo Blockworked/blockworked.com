@@ -137,8 +137,7 @@ test("plugin catalog publish, browse, index and review through the registry API"
       rootPath: build, modulesRoot: build, modules: [{ type: "ESModule", path: join(build, "index.js") }],
       compatibilityDate: "2026-10-01", compatibilityFlags: ["nodejs_als"],
       d1Databases: ["DB"], r2Buckets: ["PACKS"],
-      bindings: {
-        SITE_URL: "http://localhost", ADMINS: "local:staff,local:staff2", LIBRARY_NAME: "Fixture library",
+      bindings: { IP_HASH_KEY: "fixture", SITE_URL: "http://localhost", ADMINS: "local:staff,local:staff2", LIBRARY_NAME: "Fixture library",
         MACRO_PUBLISH_ENABLED: "true", MODEL_PUBLISH_ENABLED: "true", PLUGIN_PUBLISH_ENABLED: "true",
       },
       outboundService: () => new Response("Unexpected outbound request", { status: 502 }),
@@ -164,11 +163,11 @@ test("plugin catalog publish, browse, index and review through the registry API"
     const now = Date.now();
     for (const [id, name, publicId] of [["staff", "Fixture staff", "staff"], ["staff2", "Other staff", "other_staff"], ["member", "Fixture member", "fixture_member"], ["other", "Other member", "other_member"]]) {
       await db.prepare("INSERT INTO users (id, name, public_id, created_at) VALUES (?, ?, ?, ?)").bind(`local:${id}`, name, publicId, now - 7 * 86400_000).run();
-      await db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
+      await db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, auth_strength, created_at) VALUES (?, ?, ?, 'strong', unixepoch()*1000)")
         .bind(sha256(`fixture-${id}`), `local:${id}`, now + 60_000).run();
     }
     const get = (path: string) => mf!.dispatchFetch(origin + path);
-    const session = (id: string) => ({ Cookie: `session=fixture-${id}` });
+    const session = (id: string) => ({ Cookie: `__Host-session=fixture-${id}` });
     const send = async (path: string, form: FormData, headers: Record<string, string>) => {
       const encoded = new Request(origin, { method: "POST", body: form });
       return mf!.dispatchFetch(origin + path, {
