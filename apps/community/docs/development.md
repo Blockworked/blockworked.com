@@ -123,7 +123,9 @@ target resources or staff settings change.
    [account cutover](accounts.md#rollout) before migration 0024.
 2. Stop any competing releases. Run `npm run data:canary` for the canary
    checkout. The command verifies storage bindings, migration history and
-   staff MFA. It marks the environment pending, applies D1 migrations,
+   staff MFA. Before 0024 it also checks each active staff account for a
+   second factor or unused backup codes. Confirm you can access the backup
+   method. The command marks the environment pending, applies D1 migrations,
    seeds packs in R2 and D1, then records the matching data revision.
 3. Push the release to `dev` or start a fresh canary workflow on that branch.
    Verify account flows on canary before repeating the preparation with
