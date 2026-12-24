@@ -36,7 +36,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - run: node scripts/check-separator-dots.mjs
+      - run: node ../../scripts/check-separator-dots.mjs
 
       # Blockwork at the pinned commit; blockstitch and lucide-qt at what its Cargo.lock pins.
       - name: Fetch the editor's sources
