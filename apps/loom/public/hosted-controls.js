@@ -1,13 +1,15 @@
 import { button, element } from "./ui.js";
+import { defaultKeys, projectKeys } from "./project-keys.js";
 
 // Leave authored touch controls alone until the player opts into keyboard input.
-export function touchKeys(scene, frame, channel, signal, example) {
-  const arrows = example && example !== "henhouse";
-  const stick = element("div", "move-stick", element("span", "", arrows ? "Arrows" : "WASD"));
+export function touchKeys(scene, frame, channel, signal, project) {
+  const keys = (project && projectKeys(project)) || defaultKeys;
+  const label = keys.stick?.up === "KeyW" ? "WASD" : "Arrows";
+  const stick = element("div", "move-stick", element("span", "", label));
   const actions = element("div", "action-keys");
   const pad = element("div", "touch-keys", stick, actions);
   pad.hidden = true;
-  stick.hidden = ["workshop", "orbit-dial", "bloom-keys"].includes(example);
+  stick.hidden = !keys.stick;
   scene.append(pad);
   const toggle = button("Controls", "gamepad-2", () => {
     reset();
@@ -46,9 +48,7 @@ export function touchKeys(scene, frame, channel, signal, example) {
     release.push(up);
   }
 
-  const [up, left, down, right] = arrows
-    ? ["ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"]
-    : ["KeyW", "KeyA", "KeyS", "KeyD"];
+  const { up, left, down, right } = keys.stick ?? {};
   let directions = [];
   function steer(x, y) {
     const next = [];
@@ -70,34 +70,7 @@ export function touchKeys(scene, frame, channel, signal, example) {
     () => steer(0, 0),
   );
 
-  const keys = {
-    "pixel-art": {
-      Digit1: "1",
-      Digit2: "2",
-      Digit3: "3",
-      Digit4: "4",
-      Digit5: "5",
-      Digit6: "6",
-      Space: "Space",
-      KeyC: "C",
-    },
-    workshop: { Digit1: "1", Digit2: "2", Digit3: "3", Space: "Space", KeyL: "L" },
-    "bloom-keys": { KeyA: "A", KeyS: "S", KeyD: "D", KeyF: "F" },
-    crossing: { KeyL: "L", KeyR: "R" },
-    platformer: { Space: "Space", KeyR: "R" },
-    "sunset-hop": { Space: "Space", KeyR: "R" },
-    henhouse: { Space: "Space", KeyR: "R" },
-  };
-  const defaultKeys = {
-    KeyQ: "Q",
-    KeyE: "E",
-    KeyF: "F",
-    Escape: "Esc",
-    ShiftLeft: "Shift",
-    Space: "Space",
-  };
-  const buttons = example ? (keys[example] ?? { Space: "Space" }) : defaultKeys;
-  for (const [code, label] of Object.entries(buttons)) {
+  for (const [code, label] of Object.entries(keys.buttons)) {
     const action = element("button", "", label);
     actions.append(action);
     hold(

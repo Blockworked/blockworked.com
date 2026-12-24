@@ -117,7 +117,7 @@ export function playHosted(scene, item, draft, signal, ready, failed, retrying, 
     if (typeof data === "string") input(data);
     if (data === "touch-keys" && !controls && navigator.maxTouchPoints) {
       controls = true;
-      return touchKeys(scene, frame, port1, signal, item.opening ? item.id : undefined);
+      return touchKeys(scene, frame, port1, signal, item.opening && item.project);
     }
     if (data === "started") {
       if (!connected) report("This player only keeps saves until you stop the game.");
