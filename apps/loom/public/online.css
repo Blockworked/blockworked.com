@@ -17,11 +17,6 @@
   flex-wrap: wrap;
   margin-bottom: 10px;
 }
-.online-score {
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  color: var(--dim);
-}
 .online .play-stage:fullscreen .online-bar {
   margin: 0;
   padding: 8px 12px;

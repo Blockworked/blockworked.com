@@ -3,7 +3,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 import { local } from "../scripts/local.js";
 
-test("two signed-in browsers play, reconnect, swap sides and leave a private match", async (t) => {
+test("two signed-in browsers play a starter online, reconnect, swap sides and leave", async (t) => {
   const { origin, sessions, close } = await local();
   t.after(close);
   const browser = await chromium.launch({
@@ -12,6 +12,8 @@ test("two signed-in browsers play, reconnect, swap sides and leave a private mat
   });
   t.after(() => browser.close());
   const errors = [];
+  const said = [];
+  let ball;
   const create = async (who) => {
     const page = await browser.newPage({ viewport: { width: 1100, height: 760 }, colorScheme: "dark" });
     page.setDefaultTimeout(8000);
@@ -26,6 +28,27 @@ test("two signed-in browsers play, reconnect, swap sides and leave a private mat
   const view = (p, text) => p.getByText(text, { exact: true }).waitFor();
   let host = await create("creator");
   const guest = await create("other");
+  // Each row ends with what the actor says. The ball calls out the score.
+  guest.on("websocket", (socket) =>
+    socket.on("framereceived", ({ payload }) => {
+      const message = JSON.parse(payload);
+      if (message.type !== "frame") return;
+      ball = message.actors[0];
+      for (const row of message.actors) if (row[9]) said.push(row[9]);
+    }),
+  );
+  const hears = async (words) => {
+    const heard = () => said.some((line) => words.test(line));
+    for (let i = 0; i < 160 && !heard(); i++) await guest.waitForTimeout(50);
+    assert.ok(heard(), words + " in " + [...new Set(said)].join(", "));
+    said.length = 0;
+  };
+  const kicked = async () => {
+    for (const away of [true, false]) {
+      for (let i = 0; i < 160 && (ball[1] !== -130) !== away; i++) await guest.waitForTimeout(25);
+      assert.equal(ball[1] !== -130, away);
+    }
+  };
   const path = "/?example=penalty-kicks";
   await host.goto(origin + path);
   await host.getByRole("button", { name: "Play solo" }).waitFor();
@@ -52,10 +75,10 @@ test("two signed-in browsers play, reconnect, swap sides and leave a private mat
   await first.close();
   await guest.goto(invite);
   await click(guest, "Join room");
-  await view(host, "You’re shooting");
-  await view(guest, "You’re in goal");
+  await view(host, "You’re player 1");
+  await view(guest, "You’re player 2");
   assert.deepEqual(await guest.locator(".online-person").allTextContents(), ["creator", "other (you)"]);
-  assert.equal(await guest.getByRole("button", { name: "Kick" }).isVisible(), false);
+  await hears(/^Player 1 shoots$/);
   await guest.setViewportSize({ width: 360, height: 755 });
   assert.ok(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const left = guest.getByRole("button", { name: "Move left" });
@@ -69,34 +92,24 @@ test("two signed-in browsers play, reconnect, swap sides and leave a private mat
   await host.waitForFunction(
     () => !document.fullscreenElement && document.activeElement === document.querySelector(".online canvas"),
   );
-  await host.keyboard.press("Space");
-  for (const p of [host, guest]) await view(p, "0 goals, 1 of 5 shots");
   await guest.reload();
   await view(host, "Waiting for the other player");
   await click(guest, "Join room");
-  await view(guest, "You’re in goal");
-  await view(guest, "0 goals, 1 of 5 shots");
+  await view(guest, "You’re player 2");
+  await hears(/^Player 1 shoots$/);
   const third = await create("reviewer");
   await third.goto(invite);
   await click(third, "Join room");
   await view(third, "This room is full.");
   await third.close();
-  await host.locator("canvas").focus();
-  await host.keyboard.down("ArrowRight");
-  await host.waitForTimeout(1150);
-  await host.keyboard.up("ArrowRight");
-  for (let i = 2; i <= 5; i++) {
-    await click(host, "Kick");
-    for (const p of [host, guest])
-      await view(p, i - 1 + (i === 2 ? " goal" : " goals") + ", " + i + " of 5 shots");
+  await host.getByLabel("Playing project").focus();
+  for (let i = 0; i < 5; i++) {
+    await host.keyboard.press("Space", { delay: 100 });
+    await kicked();
   }
-  await view(guest, "Round over");
-  await click(host, "Play again");
-  await view(guest, "Rematch requested");
-  await click(guest, "Play again");
-  await view(host, "You’re in goal");
-  await view(guest, "You’re shooting");
-  await view(host, "0 goals, 0 of 5 shots");
+  await hears(/^[0-5] out of 5\. Player 2 shoots next$/);
+  await click(guest, "Space");
+  await kicked();
   await click(guest, "Leave room");
   await view(host, "This room has ended.");
   await guest.getByRole("button", { name: "Play online" }).waitFor();

@@ -123,7 +123,10 @@ The browser builds the opening pack in memory from the single-scene starter.
 The editable project and download retain their original components and meshes.
 Desk fan and Henhouse use glTF copies of their embedded meshes. The shared
 Web player enables ray tracing for Air hockey and Newton's cradle by default.
-Studio previews and online matches keep their own controls.
+A catalog entry can set `player_world` to adjust its world for this player.
+Touch controls come from the keys and input actions the project's blocks read.
+Uploaded builds have no blocks here, so they get WASD and six common keys.
+Studio previews and online rooms keep their own controls.
 Set `LOOM_TEST_RAY_BUILD` to a compatible WebGPU export and run
 `node --test test-browser/scene-rays.test.js` to check off-camera reflections.
 Run `node --test test-browser/example-player.test.js` with `LOOM_TEST_BUILD`

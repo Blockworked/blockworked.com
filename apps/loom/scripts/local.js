@@ -58,7 +58,7 @@ export async function local(
           d1Databases: { DB: "loom-db" },
           r2Buckets: ["PROJECTS"],
           durableObjects: {
-            ROOMS: { className: "PenaltyRoom", useSQLite: true },
+            ROOMS: { className: "GameRoom", useSQLite: true },
             EDITS: { className: "EditRoom", useSQLite: true },
           },
           ratelimits: { ROOM_LIMIT: { namespace_id: "31415927", simple: { limit: 12, period: 60 } } },

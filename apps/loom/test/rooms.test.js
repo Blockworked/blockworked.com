@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { local } from "../scripts/local.js";
-import { PenaltyRoom } from "../src/rooms.js";
+import { GameRoom } from "../src/rooms.js";
 
 async function setup(t) {
   const { origin, mf, sessions, close } = await local();
@@ -33,7 +33,7 @@ async function setup(t) {
     assert.equal(response.status, expected, path + " " + result.error);
     return result;
   }
-  async function create(query = "") {
+  async function create(query) {
     const { room } = await post("rooms" + query);
     return async (name, suffix = query, expected = 101) => {
       const response = await mf.dispatchFetch(origin + "/api/rooms/" + room + "/socket" + suffix, {
@@ -72,7 +72,6 @@ async function setup(t) {
                 wake = resolve;
               });
             const event = messages.shift();
-            if (!query) assert.equal(event.type, "state");
             if (until(event)) return event;
           }
         },
@@ -83,76 +82,49 @@ async function setup(t) {
 }
 
 test(
-  "two account seats survive reconnects, reject forged input and end together",
+  "a starter with online play opens the same rooms as a release",
   { timeout: 25000 },
   async (t) => {
-    const { create } = await setup(t);
-    const join = await create();
+    const { create, post, mf, origin } = await setup(t);
+    const query = "?example=penalty-kicks";
+    for (const bad of ["", "?example=missing", "?game=penalty-kicks", query + "&example=platformer"])
+      await post("rooms" + bad, {}, 404);
+    await post("rooms?example=platformer", {}, 422);
+    const page = await mf.dispatchFetch(origin + "/" + query);
+    await page.text();
+    assert.match(page.headers.get("Content-Security-Policy"), /ws:.*\/api\/rooms\//);
+
+    const join = await create(query);
     const old = await join("creator");
-    assert.deepEqual((await old.next()).players, { shooter: "creator", keeper: null });
+    assert.deepEqual((await old.next()).players, { host: "creator", guest: null });
     const host = await join("creator");
     assert.equal(await old.closeNotice, 4001);
-    assert.equal((await host.next()).role, "shooter");
+    assert.equal((await host.next()).role, "host");
+    assert.equal(await (await join("other", "?example=platformer")).closed, 4004);
+    await join("other", "", 404);
     let guest = await join("other");
-    assert.equal((await guest.next()).role, "keeper");
-    assert.deepEqual((await host.next()).players, { shooter: "creator", keeper: "other" });
+    assert.equal((await guest.next()).role, "guest");
+    assert.equal((await host.next()).players.guest, "other");
     assert.equal(await (await join("reviewer")).closed, 4003);
 
-    // A press and release within one server frame still moves the cursor.
-    host.send({ type: "input", direction: 1 });
-    host.send({ type: "input", direction: 0 });
-    const shot = await host.next();
-    const view = await guest.next();
-    assert.equal(shot.match.aimX, -115);
-    assert.equal(view.match.aimX, null);
-    assert.deepEqual(view.match, { ...shot.match, aimX: null });
+    const project = await (await mf.dispatchFetch(origin + "/api/examples/penalty-kicks")).json();
+    const row = [5, 8, 0, 10, 1, 1, 1, true, "#123aBC", "Ready"];
+    const frame = { type: "frame", actors: project.actors.map(() => row) };
+    host.send(frame);
+    assert.deepEqual(await guest.next(), frame);
+    const input = { type: "input", keys: ["ArrowLeft"] };
+    guest.send(input);
+    assert.deepEqual(await host.next(), input);
 
-    for (const invalid of [
-      { type: "input", direction: 1, kick: true },
-      { type: "input", direction: -2 },
-      { type: "input", direction: 0, goals: 100 },
-      { type: "input", direction: 0, extra: "x".repeat(1024) },
-    ]) {
-      guest.send(invalid);
-      assert.equal(await guest.closed, 4002);
-      await host.next((s) => !s.players.keeper);
-      guest = await join("other");
-      assert.equal((await guest.next()).match.goals, 0);
-      await host.next((s) => s.players.keeper);
-    }
-
-    for (let i = 0; i < 31; i++) guest.send({ type: "input", direction: 0 });
+    for (let i = 0; i < 31; i++) guest.send(input);
     assert.equal(await guest.closed, 4002);
-    await host.next((s) => !s.players.keeper);
+    await host.next((m) => m.type === "state" && !m.players.guest);
+    assert.equal(await (await join("reviewer")).closed, 4003, "The seat stays reserved");
     guest = await join("other");
-    await guest.next();
-    await host.next((s) => s.players.keeper);
-    host.send({ type: "input", direction: 0, kick: true });
-    await guest.next((s) => s.match.phase === "flight");
-    guest.close();
-    const paused = await host.next((s) => !s.players.keeper);
-    assert.equal(await (await join("reviewer")).closed, 4003);
-    guest = await join("other");
-    assert.equal((await guest.next()).match.tick, paused.match.tick);
-    for (let i = 1; i <= 5; i++) {
-      if (i > 1) host.send({ type: "input", direction: 0, kick: true });
-      const scored = (s) => s.match.shots.length === i && s.match.phase === (i === 5 ? "finished" : "ready");
-      const result = await host.next(scored);
-      assert.equal(result.match.goals, i);
-      assert.deepEqual((await guest.next(scored)).match, { ...result.match, aimX: null });
-    }
-    host.send({ type: "replay" });
-    assert.deepEqual((await guest.next()).replay, { shooter: true, keeper: false });
-    guest.send({ type: "replay" });
-    const rematch = await guest.next();
-    assert.equal(rematch.role, "shooter");
-    assert.equal(rematch.match.tick, 0);
-    assert.equal(rematch.match.goals, 0);
-    assert.equal((await host.next((s) => s.role === "keeper")).match.aimX, null);
-
+    assert.equal((await guest.next()).role, "guest");
     host.send({ type: "leave" });
-    assert.equal(await host.closed, 4000);
-    assert.equal(await guest.closed, 4000);
+    assert.equal(await host.closeNotice, 4000);
+    assert.equal(await guest.closeNotice, 4000);
     assert.equal(await (await join("other")).closed, 4004);
   },
 );
@@ -161,6 +133,7 @@ test(
 test("inactive rooms sleep, restore their seats and expire even if both players stay connected", async (t) => {
   let now = 1_000_000;
   t.mock.method(Date, "now", () => now);
+  const game = { example: "penalty-kicks", actors: 1, capacity: 2, threeD: false };
   for (const active of [false, true]) {
     const kv = new Map();
     const closes = [];
@@ -188,27 +161,22 @@ test("inactive rooms sleep, restore their seats and expire even if both players 
       },
       getWebSockets: () => sockets,
     };
-    const created = new PenaltyRoom(ctx);
+    const created = new GameRoom(ctx);
     const start = now;
     await created.fetch(
-      new Request("https://room/create", { method: "POST", body: JSON.stringify({ id: "a" }) }),
+      new Request("https://room/create", { method: "POST", body: JSON.stringify({ id: "a", game }) }),
     );
     assert.equal(alarm, start + 180000);
     kv.get("room").users[1] = "b";
-    const restored = new PenaltyRoom(ctx);
-    assert.equal(restored.timer, undefined);
+    const restored = new GameRoom(ctx);
     restored.send();
-    assert.deepEqual(states[0].players, { shooter: "Host", keeper: "Guest" });
-    assert.equal(states[1].role, "keeper");
+    assert.deepEqual(states[0].players, { host: "Host", guest: "Guest" });
+    assert.equal(states[1].role, "guest");
     if (active) {
-      // Keep moving right and left two minutes apart until the final minute.
+      // Play two minutes apart until the final minute.
       for (let i = 1; i <= 7; i++) {
         now = start + i * 120000;
-        restored.webSocketMessage(sockets[0], JSON.stringify({ type: "input", direction: i % 2 ? 1 : -1 }));
-        restored.webSocketMessage(sockets[0], JSON.stringify({ type: "input", direction: 0 }));
-        clearTimeout(restored.timer);
-        restored.tick();
-        assert.equal(restored.timer, null);
+        restored.webSocketMessage(sockets[1], JSON.stringify({ type: "input", keys: ["Space"] }));
         await restored.alarm();
         assert.equal(alarm, Math.min(now + 180000, start + 900000));
       }
@@ -259,7 +227,8 @@ test(
       role: "host",
       players: { host: "creator", guest: null },
     });
-    assert.equal(await (await join("other", "")).closed, 4004);
+    await join("other", "", 404);
+    assert.equal(await (await join("other", "?example=penalty-kicks")).closed, 4004);
     assert.equal(await (await join("other", "?share=" + (await publish()).id)).closed, 4004);
     let guest = await join("other");
     assert.deepEqual(await guest.next(), {

@@ -22,6 +22,11 @@ const target = {
     bridge: "blockloom-identity-canary",
     config: "wrangler.canary.toml",
     limiter: "31415927",
+    rooms: [
+      { tag: "v1-penalty-rooms", new_sqlite_classes: ["PenaltyRoom"] },
+      { tag: "v2-edit-rooms", new_sqlite_classes: ["EditRoom"] },
+      { tag: "v3-game-rooms", renamed_classes: [{ from: "PenaltyRoom", to: "GameRoom" }] },
+    ],
   },
   // Production Community exports the identity RPC itself, so there is no bridge.
   production: {
@@ -32,6 +37,10 @@ const target = {
     site: "blockloom-community",
     config: "wrangler.production.toml",
     limiter: "31415930",
+    rooms: [
+      { tag: "v1-game-rooms", new_sqlite_classes: ["GameRoom"] },
+      { tag: "v2-edit-rooms", new_sqlite_classes: ["EditRoom"] },
+    ],
   },
 }[stage];
 const modes = ["check", "check-assets", "create-site", ...(target?.bridge ? ["create-identity"] : [])];
@@ -61,13 +70,10 @@ assert.equal(web.services.length, 1);
 assert.equal(web.services[0].service, bridge ?? accounts);
 assert.equal(web.services[0].entrypoint, "LoomIdentity");
 assert.deepEqual(structuredClone(web.durable_objects.bindings), [
-  { name: "ROOMS", class_name: "PenaltyRoom" },
+  { name: "ROOMS", class_name: "GameRoom" },
   { name: "EDITS", class_name: "EditRoom" },
 ]);
-assert.deepEqual(structuredClone(web.migrations), [
-  { tag: "v1-penalty-rooms", new_sqlite_classes: ["PenaltyRoom"] },
-  { tag: "v2-edit-rooms", new_sqlite_classes: ["EditRoom"] },
-]);
+assert.deepEqual(structuredClone(web.migrations), target.rooms);
 assert.deepEqual(structuredClone(web.triggers), { crons: ["23 3 * * *"] });
 assert.deepEqual(structuredClone(web.ratelimits), [
   { name: "ROOM_LIMIT", namespace_id: target.limiter, simple: { limit: 12, period: 60 } },
@@ -99,9 +105,9 @@ if (mode === "check-assets" || mode === "create-site") {
     gamepad.js game-room.js game.css game.js hosted.js hosted-controls.js hosted-input.js hosted-saves.js gpu.js graph-board.js graph-editor.js graph.css icons.js
     image-codec.js image-deflate.js image-import.js image-worker.js import-review.js index.html
     interface-paint.js joints.js limits.js logo.png lucide-license.txt material-inspector.js
-    materials.js media.js model-data.js models.js multiplayer.js normals.css normals.js online.css online.js
+    materials.js media.js model-data.js models.js multiplayer.js normals.css normals.js online.css
     palette.js playback.js player-frame.html player-frame.js player-worker.js player.js prefab.css
-    prefab.js renderer3d.js requirements.js rig.js scene-frame.js scene-tools.js scene.js scenes.js
+    prefab.js project-keys.js renderer3d.js requirements.js rig.js scene-frame.js scene-tools.js scene.js scenes.js
     script-draft.css script-draft.js shader-graph.js shader-worker.js site.css speech.js sprites.js start.js
     states.css states.js studio.css studio.html studio.js surface-defaults.js surface-schema.js
     surface.js terrain.js theme.js tilemap.css tilemap.js touch.js ui.js voxel.js

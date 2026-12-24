@@ -1,9 +1,7 @@
 import { validTransformTail, validEnvironmentRow } from "../public/scene-frame.js";
-import { createMatch, matchView, stepMatch, TICK_MS } from "./match.js";
 
 const IDLE = 180_000;
 const LIFETIME = 15 * 60_000;
-const INPUT_TIMEOUT = 1_000;
 const RELEASE_CHECK = 60_000;
 const allowedKeys = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"]);
 
@@ -15,7 +13,7 @@ export function publishedGame(db, share) {
 }
 
 function peer(socket, name) {
-  return { socket, name, move: 0, tap: 0, kick: false, lastInput: 0, window: Date.now(), messages: 0 };
+  return { socket, name, window: Date.now(), messages: 0 };
 }
 
 // Actor order comes from the published scene. Only transforms, visibility,
@@ -77,29 +75,22 @@ function relayInput(message, game, seat) {
 }
 
 function input(data, game, seat) {
-  const limit = game && seat === 0 ? 32 * 1024 : 128;
+  const limit = seat === 0 ? 32 * 1024 : 128;
   if (typeof data !== "string" || data.length > limit) return null;
   try {
     const message = JSON.parse(data);
-    if (message?.type === "leave" || (!game && message?.type === "replay"))
-      return Object.keys(message).length === 1 ? message : null;
-    if (game) return relayInput(message, game, seat);
-    if (
-      message?.type === "input" &&
-      [-1, 0, 1].includes(message.direction) &&
-      (message.kick === undefined || typeof message.kick === "boolean") &&
-      Object.keys(message).every((field) => ["type", "direction", "kick"].includes(field))
-    )
-      return message;
+    if (message?.type === "leave") return Object.keys(message).length === 1 ? message : null;
+    return relayInput(message, game, seat);
   } catch {
-    // Drop malformed input before it reaches the simulation.
+    // Drop malformed input before it reaches a player.
+    return null;
   }
-  return null;
 }
 
+// Relays one game between its host and guests. The game's own blocks hold its rules.
 // Only the authenticated site Worker can call these internal endpoints.
 // Account IDs stay in the room. Neither player receives the other's ID or socket credentials.
-export class PenaltyRoom {
+export class GameRoom {
   constructor(ctx, env) {
     this.db = env?.DB;
     this.ctx = ctx;
@@ -110,7 +101,6 @@ export class PenaltyRoom {
       const saved = socket.deserializeAttachment();
       if (saved && socket.readyState === 1) this.peers[saved.seat] = peer(socket, saved.name);
     }
-    this.schedule();
   }
 
   deadline() {
@@ -118,15 +108,15 @@ export class PenaltyRoom {
   }
 
   setAlarm() {
-    const next = this.room.game ? Math.min(this.deadline(), Date.now() + RELEASE_CHECK) : this.deadline();
-    return this.ctx.storage.setAlarm(next);
+    const check = this.room.game.share ? Date.now() + RELEASE_CHECK : Infinity;
+    return this.ctx.storage.setAlarm(Math.min(this.deadline(), check));
   }
 
   async alarm() {
     if (!this.room) return;
     if (Date.now() >= this.deadline()) return this.end();
     // Withdrawals also close ongoing matches, without a D1 read per frame.
-    if (this.room.game) {
+    if (this.room.game.share) {
       const release = await publishedGame(this.db, this.room.game.share);
       if (!this.room) return;
       if (!release) return this.end();
@@ -135,11 +125,10 @@ export class PenaltyRoom {
   }
 
   async end() {
-    clearTimeout(this.timer);
     for (const p of this.peers) {
       if (p?.socket.readyState !== 1) continue;
       // Wake idle clients now, before the hibernating socket's close handshake.
-      if (this.room.game) p.socket.send(JSON.stringify({ type: "closed", code: 4000 }));
+      p.socket.send(JSON.stringify({ type: "closed", code: 4000 }));
       p.socket.close(4000, "Room ended");
     }
     this.room = null;
@@ -152,11 +141,11 @@ export class PenaltyRoom {
     const path = new URL(req.url).pathname;
     if (path === "/create" && req.method === "POST") {
       const { id, game } = await req.json();
-      if (!id || this.room) return new Response(null, { status: 409 });
-      this.peers = Array(game?.capacity ?? 2).fill(null);
+      if (!id || !game || this.room) return new Response(null, { status: 409 });
+      this.peers = Array(game.capacity).fill(null);
       this.room = {
         users: [id, ...this.peers.slice(1)],
-        ...(game ? { game } : { shooter: 0, replay: [false, false], match: createMatch() }),
+        game,
         idle: Date.now() + IDLE,
         expires: Date.now() + LIFETIME,
       };
@@ -181,7 +170,7 @@ export class PenaltyRoom {
     if (
       !room ||
       Date.now() >= this.deadline() ||
-      (room.game?.share ?? null) !== req.headers.get("X-Loom-Share")
+      (room.game.share ?? "example:" + room.game.example) !== req.headers.get("X-Loom-Game")
     ) {
       server.accept();
       server.close(4004, "Room expired");
@@ -205,7 +194,6 @@ export class PenaltyRoom {
       room.idle = Date.now() + IDLE;
       this.save();
       this.send();
-      this.schedule();
     }
     return new Response(null, {
       status: 101,
@@ -222,70 +210,22 @@ export class PenaltyRoom {
   send() {
     for (const [i, p] of this.peers.entries()) {
       if (p?.socket.readyState !== 1) continue;
-      if (this.room.game) {
-        p.socket.send(
-          JSON.stringify({
-            type: "state",
-            role: i === 0 ? "host" : "guest",
-            ...(this.peers.length === 2
-              ? { players: { host: this.peers[0]?.name ?? null, guest: this.peers[1]?.name ?? null } }
-              : {
-                  player: i + 1,
-                  seats: this.peers.map((peer, seat) => ({
-                    name: peer?.name ?? null,
-                    reserved: !!this.room.users[seat],
-                  })),
-                }),
-          }),
-        );
-        continue;
-      }
-      const { shooter, match, replay } = this.room;
-      const keeper = 1 - shooter;
-      const role = i === shooter ? "shooter" : "keeper";
       p.socket.send(
         JSON.stringify({
           type: "state",
-          role,
-          players: { shooter: this.peers[shooter]?.name ?? null, keeper: this.peers[keeper]?.name ?? null },
-          replay: { shooter: replay[shooter], keeper: replay[keeper] },
-          match: matchView(match, role),
+          role: i === 0 ? "host" : "guest",
+          ...(this.peers.length === 2
+            ? { players: { host: this.peers[0]?.name ?? null, guest: this.peers[1]?.name ?? null } }
+            : {
+                player: i + 1,
+                seats: this.peers.map((peer, seat) => ({
+                  name: peer?.name ?? null,
+                  reserved: !!this.room.users[seat],
+                })),
+              }),
         }),
       );
     }
-  }
-
-  // No interval while waiting for an opponent or for the next action. A
-  // short-lived timer advances at most one fixed step regardless of input rate.
-  schedule() {
-    if (this.room.game || this.timer || !this.peers.every(Boolean)) return;
-    const { phase } = this.room.match;
-    if (phase === "finished" || (phase === "ready" && !this.peers.some((p) => p.move || p.tap || p.kick)))
-      return;
-    this.timer = setTimeout(() => this.tick(), TICK_MS);
-  }
-
-  tick() {
-    this.timer = null;
-    const now = Date.now();
-    if (now >= this.deadline()) return this.end();
-    const { match, shooter } = this.room;
-    const { aimX, keeperX, phase } = match;
-    const controls = this.peers.map((p) => {
-      if (now - p.lastInput > INPUT_TIMEOUT) p.move = p.tap = 0;
-      const action = { move: p.move || p.tap, kick: p.kick };
-      p.tap = 0;
-      p.kick = false;
-      return action;
-    });
-    stepMatch(match, controls[shooter], controls[1 - shooter]);
-    const changed = aimX !== match.aimX || keeperX !== match.keeperX || phase !== match.phase;
-    if (changed) this.room.idle = now + IDLE;
-    if (match.phase === "finished") for (const p of this.peers) p.move = 0;
-    this.send();
-    if (changed || phase !== "ready") this.schedule();
-    // A pending timer keeps the object in memory. Checkpoint before sleep.
-    if (!this.timer) this.save();
   }
 
   webSocketMessage(socket, data) {
@@ -300,7 +240,7 @@ export class PenaltyRoom {
       p.messages = 0;
     }
     const message = ++p.messages <= 30 ? input(data, room.game, i) : null;
-    if (!message || (message.kick && i !== room.shooter)) {
+    if (!message) {
       socket.close(4002, "Invalid or excessive input");
       return this.disconnect(socket);
     }
@@ -312,59 +252,27 @@ export class PenaltyRoom {
       socket.close(4000, "Left room");
       return this.disconnect(socket);
     }
-    if (room.game) {
-      if (i === 0) {
-        const guests = this.peers.slice(1).filter((p) => p?.socket.readyState === 1);
-        if (!guests.length) return;
-        const frame = JSON.stringify(message);
-        for (const guest of guests) guest.socket.send(frame);
-      } else {
-        const host = this.peers[0]?.socket;
-        if (host?.readyState !== 1) return;
-        // The server assigns player numbers. Never trust a number sent by a guest.
-        if (this.peers.length > 2) message.player = i + 1;
-        host.send(JSON.stringify(message));
-      }
-      room.idle = now + IDLE;
-      // Keep frames out of storage. Checkpoint only the idle deadline before sleep.
-      if (!this.savedAt || now - this.savedAt >= 10_000) this.save();
-      return;
+    if (i === 0) {
+      const guests = this.peers.slice(1).filter((p) => p?.socket.readyState === 1);
+      if (!guests.length) return;
+      const frame = JSON.stringify(message);
+      for (const guest of guests) guest.socket.send(frame);
+    } else {
+      const host = this.peers[0]?.socket;
+      if (host?.readyState !== 1) return;
+      // The server assigns player numbers. Never trust a number sent by a guest.
+      if (this.peers.length > 2) message.player = i + 1;
+      host.send(JSON.stringify(message));
     }
-    if (!this.peers.every(Boolean)) return;
-    if (message.type === "replay") {
-      if (room.match.phase !== "finished" || room.replay[i]) return;
-      room.replay[i] = true;
-      room.idle = now + IDLE;
-      if (room.replay.every(Boolean)) {
-        room.shooter = 1 - room.shooter;
-        room.replay.fill(false);
-        room.match = createMatch();
-      }
-      this.save();
-      return this.send();
-    }
-    if (room.match.phase === "finished") return;
-    p.lastInput = now;
-    // Preserve a press and release received between two ticks.
-    if (message.direction && message.direction !== p.move) p.tap = message.direction;
-    p.move = message.direction;
-    if (message.kick && room.match.phase === "ready") p.kick = true;
-    this.schedule();
+    room.idle = now + IDLE;
+    // Keep frames out of storage. Checkpoint only the idle deadline before sleep.
+    if (!this.savedAt || now - this.savedAt >= 10_000) this.save();
   }
 
   disconnect(socket) {
     const i = this.peers.findIndex((p) => p?.socket === socket);
     if (i < 0) return;
-    clearTimeout(this.timer);
-    this.timer = null;
     this.peers[i] = null;
-    const other = !this.room.game && this.peers[1 - i];
-    if (other) {
-      other.move = 0;
-      other.tap = 0;
-      other.kick = false;
-    }
-    if (!this.room.game) this.room.replay.fill(false);
     this.save();
     this.send();
   }

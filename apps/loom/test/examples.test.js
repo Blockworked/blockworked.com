@@ -183,6 +183,47 @@ test(
     assert.ok(aim(shoot(12, "ArrowRight")) > aim(frame));
     assert.deepEqual(score(shoot(3, "Space")), Array(5).fill("#52657A"));
 
+    // Two players share the same blocks. The keeper steers, then they swap.
+    const vm = new Preview(JSON.stringify(buildExample("penalty-kicks", starter)));
+    t.after(() => vm.free());
+    const both = (ticks, host, guest) => {
+      let frame;
+      for (let i = 0; i < ticks; i++)
+        frame = vm.stepOnline(1 / 60, JSON.stringify(host), JSON.stringify(guest));
+      return JSON.parse(frame);
+    };
+    const x = (actors, name) => place(actors.find((a) => a.name === name)).position[0];
+    const shown = (actors, name) =>
+      actors.find((a) => a.name === name).components.find((c) => c.component === "Render").visible;
+    assert.ok(shown(both(2, [], null), "Aim"));
+    let match = both(3, [], []);
+    assert.equal(match[0].say, "Player 1 shoots");
+    assert.ok(!shown(match, "Aim") && !shown(match, "Aim center"), "The marker would show the shot");
+    const still = x(match, "Keeper");
+    assert.equal(x(both(20, ["ArrowRight"], []), "Keeper"), still, "Only the keeper moves the keeper");
+    assert.equal(x(both(90, [], ["ArrowRight"]), "Keeper"), 146);
+    const kick = (shooter, keeper, side) => {
+      both(1, [], []);
+      const keys = [side, "Space"].filter(Boolean);
+      both(4, ...(shooter === 1 ? [keys, keeper] : [keeper, keys]));
+      return both(95, ...(shooter === 1 ? [[], keeper] : [keeper, []]));
+    };
+    kick(1, [], "ArrowLeft");
+    kick(1, [], "ArrowRight");
+    kick(1, [], "ArrowLeft");
+    kick(1, [], "ArrowLeft");
+    match = kick(1, [], "ArrowRight");
+    assert.deepEqual(score(match), ["#73F8A0", "#FF6659", "#73F8A0", "#73F8A0", "#FF6659"]);
+    assert.equal(match[0].say, "3 out of 5. Player 2 shoots next");
+    assert.equal(x(both(90, ["ArrowLeft"], []), "Keeper"), -146);
+    match = kick(1, [], "ArrowRight");
+    assert.equal(score(match)[0], "#73F8A0", "Player 1 is in goal and cannot kick");
+    match = kick(2, [], "ArrowRight");
+    assert.deepEqual(score(match), ["#73F8A0", ...Array(4).fill("#52657A")]);
+    match = both(3, [], null);
+    assert.ok(shown(match, "Aim"), "Solo play resumes when the guest leaves");
+    assert.notEqual(x(both(5, [], null), "Keeper"), x(match, "Keeper"));
+
     const paint = play("pixel-art");
     const pixels = (actors) => actors.filter((a) => a.name.startsWith("Pixel ")).map(color);
     const startPixels = pixels(paint(1));

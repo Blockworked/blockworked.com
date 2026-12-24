@@ -359,22 +359,15 @@ install native libraries, fetch plugins or execute uploaded plugin code.
 Open [Penalty kicks](https://loom.blockworked.com/?example=penalty-kicks)
 and choose Play online. Sign in with a Blockworked account, then
 copy the invite link. A friend with a different account opens it and chooses
-Join room. The host shoots and the guest plays goal. Use the left and right
-arrows or the onscreen controls. Space kicks. After five shots both players
-can choose Play again to switch sides.
+Join room. Player 1 shoots first. Hold Left or Right while pressing Space to
+pick a corner, or press Space alone to shoot down the middle. The other player
+moves the keeper with Left and Right. After five shots the players swap.
 
-The first guest claims the second spot. Closing a tab pauses the game.
-Open the same link and choose Join room to resume. Leave room ends the
-match for both players. Rooms expire after three minutes idle or fifteen
-minutes total. The invite stays in the URL fragment when the browser
-fetches the page. Chat previews show only the starter.
-
-The Penalty kicks starter runs the built-in rules from
-`src/match.js`. A room uses server ticks and accepts only player controls,
-rematch votes and leave requests. Both players render the existing starter
-scene. Only the shooter receives the aim position. Solo play still runs the
-editable blocks in the isolated player. Copies and published projects have
-no access to the room service from their VM.
+It is an ordinary multiplayer project. Its blocks hold every rule, and it plays
+in the same rooms as any published game. Choose **Edit** to read or change it.
+Rooms close after three minutes idle or fifteen minutes in total. The invite
+stays in the URL fragment when the browser fetches the page, so chat previews
+show only the game.
 
 ## Make a multiplayer game
 

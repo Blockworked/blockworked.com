@@ -9,10 +9,10 @@ import starter from "../src/starter.json" with { type: "json" };
 
 test("starter packs keep source projects editable and contain only game data", async () => {
   const player = { file: "player-" + "a".repeat(64) + ".pack", bytes: 100 };
-  for (const { id } of examples) {
+  for (const { id, player_world } of examples) {
     const source = buildExample(id, starter);
     const before = structuredClone(source);
-    const { data, build } = await exampleBuild(source, player, id);
+    const { data, build } = await exampleBuild(source, player, player_world);
     assert.deepEqual(source, before);
     validateBuild(build, (_, error) => assert.fail(error));
     assert.equal(build.player, player);
@@ -35,7 +35,9 @@ test("starter packs keep source projects editable and contain only game data", a
     while (at < bytes.length) files.set(field(), JSON.parse(field()));
     assert.equal(at, bytes.length);
     const { project } = files.get("game/game.pack");
-    if (id === "cradle") {
+    assert.equal(project.multiplayer, undefined, "Sandboxed players never open a LAN server");
+    if (id !== "cradle") assert.deepEqual(project.world.lighting, source.world.lighting);
+    else {
       assert.equal(project.world.post.tonemapping, "None");
       assert.equal(project.world.post.exposure_ev, 11);
       assert.equal(project.world.lighting.ambient_brightness, 720);

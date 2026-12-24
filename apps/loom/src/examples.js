@@ -20,7 +20,8 @@ export const examples = [
     id: "penalty-kicks",
     title: "Penalty kicks",
     kind: "game",
-    description: "Play solo or against a friend. Aim with the arrow keys and press Space to kick.",
+    description:
+      "Aim with Left and Right and press Space to kick. Online, hold Left or Right as you kick to pick a corner, or move the keeper to save. Swap after five shots.",
   },
   {
     id: "pixel-art",
@@ -67,6 +68,11 @@ export const examples = [
     dimension: "3D",
     description:
       "Click an end ball or press Left or Right to set it swinging.",
+    // Match Studio's linear output and ambient light in the player's exposure units.
+    player_world: {
+      post: { tonemapping: "None", exposure_ev: 11 },
+      lighting: { ambient_brightness: 720 },
+    },
   },
   {
     id: "henhouse",
@@ -309,6 +315,7 @@ const held = (name) => op("KeyDown", text(name));
 const position = (axis) => op("MyPosition", text(axis));
 const other = (name, axis) => op("ActorPosition", text(name), text(axis));
 const move = (axis, amount) => block("ChangePosition", { axis, by: num(amount) });
+const either = (condition, then_body, else_body) => block("IfElse", { condition, then_body, else_body });
 const go = (x, y) => block("GoTo", { x, y, z: num(0) });
 const visible = (visible) => block("SetVisible", { visible });
 const broadcast = (name) => block("Broadcast", { name });
@@ -434,35 +441,87 @@ function penalties({ project, rect, circle }) {
     chalk = "#FCFFF0",
     navy = "#142440";
   project.world.background = turf;
-  for (const name of ["shots", "goals", "kicking", "saved"]) project.globals.push({ name, value: num(0) });
+  project.multiplayer = { enabled: true, max_guests: 1, port: 7777, announce: false };
+  const globals = { shots: 0, goals: 0, kicking: 0, saved: 0, shooter: 1, "space held": 0, target: 0, sweep: 4 };
+  for (const [name, value] of Object.entries(globals)) project.globals.push({ name, value: num(value) });
+  const online = () => op("PlayerConnected", num(2));
+  const shooter = () => variable("shooter");
+  const keeperPlayer = () => op("Sub", num(3), shooter());
+  const pressed = (player, name) => op("PlayerKeyDown", player, text(name));
+  const announce = () => sayValue(op("Join", op("Join", text("Player "), shooter()), text(" shoots")));
   const ball = circle("Ball", 0, -130, 20, chalk, 12);
   const glide = (x, y, seconds) =>
     block("Glide", { x, y: num(y), z: num(0), seconds: num(seconds), easing: "Linear" });
-  const nextRound = [set("shots", num(0)), set("goals", num(0)), broadcast("Clear score")];
+  const newRound = () => [set("shots", num(0)), set("goals", num(0)), broadcast("Clear score")];
   script(
     ball,
     36,
-    key("space"),
-    when(
-      equals("kicking", 0),
-      set("kicking", num(1)),
-      when(equals("shots", 5), ...nextRound),
-      say(""),
-      glide(other("Aim", "X"), 121, 0.42),
-      add("shots", 1),
-      block("IfElse", {
-        condition: op("Lt", distance("Keeper"), num(74)),
-        then_body: [set("saved", num(1)), say("Saved"), glide(position("X"), 22, 0.16)],
-        else_body: [set("saved", num(0)), add("goals", 1), glide(position("X"), 193, 0.12)],
-      }),
-      broadcast("Mark shot"),
-      wait(0.55),
-      say(""),
-      go(num(0), num(-130)),
-      when(equals("shots", 5), sayValue(op("Join", variable("goals"), text(" out of 5")))),
-      set("kicking", num(0)),
+    ...everyFrame(
+      either(
+        pressed(shooter(), "space"),
+        [
+          when(
+            op("And", equals("space held", 0), equals("kicking", 0)),
+            set("kicking", num(1)),
+            broadcast("Kick"),
+          ),
+          set("space held", num(1)),
+        ],
+        [set("space held", num(0))],
+      ),
     ),
   );
+  script(
+    ball,
+    420,
+    receive("Kick"),
+    when(equals("shots", 5), ...newRound()),
+    say(""),
+    // Both players see one screen, so an online shot has no marker and flies slower.
+    either(
+      online(),
+      [
+        set("target", num(0)),
+        when(pressed(shooter(), "left arrow"), set("target", num(-125))),
+        when(pressed(shooter(), "right arrow"), set("target", num(125))),
+        glide(variable("target"), 121, 0.55),
+      ],
+      [glide(other("Aim", "X"), 121, 0.42)],
+    ),
+    add("shots", 1),
+    either(
+      op("Lt", distance("Keeper"), num(74)),
+      [set("saved", num(1)), say("Saved"), glide(position("X"), 22, 0.16)],
+      [set("saved", num(0)), add("goals", 1), glide(position("X"), 193, 0.12)],
+    ),
+    broadcast("Mark shot"),
+    wait(0.55),
+    say(""),
+    go(num(0), num(-130)),
+    when(
+      equals("shots", 5),
+      sayValue(op("Join", variable("goals"), text(" out of 5"))),
+      when(
+        online(),
+        set("shooter", keeperPlayer()),
+        sayValue(
+          op(
+            "Join",
+            op("Join", variable("goals"), text(" out of 5. Player ")),
+            op("Join", shooter(), text(" shoots next")),
+          ),
+        ),
+      ),
+    ),
+    set("kicking", num(0)),
+  );
+  script(
+    ball,
+    1500,
+    block("WhenPlayerJoins", { player: "2" }),
+    when(equals("kicking", 0), ...newRound(), announce()),
+  );
+  script(ball, 1760, block("WhenPlayerLeaves", { player: "2" }), set("shooter", num(1)), say(""));
   follow(circle("Ball shadow", 5, -136, 21, "#1B633F", 10), "Ball", 5, -6);
   follow(circle("Ball patch", 0, -130, 7, navy, 13), "Ball", 0, 0);
   const aim = circle("Aim", -125, 155, 21, "#FFCF28", 8);
@@ -470,19 +529,41 @@ function penalties({ project, rect, circle }) {
     aim,
     36,
     ...everyFrame(
-      when(
-        equals("kicking", 0),
-        when(op("And", held("left arrow"), op("Gt", position("X"), num(-160))), move("X", -5)),
-        when(op("And", held("right arrow"), op("Lt", position("X"), num(160))), move("X", 5)),
+      either(
+        online(),
+        [visible(false)],
+        [
+          visible(true),
+          when(
+            equals("kicking", 0),
+            when(op("And", held("left arrow"), op("Gt", position("X"), num(-160))), move("X", -5)),
+            when(op("And", held("right arrow"), op("Lt", position("X"), num(160))), move("X", 5)),
+          ),
+        ],
       ),
     ),
   );
-  follow(circle("Aim center", -125, 155, 13, "#184F43", 9), "Aim", 0, 0);
+  const center = circle("Aim center", -125, 155, 13, "#184F43", 9);
+  follow(center, "Aim", 0, 0);
+  script(center, 260, ...everyFrame(either(online(), [visible(false)], [visible(true)])));
   const keeper = rect("Keeper", 30, 119, 112, 24, "#F57517", 7);
   script(
     keeper,
     36,
-    ...everyFrame(glide(num(148), 119, 0.5), glide(num(-148), 119, 1.22), glide(num(30), 119, 0.72)),
+    ...everyFrame(
+      either(
+        online(),
+        [
+          when(op("And", pressed(keeperPlayer(), "left arrow"), op("Gt", position("X"), num(-146))), move("X", -4)),
+          when(op("And", pressed(keeperPlayer(), "right arrow"), op("Lt", position("X"), num(146))), move("X", 4)),
+        ],
+        [
+          block("ChangePosition", { axis: "X", by: variable("sweep") }),
+          when(op("Gt", position("X"), num(144)), set("sweep", num(-4))),
+          when(op("Lt", position("X"), num(-144)), set("sweep", num(4))),
+        ],
+      ),
+    ),
   );
   for (const sign of [-1, 1]) {
     const side = sign < 0 ? "Left" : "Right";

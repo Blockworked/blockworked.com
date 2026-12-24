@@ -38,15 +38,15 @@ crons = ["23 3 * * *"]
 
 [[durable_objects.bindings]]
 name = "ROOMS"
-class_name = "PenaltyRoom"
+class_name = "GameRoom"
 
 [[durable_objects.bindings]]
 name = "EDITS"
 class_name = "EditRoom"
 
 [[migrations]]
-tag = "v1-penalty-rooms"
-new_sqlite_classes = ["PenaltyRoom"]
+tag = "v1-game-rooms"
+new_sqlite_classes = ["GameRoom"]
 
 [[migrations]]
 tag = "v2-edit-rooms"

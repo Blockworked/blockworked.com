@@ -27,12 +27,12 @@ import { validateProject } from "./validate.js";
 import { usesTracing } from "../public/requirements.js";
 import { previewHtml, coverPng } from "./preview.js";
 import { approved, insertDraft, replayCreate, withdraw } from "./projects.js";
-import { PenaltyRoom, publishedGame } from "./rooms.js";
+import { GameRoom, publishedGame } from "./rooms.js";
 import { EditRoom, SNAPSHOT_MAX, isLoro } from "./edit-rooms.js";
 import { agentRoute, agents, cleanAgents } from "./agents.js";
 import { enabled, allowed, desktopRoute, desktopUser, cleanDesktop, pausedRoute } from "./desktop.js";
 
-export { PenaltyRoom, EditRoom };
+export { GameRoom, EditRoom };
 
 const utf8 = new TextEncoder();
 const headers = {
@@ -158,6 +158,17 @@ function starterListing(item) {
     starterListings.set(item.id, { ...item, cover: cover(project), tracing: usesTracing(project) });
   }
   return starterListings.get(item.id);
+}
+
+// A fresh copy with its own IDs. Actor order is the same in every copy.
+function starterProject(example) {
+  const project = structuredClone(starter);
+  const id = () => uuid().replaceAll("-", "");
+  project.id = id();
+  project.active_scene = project.default_scene = project.scenes[0].id = id();
+  for (const actor of project.actors) actor.id = id();
+  project.scenes[0].actors = project.actors;
+  return example ? buildExample(example, project) : project;
 }
 
 const draftFields = "id,title,kind,description,revision,updated_at,cover";
@@ -291,6 +302,24 @@ async function store(env, user, data, id) {
 
 const roomId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
+// What a room needs to check frames, without keeping the project.
+function roomGame(origin, project) {
+  if (project.multiplayer?.enabled !== true)
+    fail(422, "Multiplayer is off. Choose a game that supports online play.");
+  return {
+    ...origin,
+    actors: project.actors.length,
+    ...(project.scenes.length > 1
+      ? {
+          scenes: project.scenes.map((s) => s.actors.length),
+          scene3d: project.scenes.map((s) => s.world.mode === "ThreeD"),
+        }
+      : {}),
+    capacity: playerLimit(project),
+    threeD: project.world.mode === "ThreeD",
+  };
+}
+
 async function roomRequest(req, env, url, user, csrf, id, action) {
   const create = req.method === "POST" && id === undefined;
   const connect = req.method === "GET" && action === "socket" && roomId.test(id);
@@ -313,31 +342,20 @@ async function roomRequest(req, env, url, user, csrf, id, action) {
   const key = (create ? "create:" : "join:") + account;
   if (!(await env.ROOM_LIMIT.limit({ key })).success)
     fail(429, "Too many room requests. Try again in a minute.");
-  const share = url.searchParams.get("share");
+  // A room plays one public release or one starter, never both.
+  const [[source, value] = [], ...rest] = url.searchParams;
+  if (rest.length || !["share", "example"].includes(source)) missing();
   let game;
-  if (share !== null) {
-    if (!roomId.test(share) || url.searchParams.getAll("share").length !== 1) missing();
-    const release = await publishedGame(env.DB, share);
+  if (source === "example") {
+    if (!findExample(value)) missing();
+    if (create) game = roomGame({ example: value }, starterProject(value));
+  } else {
+    if (!roomId.test(value)) missing();
+    const release = await publishedGame(env.DB, value);
     if (!release) missing();
     // A submission ID always points to the same immutable project. Recheck
     // publication on every upgrade, but only load the source at creation.
-    if (create) {
-      const project = await read(env, release.object_key);
-      if (project.multiplayer?.enabled !== true)
-        fail(422, "Multiplayer is off. Choose a game that supports online play.");
-      game = {
-        share,
-        actors: project.actors.length,
-        ...(project.scenes.length > 1
-          ? {
-              scenes: project.scenes.map((s) => s.actors.length),
-              scene3d: project.scenes.map((s) => s.world.mode === "ThreeD"),
-            }
-          : {}),
-        capacity: playerLimit(project),
-        threeD: project.world.mode === "ThreeD",
-      };
-    }
+    if (create) game = roomGame({ share: value }, await read(env, release.object_key));
   }
   const room = create ? uuid() : id;
   const stub = env.ROOMS.get(env.ROOMS.idFromName(room));
@@ -355,7 +373,7 @@ async function roomRequest(req, env, url, user, csrf, id, action) {
       Upgrade: "websocket",
       "Sec-WebSocket-Protocol": "loom.v1",
       "X-Loom-User": account,
-      ...(share && { "X-Loom-Share": share }),
+      "X-Loom-Game": source === "example" ? "example:" + value : value,
       "X-Loom-Name": encodeURIComponent(user.name),
     },
   });
@@ -442,14 +460,11 @@ async function api(req, env, url) {
     return json(listings.map(starterListing));
   }
   if (get && (path === "starter" || path.startsWith("examples/"))) {
-    const project = structuredClone(starter);
-    const id = () => uuid().replaceAll("-", "");
-    project.id = id();
-    project.active_scene = project.default_scene = project.scenes[0].id = id();
-    for (const actor of project.actors) actor.id = id();
-    project.scenes[0].actors = project.actors;
-    if (path === "starter") return json(url.searchParams.get("mode") === "3d" ? start3D(project) : project);
-    const example = buildExample(path.slice(9), project);
+    if (path === "starter") {
+      const project = starterProject();
+      return json(url.searchParams.get("mode") === "3d" ? start3D(project) : project);
+    }
+    const example = starterProject(path.slice(9));
     if (!example) missing();
     return json(example);
   }
@@ -844,8 +859,8 @@ export default {
         if (gameHead) return new Response(null, { status: item ? 200 : 404, headers });
         const page = previewHtml(asset, env.SITE_URL, source, item);
         if (
-          (source === "example" && item?.id === "penalty-kicks") ||
-          ((source === "share" || source === "game") && item?.kind === "game")
+          (source === "example" || source === "share" || source === "game") &&
+          item?.kind === "game"
         ) {
           // Explicitly name the same-site socket for browsers that don't
           // match wss: against 'self'. The sandbox keeps connect-src 'none'.

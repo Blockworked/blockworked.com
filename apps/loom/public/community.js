@@ -424,28 +424,24 @@ async function review() {
   );
 }
 
-const penalties = "/?example=penalty-kicks";
-function onlinePlay(item, play, stage, release) {
+// A room plays a public release or a starter.
+function onlinePlay(item, play, stage, starter) {
   const invite = location.hash.match(
     /^#room=([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/,
   )?.[1];
   const label = invite ? "Join room" : "Play online";
-  const details = release
-    ? (invite
-        ? "Join the room or return to your seat. "
-        : "Play online with up to " + playerLimit(item.project) + " players. ") +
-      "Players sign in and share their display names. The host runs the game and receives guests’ arrow key and Space inputs."
-    : invite
-      ? "Join as goalkeeper or return to your spot if you disconnected. Both players can see each other’s display names."
-      : "Take five shots against a friend, then switch roles. Both players need a Blockworked account.";
+  const details =
+    (invite
+      ? "Join the room or return to your seat. "
+      : "Play online with up to " + playerLimit(item.project) + " players. ") +
+    "Players sign in and share their display names. The host runs the game and receives guests’ arrow key and Space inputs.";
   const enter = async () => {
-    const openRoom = release
-      ? (await import("./game-room.js")).openGameRoom
-      : (await import("./online.js")).openRoom;
-    const room = invite || (await api(release ? "rooms?share=" + release : "rooms", "POST", {})).room;
+    const { openGameRoom } = await import("./game-room.js");
+    const query = (starter ? "?example=" : "?share=") + encodeURIComponent(item.id);
+    const room = invite || (await api("rooms" + query, "POST", {})).room;
     if (document.fullscreenElement === stage) await document.exitFullscreen();
-    history.replaceState(null, "", (release ? share(release) : penalties) + "#room=" + room);
-    await openRoom({ main, item, room, csrf: session.csrf, share: release, tracing: stage.dataset.tracing });
+    history.replaceState(null, "", "/" + query + "#room=" + room);
+    await openGameRoom({ main, item, room, csrf: session.csrf, query, tracing: stage.dataset.tracing });
   };
   const online = button(
     label,
@@ -591,7 +587,7 @@ async function projectPage(source, id) {
               api("engines/current"),
             ]);
             if (signal.aborted) return;
-            const { build, data } = await exampleBuild(item.project, player, item.id);
+            const { build, data } = await exampleBuild(item.project, player, item.player_world);
             if (signal.aborted) return;
             item.build = build;
             item.opening = data;
@@ -635,10 +631,8 @@ async function projectPage(source, id) {
   const controls = el("div", "tools", play);
   if (hosted) controls.append(status);
   const stage = el("div", "play-stage", scene, controls);
-  const penaltiesGame = starter && item.id === "penalty-kicks";
-  const enabled = published && item.kind === "game" && item.project?.multiplayer?.enabled;
-  const multiplayer =
-    penaltiesGame || enabled ? onlinePlay(item, play, stage, enabled ? item.id : null) : null;
+  const enabled = !draft && item.kind === "game" && item.project?.multiplayer?.enabled;
+  const multiplayer = enabled ? onlinePlay(item, play, stage, starter) : null;
   if (multiplayer) {
     controls.replaceChildren(el("div", "buttons", play, multiplayer.online), status);
     window.addEventListener("hashchange", () => location.reload());
@@ -700,11 +694,8 @@ async function projectPage(source, id) {
     "",
     el("h1", "", item.title),
     el("p", "", byline),
-    el("p", "", penaltiesGame ? multiplayer.details : item.description),
+    el("p", "", item.description),
     ...(enabled ? [el("p", "", multiplayer.details)] : []),
-    ...(penaltiesGame
-      ? [el("p", "", "Use the arrow keys to aim or move the keeper. Press Space to kick.")]
-      : []),
     ...(hosted ? [el("p", "", "This Web build needs WebGPU."), saveInfo, clear] : []),
     ...(requirement ? [requirement] : []),
     actions,

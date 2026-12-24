@@ -254,12 +254,14 @@ test("chat previews show only public listings and their PNGs, without cookies or
 test("private matches require an authenticated same-origin handshake and limit room creation", async (t) => {
   const { request, tokens, users } = await setup(t);
   const host = "creator";
-  await request("rooms", null, "POST", {}, 401);
-  await request("rooms", host, "POST", {}, 403, { Origin: "https://elsewhere.example" });
-  await request("rooms", host, "POST", {}, 403, { "x-loom-csrf": tokens.other });
-  await request("rooms", host, "GET", undefined, 404);
-  const { room } = await request("rooms", host, "POST", {}, 201);
-  const path = "rooms/" + room + "/socket";
+  const rooms = "rooms?example=penalty-kicks";
+  await request(rooms, null, "POST", {}, 401);
+  await request(rooms, host, "POST", {}, 403, { Origin: "https://elsewhere.example" });
+  await request(rooms, host, "POST", {}, 403, { "x-loom-csrf": tokens.other });
+  await request(rooms, host, "GET", undefined, 404);
+  await request("rooms", host, "POST", {}, 404);
+  const { room } = await request(rooms, host, "POST", {}, 201);
+  const path = "rooms/" + room + "/socket?example=penalty-kicks";
   const handshake = {
     Upgrade: "websocket",
     "Sec-WebSocket-Protocol": "loom.v1, csrf." + tokens[host],
@@ -270,9 +272,9 @@ test("private matches require an authenticated same-origin handshake and limit r
   await request(path, host, "GET", undefined, 403, { ...handshake, Origin: "https://elsewhere.example" });
   await request(path, "other", "GET", undefined, 403, handshake);
   await request("rooms/" + room + "/create", host, "POST", {}, 404);
-  for (let i = 0; i < 11; i++) await request("rooms", host, "POST", {}, 201);
-  await request("rooms", host, "POST", {}, 429);
-  await request("rooms", "other", "POST", {}, 201);
+  for (let i = 0; i < 10; i++) await request(rooms, host, "POST", {}, 201);
+  await request(rooms, host, "POST", {}, 429);
+  await request(rooms, "other", "POST", {}, 201);
   await users.prepare("UPDATE users SET banned=1 WHERE id='local:creator'").run();
   await request(path, host, "GET", undefined, 401, handshake);
 });

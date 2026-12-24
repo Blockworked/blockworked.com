@@ -276,12 +276,11 @@ function gamepad(pad, scene, signal, send) {
   return () => current;
 }
 
-export function openGameRoom({ main, item, room, csrf, share, tracing }) {
-  const game = "/?share=" + encodeURIComponent(share);
+export function openGameRoom({ main, item, room, csrf, query, tracing }) {
+  const game = "/" + query;
   const inviteUrl = location.origin + game + "#room=" + room;
-  const url = new URL("/api/rooms/" + room + "/socket", location.origin);
+  const url = new URL("/api/rooms/" + room + "/socket" + query, location.origin);
   url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  url.searchParams.set("share", share);
   const status = el("strong", "online-status");
   status.role = "status";
   const scene = el("div", "player");

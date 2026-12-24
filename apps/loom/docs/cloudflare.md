@@ -16,7 +16,7 @@ identity bridge then the site Worker.
 | HTTP and static assets | `blockloom-community-canary`, configured by `wrangler.canary.toml` |
 | Project metadata | D1 `blockloom-projects-canary`, binding `DB` |
 | Private project bytes | R2 `blockloom-projects-canary`, binding `PROJECTS` |
-| Multiplayer rooms | SQLite Durable Object `PenaltyRoom` on the site Worker, binding `ROOMS` |
+| Multiplayer rooms | SQLite Durable Object `GameRoom` on the site Worker, binding `ROOMS` |
 | Co-editing rooms | SQLite Durable Object `EditRoom` on the site Worker, binding `EDITS` |
 | Room creation and join attempts | Worker rate limiter `ROOM_LIMIT`, separate keys per account and operation |
 | Account RPC | `blockloom-identity-canary#LoomIdentity`, binding `ACCOUNT` |
@@ -37,8 +37,9 @@ and testing sign-in on the direct binding.
 
 ## Match hosting
 
-The site's `v1-penalty-rooms` migration adds the Durable Object class.
-Keep its migration history on subsequent deployments. This uses the site
+`GameRoom` relays any multiplayer game. It holds no game rules. Canary's
+`v3-game-rooms` migration renames the class it started with.
+Keep the migration history on subsequent deployments. This uses the site
 Worker's existing origin and requires no D1 schema changes. Use
 `wrangler deploy --dry-run -c wrangler.canary.toml` and check both room
 bindings before updating the canary. Live matches can incur usage charges.
