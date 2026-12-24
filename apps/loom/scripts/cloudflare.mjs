@@ -1,4 +1,4 @@
-// First deployment only. No updates, custom targets, production bindings, or noninteractive deploys.
+// Preflight for both hosts. The create modes are for a first deployment only, from a terminal.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { resolve4 } from "node:dns/promises";
@@ -11,16 +11,34 @@ import { gunzipSync } from "node:zlib";
 process.chdir(fileURLToPath(new URL("../", import.meta.url)));
 const require = createRequire(new URL("../../community/package.json", import.meta.url));
 const { experimental_readRawConfig } = require("wrangler");
-const [mode = "check", ...extra] = process.argv.slice(2);
-assert(!extra.length && ["check", "check-assets", "create-identity", "create-site"].includes(mode),
-  "Expected check, check-assets, create-identity or create-site");
-const hostname = "loom.canary.blockworked.com";
-const community = "community.canary.blockworked.com";
-const projects = "blockloom-projects-canary";
-const accounts = "blockwork-library-canary";
-const site = "blockloom-community-canary";
-const bridge = "blockloom-identity-canary";
-const siteConfig = "wrangler.canary.toml";
+const [stage, mode = "check", ...extra] = process.argv.slice(2);
+const target = {
+  canary: {
+    hostname: "loom.canary.blockworked.com",
+    community: "community.canary.blockworked.com",
+    projects: "blockloom-projects-canary",
+    accounts: "blockwork-library-canary",
+    site: "blockloom-community-canary",
+    bridge: "blockloom-identity-canary",
+    config: "wrangler.canary.toml",
+    limiter: "31415927",
+  },
+  // Production Community exports the identity RPC itself, so there is no bridge.
+  production: {
+    hostname: "loom.blockworked.com",
+    community: "community.blockworked.com",
+    projects: "blockloom-projects",
+    accounts: "blockwork-library",
+    site: "blockloom-community",
+    config: "wrangler.production.toml",
+    limiter: "31415930",
+  },
+}[stage];
+const modes = ["check", "check-assets", "create-site", ...(target?.bridge ? ["create-identity"] : [])];
+assert(target && !extra.length && modes.includes(mode),
+  "Unknown arguments: use canary or production, then " + modes.join(", "));
+const { hostname, community, projects, accounts, site, bridge } = target;
+const siteConfig = target.config;
 const identityConfig = "wrangler.identity-canary.toml";
 
 function config(path, name, main, routes) {
@@ -35,12 +53,12 @@ function config(path, name, main, routes) {
   return rawConfig;
 }
 const web = config(siteConfig, site, "src/index.js", [{ pattern: hostname, custom_domain: true }]);
-const rpc = config(identityConfig, bridge, "scripts/cloudflare-identity.ts", []);
+const rpc = bridge && config(identityConfig, bridge, "scripts/cloudflare-identity.ts", []);
 assert.equal(web.vars.SITE_URL, "https://" + hostname);
 assert.equal(web.vars.COMMUNITY_URL, "https://" + community);
 assert.equal(web.assets.directory, "./public");
 assert.equal(web.services.length, 1);
-assert.equal(web.services[0].service, bridge);
+assert.equal(web.services[0].service, bridge ?? accounts);
 assert.equal(web.services[0].entrypoint, "LoomIdentity");
 assert.deepEqual(structuredClone(web.durable_objects.bindings), [
   { name: "ROOMS", class_name: "PenaltyRoom" },
@@ -52,16 +70,22 @@ assert.deepEqual(structuredClone(web.migrations), [
 ]);
 assert.deepEqual(structuredClone(web.triggers), { crons: ["23 3 * * *"] });
 assert.deepEqual(structuredClone(web.ratelimits), [
-  { name: "ROOM_LIMIT", namespace_id: "31415927", simple: { limit: 12, period: 60 } },
+  { name: "ROOM_LIMIT", namespace_id: target.limiter, simple: { limit: 12, period: 60 } },
 ]);
 assert.equal(web.r2_buckets.length, 1);
 assert.equal(web.r2_buckets[0].bucket_name, projects);
-assert.equal(rpc.vars.LOOM_URL, web.vars.SITE_URL);
-assert.equal(rpc.vars.SITE_URL, web.vars.COMMUNITY_URL);
-assert(!rpc.services && !rpc.r2_buckets && !rpc.assets && !rpc.triggers);
-const existing = experimental_readRawConfig({ config: "../community/wrangler.toml" }).rawConfig.env.canary;
-assert.equal(rpc.vars.ADMINS, existing.vars.ADMINS);
-assert.equal(rpc.d1_databases[0].database_id, existing.d1_databases[0].database_id);
+const library = experimental_readRawConfig({ config: "../community/wrangler.toml" }).rawConfig;
+const existing = bridge ? library.env.canary : library;
+assert.equal(existing.name, accounts);
+assert.equal(existing.vars.SITE_URL, web.vars.COMMUNITY_URL);
+assert.equal(existing.vars.LOOM_URL, web.vars.SITE_URL, "Community must name this Loom host in LOOM_URL.");
+if (rpc) {
+  assert.equal(rpc.vars.LOOM_URL, web.vars.SITE_URL);
+  assert.equal(rpc.vars.SITE_URL, web.vars.COMMUNITY_URL);
+  assert(!rpc.services && !rpc.r2_buckets && !rpc.assets && !rpc.triggers);
+  assert.equal(rpc.vars.ADMINS, existing.vars.ADMINS);
+  assert.equal(rpc.d1_databases[0].database_id, existing.d1_databases[0].database_id);
+}
 
 // Inspect ignored generated files, too. The compressed module embeds Rust source paths.
 if (mode === "check-assets" || mode === "create-site") {
@@ -99,8 +123,8 @@ if (mode === "check-assets" || mode === "create-site") {
       "wantsPointerLock(", "loadSaves(", "takeSaves(", "setGamepad(", "takePluginMeshes(", "takeLog(", "addFile("].every(method => raw.includes(method)), "Rebuild the scene editor.");
     assert(!bytes.includes("/home/") && !bytes.includes("/Users/"), "Remap local paths in " + path);
   }
-  assert(!required.size, "Missing canary assets: " + [...required].join(", "));
-  console.log("Canary asset checks passed.");
+  assert(!required.size, "Missing assets: " + [...required].join(", "));
+  console.log("Asset checks passed.");
   if (mode === "check-assets") process.exit(0);
 }
 
@@ -133,6 +157,8 @@ async function get(path) {
   return result;
 }
 
+assert.match(web.d1_databases[0].database_id, /^[0-9a-f-]{36}$/,
+  "No database yet: create " + projects + " and set its database_id in " + siteConfig + ".");
 const zones = await get("/zones?name=blockworked.com");
 assert(zones.length === 1 && zones[0].account.id === account && zones[0].status === "active",
   "Could not verify the active Blockworked zone and account.");
@@ -142,21 +168,21 @@ const [db, managed, custom, domains, routes, scripts, pages] = await Promise.all
   get(base + "/workers/domains"), get("/zones/" + zones[0].id + "/workers/routes"),
   get(base + "/workers/scripts"), get(base + "/pages/projects"),
 ]);
-for (const [cfg, name] of [[web, projects], [rpc, accounts]]) {
+for (const [cfg, name] of [[web, projects], [existing, accounts]]) {
   const binding = cfg.d1_databases[0];
   assert(binding.database_name === name && db.some(d => d.name === name && d.uuid === binding.database_id),
     "D1 mismatch for " + name);
 }
 assert(managed.enabled === false && !custom.domains.length, "Loom R2 must be private.");
-assert(domains.some(d => d.hostname === community && d.service === accounts), "Community canary mismatch.");
-assert(!domains.some(d => d.service === bridge), "The identity bridge must have no domain.");
+assert(domains.some(d => d.hostname === community && d.service === accounts), "Community host mismatch.");
+assert(!bridge || !domains.some(d => d.service === bridge), "The identity bridge must have no domain.");
 assert(!domains.some(d => d.hostname === hostname && d.service !== site), "Domain already taken.");
 assert(!pages.some(p => p.domains?.includes(hostname)), "Pages hostname conflict.");
 // Require manual review if the zone starts using path or wildcard routes.
 assert(!routes.length, "Review Workers routes before deployment.");
 const exists = name => scripts.some(s => s.id === name);
 assert(exists(accounts));
-if (exists(bridge)) {
+if (bridge && exists(bridge)) {
   const script = base + "/workers/scripts/" + bridge;
   const [subdomain, settings] = await Promise.all([get(script + "/subdomain"), get(script + "/settings")]);
   assert(subdomain.enabled === false && subdomain.previews_enabled === false, "Identity must be private.");
@@ -166,8 +192,8 @@ if (exists(bridge)) {
   assert(settings.bindings.every(b => b.type === "plain_text" || b.type === "d1"),
     "Unexpected remote identity bindings.");
 }
-console.log("Verified zone, Community canary, D1 bindings, private R2 and route inventory.");
-console.log("Identity present:", exists(bridge), "Site present:", exists(site),
+console.log("Verified zone, Community host, D1 bindings, private R2 and route inventory.");
+console.log("Identity present:", exists(bridge ?? accounts), "Site present:", exists(site),
   "Domain attached:", domains.some(d => d.hostname === hostname));
 
 if (mode !== "check") {
@@ -176,7 +202,7 @@ if (mode !== "check") {
     "Use an interactive terminal. Decline all DNS and origin overrides.");
   assert(!exists(identity ? bridge : site), "Worker exists. First deployment only.");
   if (!identity) {
-    assert(exists(bridge), "Deploy the private identity bridge first.");
+    assert(exists(bridge ?? accounts), "Deploy the identity service first.");
     assert(!domains.some(d => d.hostname === hostname || d.service === site));
     await assert.rejects(resolve4(hostname), { code: "ENOTFOUND" }, "Expected an unused hostname.");
   }

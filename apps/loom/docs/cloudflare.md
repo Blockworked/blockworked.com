@@ -1,6 +1,9 @@
-# Blockloom Community canary
+# Loom on Cloudflare
 
-The public canary address is `https://loom.canary.blockworked.com`. Run commands from
+Production is `https://loom.blockworked.com`, deployed from `master`. See
+[Production](#production). The rest of this page covers canary first.
+
+The canary address is `https://loom.canary.blockworked.com`. Run commands from
 `apps/loom`. The standalone editor and local development configs have no canary
 bindings. No workflow deploys this directory on push. For routine canary
 updates, run `./scripts/deploy.mjs deploy canary loom` from the repository root
@@ -76,11 +79,11 @@ npm --prefix ../community ci
 npm --prefix ../community run pretest
 npm ci
 npm run build
-node scripts/cloudflare.mjs check-assets
+node scripts/cloudflare.mjs canary check-assets
 npm test
 wrangler deploy --dry-run -c wrangler.identity-canary.toml
 wrangler deploy --dry-run -c wrangler.canary.toml
-node scripts/cloudflare.mjs check
+node scripts/cloudflare.mjs canary check
 wrangler d1 migrations list blockloom-projects-canary --remote -c wrangler.canary.toml
 ```
 
@@ -119,9 +122,9 @@ or origin. Wrangler can override conflicting records without prompting in a
 noninteractive deployment. These commands deliberately refuse an existing Worker.
 
 ```sh
-node scripts/cloudflare.mjs create-identity
-node scripts/cloudflare.mjs create-site
-node scripts/cloudflare.mjs check
+node scripts/cloudflare.mjs canary create-identity
+node scripts/cloudflare.mjs canary create-site
+node scripts/cloudflare.mjs canary check
 ```
 
 After DNS and certificate issuance, test HTTPS on the exact hostname without
@@ -150,10 +153,47 @@ Frames are capped at 1 MiB and 60 per second per peer. Rooms end after 30
 minutes idle, 12 hours, or when the host ends sharing. Rooms store hashed
 account IDs and project contents, so treat invite links as sensitive.
 
-## Production remains separate
+## Production
 
-The eventual `loom.blockworked.com` host needs its own route review, service,
-D1, private R2, account origin and explicit authorization. Do not repoint this
-canary or copy test data. Resolve moderation and account lifecycle coverage,
-storage quotas, request limits and isolation for untrusted project execution
-before opening production.
+| Purpose | Production resource |
+| --- | --- |
+| HTTP and static assets | `blockloom-community`, configured by `wrangler.production.toml` |
+| Project metadata | D1 `blockloom-projects`, binding `DB` |
+| Private project bytes and players | R2 `blockloom-projects`, binding `PROJECTS` |
+| Account RPC | `blockwork-library#LoomIdentity`, binding `ACCOUNT` |
+| Sign-in UI | `https://community.blockworked.com` |
+
+Production shares nothing with canary: accounts, projects and rate limits are
+separate, and canary projects are not copied over. There is no identity bridge.
+Community exports the RPC and names this host in `LOOM_URL`, so deploy Community
+before Loom. Desktop publishing is on. Connected agents and browser AI are off.
+
+First deployment, from a clean `master`:
+
+```sh
+wrangler d1 create blockloom-projects --update-config=false
+wrangler r2 bucket create blockloom-projects --update-config=false
+# Put the returned database UUID in wrangler.production.toml and land it on master.
+node scripts/cloudflare.mjs production check
+wrangler d1 migrations apply blockloom-projects --remote -c wrangler.production.toml
+npm run build
+node scripts/cloudflare.mjs production create-site
+```
+
+Then install a player, or starters and playable builds will not run: stage a
+trusted release with `scripts/stage-engine.mjs` and put its objects under
+`engines/` in the production bucket, then write `engines/current.json`
+(see [Registering a player](hosted-games.md#registering-a-player)). Blockloom's
+release job registers players on canary only.
+
+After that, `./scripts/deploy.mjs deploy prod loom` from the repository root
+handles updates.
+
+Games go public as soon as their creator publishes. An admin can take one down.
+An account can hold 50 projects of up to 128 MiB each. Before announcing the
+site, settle:
+
+- a way for visitors to report a game;
+- a total storage cap and request limits on uploads and publishing;
+- what happens to projects when an account is deleted;
+- privacy and terms text covering hosted games, rooms and saved projects.

@@ -1,10 +1,11 @@
 # Blockloom on the web
 
-[Blockloom Community canary](https://loom.canary.blockworked.com/) combines
+[Loom](https://loom.blockworked.com/) combines
 the catalog, account projects, the GPUI Code editor and an editable 2D or 3D
 Game View. See [Cloudflare setup](docs/cloudflare.md) for deployment details.
-Production `loom.blockworked.com` is reserved for later.
-See [Connected agents](docs/connected-agents.md) for the canary proposal experiment.
+Production runs from `master`. `loom.canary.blockworked.com` runs from `dev` with
+its own accounts and projects, and also carries browser AI and the
+[connected agents](docs/connected-agents.md) experiment.
 
 ## Playable builds from Blockloom
 
@@ -13,7 +14,7 @@ player, scene downloads and desktop publishing. This format requires a
 registered player. The Studio import and editing instructions below apply
 to editable projects.
 
-## Using the canary
+## Using Loom
 
 - Select a project card in Discover or My projects to open its play page.
   Fullscreen keeps the same game session running. Edit opens Studio on
@@ -21,7 +22,7 @@ to editable projects.
   Discover always loads the original.
   Create lets guests open separate 2D and 3D browser drafts. Download a copy before
   clearing site data.
-- Sign in on Community canary, then return to Loom. If the tab still shows
+- Sign in on Community, then return to Loom. If the tab still shows
   Sign in, reload. Use My projects to upload a web export, or open a local
   draft and explicitly choose Save to account. Account drafts use Save.
   A newer server revision prevents stale writes. Download before reloading
@@ -185,18 +186,18 @@ Bake morph targets and cubic curves before exporting. OBJ carries triangle
 geometry and vertex colors. External materials and textures are omitted.
 
 Choose **Create**, then **Scene** and **3D**, or open the
-[local 3D draft](https://loom.canary.blockworked.com/studio?mode=3d).
+[local 3D draft](https://loom.blockworked.com/studio?mode=3d).
 The template uses metres, positive Y up and forward along negative Z.
 The actor tree adds boxes, spheres, capsules and finite ground planes.
 
 Choose **Edit** on any starter to open a separate copy with its blocks.
-Try [Air hockey](https://loom.canary.blockworked.com/?example=air-hockey)
-or [Newton’s cradle](https://loom.canary.blockworked.com/?example=cradle)
-to see traced reflections. [Henhouse](https://loom.canary.blockworked.com/?example=henhouse)
+Try [Air hockey](https://loom.blockworked.com/?example=air-hockey)
+or [Newton’s cradle](https://loom.blockworked.com/?example=cradle)
+to see traced reflections. [Henhouse](https://loom.blockworked.com/?example=henhouse)
 uses a voxel world and a character motor. Press L for headlights in
-[Crossing](https://loom.canary.blockworked.com/?example=crossing).
-[Desk fan](https://loom.canary.blockworked.com/?example=workshop) uses a
-motorized hinge. [Marble run](https://loom.canary.blockworked.com/?example=marble-run)
+[Crossing](https://loom.blockworked.com/?example=crossing).
+[Desk fan](https://loom.blockworked.com/?example=workshop) uses a
+motorized hinge. [Marble run](https://loom.blockworked.com/?example=marble-run)
 uses physics and gate triggers.
 
 ### Game controls
@@ -355,8 +356,8 @@ install native libraries, fetch plugins or execute uploaded plugin code.
 
 ## Online Penalty kicks
 
-Open [Penalty kicks](https://loom.canary.blockworked.com/?example=penalty-kicks)
-and choose Play online. Sign in with a Blockworked canary account, then
+Open [Penalty kicks](https://loom.blockworked.com/?example=penalty-kicks)
+and choose Play online. Sign in with a Blockworked account, then
 copy the invite link. A friend with a different account opens it and chooses
 Join room. The host shoots and the guest plays goal. Use the left and right
 arrows or the onscreen controls. Space kicks. After five shots both players

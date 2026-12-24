@@ -1,0 +1,58 @@
+# Production Loom, deployed from master. See docs/cloudflare.md before deploying.
+name = "blockloom-community"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "loom.blockworked.com", custom_domain = true }]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+# Connected agents and browser AI stay on canary (docs/ai-policy.md).
+[vars]
+LOOM_DESKTOP_PUBLISH = "1"
+COMMUNITY_URL = "https://community.blockworked.com"
+SITE_URL = "https://loom.blockworked.com"
+
+[[services]]
+binding = "ACCOUNT"
+service = "blockwork-library"
+entrypoint = "LoomIdentity"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "blockloom-projects"
+# Set by the first provisioning; check refuses to run without it.
+database_id = "not-provisioned"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "PROJECTS"
+bucket_name = "blockloom-projects"
+
+[triggers]
+crons = ["23 3 * * *"]
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "PenaltyRoom"
+
+[[durable_objects.bindings]]
+name = "EDITS"
+class_name = "EditRoom"
+
+[[migrations]]
+tag = "v1-penalty-rooms"
+new_sqlite_classes = ["PenaltyRoom"]
+
+[[migrations]]
+tag = "v2-edit-rooms"
+new_sqlite_classes = ["EditRoom"]
+
+[[ratelimits]]
+name = "ROOM_LIMIT"
+namespace_id = "31415930"
+simple = { limit = 12, period = 60 }

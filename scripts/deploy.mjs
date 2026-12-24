@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// One deploy path for the product site, Community Worker and Loom canary.
+// One deploy path for the product site, Community Worker and Loom.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -45,9 +45,23 @@ const APPS = {
     dir: "apps/loom",
     urls: {
       canary: "https://loom.canary.blockworked.com",
+      prod: "https://loom.blockworked.com",
     },
     deploy: {
-      canary: { local: true },
+      canary: {
+        local: true,
+        stage: "canary",
+        config: "wrangler.canary.toml",
+        identity: "wrangler.identity-canary.toml",
+        database: "blockloom-projects-canary",
+      },
+      // Production Community exports the identity RPC itself.
+      prod: {
+        local: true,
+        stage: "production",
+        config: "wrangler.production.toml",
+        database: "blockloom-projects",
+      },
     },
   },
 };
@@ -336,7 +350,7 @@ function checkApps(apps) {
       ensureLoomPrerequisites();
       run("npm", ["run", "pretest"], { cwd: join(ROOT, APPS.community.dir) });
       run("npm", ["run", "build"], { cwd: dir });
-      run("node", ["scripts/cloudflare.mjs", "check-assets"], { cwd: dir });
+      run("node", ["scripts/cloudflare.mjs", "canary", "check-assets"], { cwd: dir });
       run("npm", ["test"], { cwd: dir, env: wranglerEnv() });
     }
     say(`${APPS[app].label} checks passed.`);
@@ -347,7 +361,7 @@ function checkLoomDirty(allowDirty) {
   const changes = [...appChanges("loom"), ...blockloomChanges()];
   if (changes.length === 0) return false;
   if (allowDirty) {
-    say("Warning: Loom canary will include uncommitted changes in:");
+    say("Warning: Loom will include uncommitted changes in:");
     for (const file of changes.slice(0, 12)) say(`  ${file}`);
     if (changes.length > 12) say(`  ...and ${changes.length - 12} more`);
     return true;
@@ -369,8 +383,8 @@ Usage:
 Options:
   --push          Push the local dev/master branch if it is ahead of origin
   -y, --yes       Skip the confirmation prompt
-  --allow-dirty   Let a local Loom canary deploy include uncommitted files
-  --skip-tests    Skip Loom unit tests during a local Loom canary deploy
+  --allow-dirty   Let a local Loom deploy include uncommitted files
+  --skip-tests    Skip Loom unit tests during a local Loom deploy
   -h, --help      Show this help
 
 Examples:
@@ -378,10 +392,11 @@ Examples:
   ./scripts/deploy.mjs deploy canary website community
   ./scripts/deploy.mjs deploy canary --push
   ./scripts/deploy.mjs deploy prod website community
+  ./scripts/deploy.mjs deploy prod loom
 
 Branches:
   canary uses dev
-  prod uses master (website and community only)`);
+  prod uses master`);
 }
 
 function stripOptions(argv) {
@@ -650,36 +665,32 @@ async function watchRun(app, runInfo) {
   }
 }
 
-function deployLoomLocally() {
+function deployLoomLocally(targetName) {
+  const { stage, config, identity, database } = APPS.loom.deploy[targetName];
+  const label = TARGETS[targetName].label;
   const loomDir = join(ROOT, APPS.loom.dir);
   const communityDir = join(ROOT, APPS.community.dir);
   const env = wranglerEnv();
-  say("\nLoom: local canary deploy");
+  const configs = [identity, config].filter(Boolean);
+  say(`\nLoom: local ${label.toLowerCase()} deploy`);
   ensureLoomDependencies();
   ensureLoomPrerequisites();
   run("npm", ["run", "build"], { cwd: loomDir, env });
-  run("node", ["scripts/cloudflare.mjs", "check-assets"], { cwd: loomDir, env });
-  run("node", ["scripts/cloudflare.mjs", "check"], { cwd: loomDir, env });
+  run("node", ["scripts/cloudflare.mjs", stage, "check-assets"], { cwd: loomDir, env });
+  run("node", ["scripts/cloudflare.mjs", stage, "check"], { cwd: loomDir, env });
   if (!OPTIONS.skipTests) {
     run("npm", ["run", "pretest"], { cwd: communityDir, env });
     run("npm", ["test"], { cwd: loomDir, env });
   }
-  run("wrangler", ["deploy", "--dry-run", "-c", "wrangler.identity-canary.toml"], { cwd: loomDir, env });
-  run("wrangler", ["deploy", "--dry-run", "-c", "wrangler.canary.toml"], { cwd: loomDir, env });
+  for (const file of configs) run("wrangler", ["deploy", "--dry-run", "-c", file], { cwd: loomDir, env });
   say("\nLoom: pending D1 migrations");
-  run(
-    "wrangler",
-    ["d1", "migrations", "list", "blockloom-projects-canary", "--remote", "-c", "wrangler.canary.toml"],
-    { cwd: loomDir, env },
-  );
-  run(
-    "wrangler",
-    ["d1", "migrations", "apply", "blockloom-projects-canary", "--remote", "-c", "wrangler.canary.toml"],
-    { cwd: loomDir, env: { ...env, CI: "1" } },
-  );
-  run("wrangler", ["deploy", "-c", "wrangler.identity-canary.toml"], { cwd: loomDir, env });
-  run("wrangler", ["deploy", "-c", "wrangler.canary.toml"], { cwd: loomDir, env });
-  say(`Loom canary deployed: ${APPS.loom.urls.canary}`);
+  run("wrangler", ["d1", "migrations", "list", database, "--remote", "-c", config], { cwd: loomDir, env });
+  run("wrangler", ["d1", "migrations", "apply", database, "--remote", "-c", config], {
+    cwd: loomDir,
+    env: { ...env, CI: "1" },
+  });
+  for (const file of configs) run("wrangler", ["deploy", "-c", file], { cwd: loomDir, env });
+  say(`Loom ${label.toLowerCase()} deployed: ${APPS.loom.urls[targetName]}`);
 }
 
 async function deploy(targetName, requestedApps) {
@@ -800,7 +811,7 @@ async function deploy(targetName, requestedApps) {
   }
 
   if (apps.includes("loom")) {
-    deployLoomLocally();
+    deployLoomLocally(targetName);
   }
 
   say("\nDone.");

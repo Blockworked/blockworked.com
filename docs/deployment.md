@@ -2,7 +2,7 @@
 
 Use one command from the repository root. The script shows what will deploy,
 checks the branch and tool state, and then either triggers the existing GitHub
-Actions workflow or runs the local Loom canary deploy.
+Actions workflow or runs the local Loom deploy.
 
 ```sh
 ./scripts/deploy.mjs status
@@ -18,12 +18,13 @@ Actions workflow or runs the local Loom canary deploy.
 | --- | --- | --- |
 | Website | `https://canary.blockworked.com` through the `Website canary` workflow (Cloudflare static assets) | `https://blockworked.com` through the `Website` workflow (GitHub Pages and the Qt/Wasm build) |
 | Community | `https://community.canary.blockworked.com` through the `Community canary` workflow | `https://community.blockworked.com`, with support and translate on the same Worker, through the `Community deploy` workflow |
-| Loom | `https://loom.canary.blockworked.com` through a local build and Wrangler deploy | Not configured |
+| Loom | `https://loom.canary.blockworked.com` through a local build and Wrangler deploy | `https://loom.blockworked.com` through the same local build and deploy |
 
 GitHub Actions already deploys on pushes to `dev` (canary) and `master`
 (production) when the app paths change. The script reuses a run started by the
 push, an active run, or dispatches the workflow by hand when needed. Loom has
-no deploy workflow, so its canary deploy runs from the local checkout.
+no deploy workflow, so both of its deploys run from the local checkout. The first
+production deploy needs the [provisioning steps](../apps/loom/docs/cloudflare.md#production).
 
 ## Commands
 
@@ -42,11 +43,11 @@ Options:
 
 - `--push`: push the local `dev` or `master` branch when it is ahead of origin.
 - `-y`, `--yes`: skip the confirmation prompt.
-- `--allow-dirty`: let a local Loom canary deploy include uncommitted files in
+- `--allow-dirty`: let a local Loom deploy include uncommitted files in
   `apps/loom` or the sibling `Blockloom` checkout. Workflow deploys still
   refuse uncommitted files in the app directory because those files are not in
   the pushed branch.
-- `--skip-tests`: skip Loom unit tests during the local Loom canary deploy.
+- `--skip-tests`: skip Loom unit tests during the local Loom deploy.
 
 ## Branch and safety rules
 
@@ -62,15 +63,15 @@ Options:
   the release on `master`, push it, then run `deploy prod`. `plan prod` and
   `status` show when the two branches have diverged.
 - Prepare [Community data](../apps/community/docs/development.md#deploying) locally before deployment.
-  Loom lists and applies its canary D1 migrations before deploying the identity
-  bridge and site Worker.
+  Loom lists and applies its D1 migrations before deploying the site Worker, and
+  on canary the identity bridge first.
 - The Website production workflow builds the Qt/Wasm editor from
   `apps/website/qt-demo/sources.env`; editor changes reach the site by moving
   `BLOCKWORK_REV` there.
 
 ## Loom prerequisites
 
-Loom's canary deploy needs:
+Loom's deploys need:
 
 - the `Blockloom` checkout next to `blockworked.com`;
 - `wasm-bindgen-cli` 0.2.128;
