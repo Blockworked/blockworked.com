@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash, randomBytes } from "node:crypto";
 import { local } from "../scripts/local.js";
+import { enabled } from "../src/desktop.js";
 
 test("desktop consent, owner permissions, rotation and account revocation", async (t) => {
   const { origin, mf, sessions, users, db, close } = await local(0, {
@@ -180,6 +181,23 @@ test("desktop consent, owner permissions, rotation and account revocation", asyn
   await users.prepare("UPDATE users SET auth_version=auth_version+1 WHERE id='local:creator'").run();
   await request(api, 401, bearer(last));
   await token(refresh(last), 400);
+});
+
+test("desktop publishing needs its flag and an exact Loom host", () => {
+  const on = (site, origin = site, flag = "1") =>
+    enabled({ SITE_URL: site, LOOM_DESKTOP_PUBLISH: flag }, new URL(origin + "/token"));
+  const production = "https://loom.blockworked.com";
+  const canary = "https://loom.canary.blockworked.com";
+  assert.ok(on(production) && on(canary));
+  for (const args of [
+    [production, production, null],
+    [production, canary],
+    [canary, production],
+    ["http://loom.blockworked.com"],
+    [production + ":8443"],
+    ["https://loom.blockworked.com.example"],
+  ])
+    assert.ok(!on(...args), args.join(" "));
 });
 
 test("desktop endpoints are disabled by default", async (t) => {

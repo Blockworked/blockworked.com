@@ -30,6 +30,8 @@ AUTH_FROM = "noreply@blockworked.com"
 SITE_URL = "https://community.blockworked.com"
 # The main site, which the top nav shared with it links to (src/site-nav.ts).
 MAIN_SITE_URL = "https://blockworked.com"
+# Loom signs in through this Worker's LoomIdentity (apps/loom/wrangler.production.toml).
+LOOM_URL = "https://loom.blockworked.com"
 LIBRARY_NAME = "Blockwork community blocks"
 # Account ids allowed to review, like "github:123", comma-separated.
 ADMINS = "github:39657565"

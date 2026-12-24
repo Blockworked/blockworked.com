@@ -1,9 +1,10 @@
 # Blockloom desktop sign-in
 
-Loom canary accepts desktop publishing only with `LOOM_DESKTOP_PUBLISH=1`.
+Production Loom and canary accept desktop publishing only with `LOOM_DESKTOP_PUBLISH=1`.
 Local tests enable the same code with `local(0, { desktopPublish: true })`.
-The production host is excluded. The Worker needs migration 0005 and the
-private LoomIdentity bridge with its read-only desktopAccount method.
+No other public host can turn it on. The Worker needs migration 0005 and
+Community's LoomIdentity RPC with its read-only desktopAccount method. Canary
+reaches it through a private bridge.
 The local harness builds that bridge and Community against the same disposable
 account database. It blocks outbound Worker traffic.
 
@@ -32,7 +33,7 @@ Browser writes retain their origin and CSRF checks. Review, withdrawal, draft
 deletion, rooms and agent operations are outside the grant.
 
 Sign out posts the refresh token to `/revoke` and forgets local credentials
-even if offline. Open `/connections` in Loom canary to revoke a lost device.
+even if offline. Open `/connections` in Loom to revoke a lost device.
 Closing the editor or signing out of a single browser leaves the server grant
 in place until revoked or expired. Account-wide sign-out and security changes
 invalidate grants through Community's auth_version. Access and refresh also
@@ -53,5 +54,5 @@ node --test test/agents.test.js test/worker.test.js
 
 The browser test uses disposable Chromium and a temporary loopback listener.
 It does not launch the native editor or contact deployed services. Before a
-wider rollout, test platform browser launch and firewall behavior, review
-rate limits, and choose a distinct production issuer and callback.
+wider rollout, test platform browser launch and firewall behavior, and review
+rate limits. Each host is its own issuer, so canary sign-ins never work on production.

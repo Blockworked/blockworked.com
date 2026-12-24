@@ -16,7 +16,7 @@ import { AuthBusyError } from "./account-security.ts";
 import { destination, serviceLogin } from './service-login.ts';
 import { localAuth } from "./local-auth.ts";
 import { login, callback } from "./oauth.ts";
-import { currentUser, loomOrigin, safeNext, retireSharedCookie, isAdmin, logout, PROVIDERS, type Provider, type User } from "./auth.ts";
+import { adminRole, currentUser, isReservedName, loomOrigin, safeNext, retireSharedCookie, isAdmin, logout, PROVIDERS, type Provider, type User } from "./auth.ts";
 import { esc, loginPage, message, page } from "./pages.ts";
 import { authorPage, home, packCard, packPage, published, sourcePage, type VersionRow } from "./browse.ts";
 import { deleteComment, postComment } from "./comments.ts";
@@ -110,6 +110,14 @@ export class LoomIdentity extends WorkerEntrypoint<Env> {
     if (!loomOrigin(this.env.LOOM_URL) || typeof id !== "string" || !Number.isSafeInteger(version)) return false;
     return !!await this.env.DB.prepare(`SELECT 1 FROM users WHERE id=? AND auth_version=?
       AND banned=0 AND deactivated_at=0 AND deleted_at=0`).bind(id,version).first();
+  }
+
+  async desktopAccount(id: string): Promise<{ name: string; version: number } | null> {
+    if (!loomOrigin(this.env.LOOM_URL) || typeof id !== "string") return null;
+    const user = await this.env.DB.prepare(`SELECT id,name,avatar,banned,auth_version FROM users
+      WHERE id=? AND banned=0 AND deactivated_at=0 AND deleted_at=0`).bind(id).first<User & { auth_version: number }>();
+    if (!user || (isReservedName(user.name) && !adminRole(this.env, user))) return null;
+    return { name: user.name, version: user.auth_version };
   }
 
   async exchange(req: Request): Promise<Response> {

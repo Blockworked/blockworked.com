@@ -1,6 +1,7 @@
 import { digest } from "./media-store.js";
 import { form } from "./agents.js";
 
+const hosts = ["https://loom.blockworked.com", "https://loom.canary.blockworked.com"];
 const client = "loom-desktop";
 const scope = "loom:drafts loom:submissions";
 const secret = /^[A-Za-z0-9_-]{43}$/;
@@ -13,7 +14,7 @@ const clock = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
 function eligible(env, url) {
   return (
     url.origin === env.SITE_URL &&
-    (url.origin === "https://loom.canary.blockworked.com" ||
+    (hosts.includes(url.origin) ||
       url.hostname === "127.0.0.1" ||
       url.hostname === "localhost")
   );
@@ -140,7 +141,7 @@ async function consent(req, env, url, { identity, fail, headers, missing }) {
     const date = (ms) => new Date(ms).toISOString();
     return page(
       headers,
-      "Loom canary connections",
+      "Loom connections",
       `<p>Signed in as ${escape(user.name)}</p>` +
         (results
           .map(
@@ -154,7 +155,7 @@ async function consent(req, env, url, { identity, fail, headers, missing }) {
   if (!post)
     return page(
       headers,
-      "Connect Blockloom to Loom canary?",
+      "Connect Blockloom to Loom?",
       `
     <p>Signed in as ${escape(user.name)}. Device name supplied by the app: ${escape(p.label)}.</p>
     <p>Only allow this if you started sign-in on this computer. Blockloom can read, create and update your drafts and upload media.
