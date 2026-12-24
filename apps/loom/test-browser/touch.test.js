@@ -27,7 +27,7 @@ test("Two browser contacts drive native touch blocks in Game, Devices and the is
   const stage = page.locator(".game-stage");
   const value = (target, pattern) => target.locator("span").filter({ hasText: pattern }).first().waitFor();
   await value(stage, /^0\/0\/0\/0$/);
-  const canvas = stage.locator("canvas");
+  const canvas = stage.locator("canvas[tabindex]");
   const point = await points(canvas);
   const left = point(8, 0.3, 0.3),
     right = point(13, 0.7, 0.7);
@@ -48,7 +48,7 @@ test("Two browser contacts drive native touch blocks in Game, Devices and the is
   const device = page.locator(".device-panel");
   await device.getByRole("button", { name: "Play", exact: true }).click();
   await value(device, /^0\/0\/0\/0$/);
-  const devPoint = await points(device.locator("canvas"));
+  const devPoint = await points(device.locator("canvas[tabindex]"));
   await send("touchStart", devPoint(1, 0.25, 0.5));
   await value(device, /^1\/-\d+\/-?\d+\/0$/);
   await send("touchCancel");
@@ -66,7 +66,7 @@ test("Two browser contacts drive native touch blocks in Game, Devices and the is
   }, shared);
   const guest = page.locator("#touch-test");
   await value(guest, /^0\/0\/0\/0$/);
-  const ground = await points(guest.locator("canvas"));
+  const ground = await points(guest.locator("canvas[tabindex]"));
   await send("touchStart", ground(4, 0.5, 0.5));
   await value(guest, /^1\/-?0\/-?0\/0$/);
   await send("touchStart", ground(4, 0.5, 0.5), ground(12, 0.75, 0.5));
@@ -88,7 +88,7 @@ test("Two-finger navigation moves the editor view and preserves single-finger ac
     await page.goto(origin + "/studio?view=game&mode=" + mode);
     await ready();
     const initial = await read();
-    const canvas = page.locator(".game-stage canvas");
+    const canvas = page.locator(".game-stage canvas[tabindex]");
     await canvas.waitFor();
     await page.getByRole("button", { name: "Reset view", exact: true }).click();
     const { x, y, width, height } = await canvas.boundingBox();

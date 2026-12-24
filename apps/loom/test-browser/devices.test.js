@@ -41,7 +41,7 @@ test("Devices previews the current unsaved scene at different sizes without edit
   const read = () => page.evaluate((key) => localStorage.getItem(key), key);
   await page.goto(site.origin + "/studio?view=devices");
   const root = page.locator("#devices .device-panel");
-  const canvas = root.locator("canvas");
+  const canvas = root.locator("canvas[tabindex]");
   const button = (name) => root.getByRole("button", { name });
   const bubble = root.locator(".game-bubbles span");
   await root.getByText(hardware ? "WebGPU" : "WebGL2", { exact: true }).waitFor();

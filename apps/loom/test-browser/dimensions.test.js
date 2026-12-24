@@ -58,7 +58,7 @@ test("Mixed scene creation, undo during GPU startup, GLB editing and reopening k
   await click("Devices");
   await devices.waitFor();
   await devices.locator(".device-framing").waitFor({ state: "hidden" });
-  assert.equal(await devices.locator("canvas").count(), 1);
+  assert.equal(await devices.locator("canvas[tabindex]").count(), 1);
   await click("Game");
   await depth.fill("2");
   await depth.press("Enter");
@@ -74,7 +74,7 @@ test("Mixed scene creation, undo during GPU startup, GLB editing and reopening k
   await openScene(page, click, flat.id);
   await layer.waitFor();
   assert.ok(await original.evaluate((c) => c.isConnected));
-  assert.equal(await page.locator(".game-stage canvas").count(), 1);
+  assert.equal(await page.locator(".game-stage canvas[tabindex]").count(), 1);
   const mixed = await read();
   validateProject(mixed, { publish: true });
   assert.equal(mixed.world.mode, "TwoD");
@@ -127,7 +127,7 @@ test("Studio follows Switch scene blocks in both directions and restores the edi
   }, project);
   await page.reload();
   await ready();
-  const canvas = page.locator(".game-stage canvas");
+  const canvas = page.locator(".game-stage canvas[tabindex]");
   const original = await canvas.elementHandle();
   async function check(name, key) {
     if (key) await page.keyboard.press(key, { delay: 250 });

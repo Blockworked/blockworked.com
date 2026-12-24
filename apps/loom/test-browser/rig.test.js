@@ -55,7 +55,7 @@ test("Skeleton import, pose scrub, blend points and save round trip render in Ga
   await ready();
   assert.deepEqual(await read(), project);
   await click("Play");
-  const view = page.locator(".game-stage canvas");
+  const view = page.locator(".game-stage canvas[tabindex]");
   const centers = [];
   for (let i = 0; i < 12; i++) {
     const { data, width, channels } = decode(await view.screenshot());

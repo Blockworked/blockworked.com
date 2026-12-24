@@ -64,7 +64,7 @@ test("Game edits, GPUI script, VM playback and reload share a single draft", asy
   });
   const draft = () => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), key);
   const game = page.locator(".game-view");
-  const canvas = game.locator("canvas");
+  const canvas = game.locator("canvas[tabindex]");
   const tool = (name) =>
     name === "undo-2"
       ? page.getByRole("button", { name: "Undo", exact: true })

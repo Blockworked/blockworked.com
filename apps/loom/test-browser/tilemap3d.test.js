@@ -35,7 +35,7 @@ test("Paint a 3D floor and wall through the game camera, then open the published
   const map = (p) => actor(p).components.find((c) => c.component === "Look").visual.tilemap;
   const orientation = panel.getByLabel("Orientation");
   assert.equal(await orientation.inputValue(), "Floor");
-  const canvas = page.locator(".game-stage canvas");
+  const canvas = page.locator(".game-stage canvas[tabindex]");
   await panel.getByLabel("Solid map").check();
   await click("Tile 2");
   const brush = panel.getByLabel("Brush", { exact: true });
@@ -83,8 +83,8 @@ test("Paint a 3D floor and wall through the game camera, then open the published
   const href = await page.getByRole("link", { name: "Share", exact: true }).getAttribute("href");
   await page.context().clearCookies();
   await page.goto(origin + href);
-  const share = new URL(page.url()).searchParams.get("share");
-  const cover = await page.request.get(origin + "/preview/share/" + share + ".png");
+  const game = new URL(page.url()).searchParams.get("game");
+  const cover = await page.request.get(origin + "/preview/game/" + game + ".png");
   assert.equal(cover.status(), 200);
   assert.equal(decode(await cover.body()).width, 960);
   await click("Play");

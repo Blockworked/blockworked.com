@@ -49,7 +49,7 @@ test("shared project plays in an opaque worker without access to viewer data", a
   }, project);
   const target = page.locator("#shared-test");
   const gpu = await target
-    .locator("canvas")
+    .locator("canvas[tabindex]")
     .evaluate((c) => c.getContext("webgpu")?.getConfiguration().format);
   if (hardware) {
     assert.equal(gpu, await page.evaluate(() => navigator.gpu.getPreferredCanvasFormat()));

@@ -47,7 +47,7 @@ test("Scenes, gradient sky, wind, post processing and fog survive GPUI edits, un
     await input(key).fill(value);
     await input(key).press("Enter");
   };
-  const canvas = p.locator(".game-stage canvas");
+  const canvas = p.locator(".game-stage canvas[tabindex]");
   await p.getByText(process.env.LOOM_3D_WEBGPU ? "WebGPU" : "WebGL2", { exact: true }).waitFor();
   const before = await canvas.screenshot();
   await input("sky.kind").selectOption("Gradient");

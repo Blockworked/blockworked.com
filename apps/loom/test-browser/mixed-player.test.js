@@ -59,7 +59,7 @@ test("Devices and the isolated player switch dimension both ways without losing 
     if (key) await page.keyboard.down(key);
     await root.getByText(title, { exact: true }).waitFor();
     if (key) await page.keyboard.up(key);
-    const canvas = root.locator("canvas");
+    const canvas = root.locator("canvas[tabindex]");
     assert.equal(await canvas.count(), 1);
     assert.ok(await canvas.evaluate((c) => c === document.activeElement));
     return canvas.screenshot();

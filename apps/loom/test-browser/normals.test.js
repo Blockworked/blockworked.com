@@ -49,7 +49,7 @@ test("Preview a normal, relight it, bake once and apply it to the 3D game view",
   const baked = await read();
   assert.equal(applied(baked), "");
   assert.equal(Object.keys(library(baked)).length, 2);
-  const game = page.locator(".game-stage canvas");
+  const game = page.locator(".game-stage canvas[tabindex]");
   const original = await screenshot(game);
   await click("Use as normal texture");
   const after = await read();
