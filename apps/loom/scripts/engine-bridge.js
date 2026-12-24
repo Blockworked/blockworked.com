@@ -43,23 +43,6 @@ window.addEventListener("message", function open(event) {
       await window.blockloomStarted;
       const canvas = document.getElementById("blockloom-canvas");
       canvas.focus();
-      const named = new Map(
-        Object.entries({
-          Space: " ",
-          ShiftLeft: "Shift",
-          ControlLeft: "Control",
-          AltLeft: "Alt",
-          ...Object.fromEntries(
-            ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter", "Escape", "Tab", "Backspace"].map(
-              (code) => [code, code],
-            ),
-          ),
-        }),
-      );
-      const keyFor = (code) =>
-        typeof code !== "string"
-          ? undefined
-          : (/^(?:Key([A-Z])|Digit(\d))$/.exec(code)?.slice(1).find(Boolean)?.toLowerCase() ?? named.get(code));
       channel.onmessage = ({ data, ports }) => {
         if (data === "thumbnail" && ports.length === 1) {
           captureFrame(canvas).then(
@@ -75,19 +58,8 @@ window.addEventListener("message", function open(event) {
             if (document.hasFocus() && document.activeElement === document.body) canvas.focus();
           });
         }
-        if (data?.pointer || typeof data?.captured === "boolean") return window.hostedInput(data);
-        const key = keyFor(data?.code);
-        if (!key || typeof data.down !== "boolean") return;
-        if (data.down) canvas.focus();
-        canvas.dispatchEvent(
-          new KeyboardEvent(data.down ? "keydown" : "keyup", {
-            bubbles: true,
-            code: data.code,
-            key,
-          }),
-        );
+        if (data?.pointer || typeof data?.captured === "boolean") window.hostedInput(data);
       };
-      channel.postMessage("touch-keys");
       channel.postMessage("started");
     })
     .catch((e) => channel.postMessage({ problem: String(e) }));

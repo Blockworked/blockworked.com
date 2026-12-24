@@ -1,5 +1,6 @@
 import { measure } from "./media.js";
 import { readImage } from "./image-import.js";
+import { interfacePictures } from "./interface-pictures.js";
 import { projectBytes, totalArea } from "./limits.js";
 import { modePicker, modeLabel, sceneMode } from "./scenes.js";
 import { openScriptDraft } from "./script-draft.js";
@@ -99,6 +100,9 @@ export function inventory(project) {
       if (folder) folder.uses = (folder.uses ?? 0) + 1;
     }
   }
+  for (const id of interfacePictures(project)) reference(id, { label: "The game's screens" });
+  for (const action of project.settings.input.actions)
+    reference(action.touch_image, { label: "Touch button / " + action.name });
   const sounds = new Map([...entries.values()].filter((v) => v.audio).map((v) => [v.name, v.id]));
   const materials = new Map();
   for (const scene of project.scenes) {
@@ -874,6 +878,7 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
         jump.title = ref.label;
         jump.onclick = async () => {
           try {
+            if (!ref.asset && !ref.scene) return;
             if (ref.asset) return go(entries.get(ref.asset).folder ?? "", ref.asset);
             if (ref.scene !== getDraft().project.active_scene) scene({ action: "open", id: ref.scene });
             const next = getDraft();

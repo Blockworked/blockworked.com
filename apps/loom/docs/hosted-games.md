@@ -60,10 +60,10 @@ restores mouse capture if it was active and the browser allows it. Press
 Escape to release the mouse and click the game to capture it again. Move
 the pointer to the top edge or tap there to see fullscreen controls.
 
-On a phone, **Fullscreen** requests landscape when supported. Games with touch
-input can use it directly. With a compatible player, **Controls** adds an
-optional WASD stick and Q, E, F, Esc, Shift and Space keys. They send the same
-keys to every game. Games that need other keys may still need a keyboard.
+On a phone, **Fullscreen** requests landscape when supported. The player draws
+the touch controls itself: the game's own, plus a stick and buttons for the
+other keys and actions its blocks read. A player built before Blockloom had
+touch controls shows none, so those games need a new player release.
 
 Public game packs can stay in this browser across visits. Private preview
 packs stay in memory for the current page only. Each reuse needs an online
@@ -124,9 +124,7 @@ The editable project and download retain their original components and meshes.
 Desk fan and Henhouse use glTF copies of their embedded meshes. The shared
 Web player enables ray tracing for Air hockey and Newton's cradle by default.
 A catalog entry can set `player_world` to adjust its world for this player.
-Touch controls come from the keys and input actions the project's blocks read.
-Uploaded builds have no blocks here, so they get WASD and six common keys.
-Studio previews and online rooms keep their own controls.
+Touch controls come from the player, so the page adds none.
 Set `LOOM_TEST_RAY_BUILD` to a compatible WebGPU export and run
 `node --test test-browser/scene-rays.test.js` to check off-camera reflections.
 Run `node --test test-browser/example-player.test.js` with `LOOM_TEST_BUILD`
@@ -172,7 +170,10 @@ publisher, two revisions and browser withdrawal against a local server.
 
 For the saved-variable test, set `BLOCKLOOM_SHELL` to the absolute path of
 the matching desktop shell and `BLOCKLOOM_PLAYERS` to its staged players
-directory. Run `node --test test-browser/hosted-saves.test.js`. This exports a
+directory. `test-browser/hosted-touch.test.js` takes the same two and plays a
+game's touch controls on a phone-sized page. Set `LOOM_SOFTWARE_GPU=1` if
+headless Chromium leaves the game blank.
+Run `node --test test-browser/hosted-saves.test.js`. This exports a
 small game and checks progress across a real Chromium restart, updated and
 fixed links, worker and direct simulation, separate profiles, blocked
 storage and confirmed deletion.

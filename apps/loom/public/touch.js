@@ -6,6 +6,10 @@ export function hasOrbit(scene) {
   );
 }
 
+// Whether this device is one people touch, before anyone has.
+export const touchScreen = () => matchMedia("(pointer: coarse)").matches;
+
+// A finger turns the view through the core, which knows whose finger it is.
 export function gameTouches(canvas, signal, active, orbiting = () => false) {
   let pointer,
     dx = 0,
@@ -20,7 +24,7 @@ export function gameTouches(canvas, signal, active, orbiting = () => false) {
   // A held pointer lock turns the view with every mouse move, without a drag.
   const locked = () => canvas.ownerDocument?.pointerLockElement === canvas;
   on(canvas, "pointerdown", (e) => {
-    if (!active() || !orbiting() || !e.isPrimary || e.button !== 0 || locked()) return;
+    if (e.pointerType === "touch" || !active() || !orbiting() || !e.isPrimary || e.button !== 0 || locked()) return;
     pointer = e;
     canvas.setPointerCapture(e.pointerId);
   });

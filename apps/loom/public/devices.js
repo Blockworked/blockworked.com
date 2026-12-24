@@ -1,5 +1,5 @@
 import { copyProject } from "./media.js";
-import { interfaceLayer } from "./interface-paint.js";
+import { interfaceLayer, projectPictures } from "./interface-paint.js";
 import { icon } from "./icons.js";
 import { prepareViews } from "./playback.js";
 import { gameTouches, hasOrbit } from "./touch.js";
@@ -75,7 +75,11 @@ export async function mountDevices(container, { getDraft, startPreview }) {
   let project = getDraft().project;
   // The game's screens while it plays, as the player's UI core lays them out.
   let uiActs = [];
-  const ui = interfaceLayer(overlay, scene, (json) => uiActs.length < 32 && uiActs.push(json), events.signal);
+  // The actor clicked since the last step, and the finger that did it.
+  let clicked;
+  let pictures = projectPictures(project);
+  const act = (json) => uiActs.length < 32 && uiActs.push(json);
+  const ui = interfaceLayer(overlay, scene, act, events.signal, (id) => pictures(id));
   const views = await prepareViews(canvas, project, events.signal);
   const modeKey = views.items
     .map((item) => item.mode)
@@ -221,8 +225,14 @@ export async function mountDevices(container, { getDraft, startPreview }) {
           if (dt >= left) taps.delete(code);
           else taps.set(code, left - dt);
         }
-        runtime.touches(touches.sample(renderer, shown.center, shown.zoom), touches.orbit());
-        runtime.ui(ui.viewport(), ui.pointer(), uiActs.splice(0), ui.wheel(), ui.edits());
+        runtime.input({
+          ui,
+          acts: uiActs.splice(0),
+          clicked,
+          touches: touches.sample(renderer, shown.center, shown.zoom),
+          orbit: touches.orbit(),
+        });
+        clicked = undefined;
         const actors = runtime.step(dt, input);
         previous = time;
         current = { ...runtime.scene, actors };
@@ -263,6 +273,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     runtime = null;
     ui.clear();
     uiActs = [];
+    clicked = undefined;
     renderer.pluginMeshes?.([{ op: "clear" }]);
     if (renderedScene !== project.active_scene) {
       renderedScene = project.active_scene;
@@ -279,6 +290,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     controls();
     error.hidden = true;
     canvas.focus();
+    pictures = projectPictures(project);
     try {
       const preview = await startPreview(copyProject(project), views.tracing);
       if (generation !== current) return preview.destroy();
@@ -291,7 +303,8 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     }
   });
   on(scene, "click", (event) => {
-    if (event.target === canvas && runtime && renderer.pick) runtime.click(renderer.pick(event));
+    if (event.target === canvas && runtime && renderer.pick)
+      clicked = { actor: renderer.pick(event), finger: ui.clicker(event) };
   });
   on(scene, "keydown", (e) => {
     if (!running || e.altKey || e.metaKey || e.ctrlKey || e.key === "Tab") return;

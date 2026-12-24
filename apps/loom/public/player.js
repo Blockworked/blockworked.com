@@ -1,10 +1,10 @@
 import { assetFiles, measure, withinBudget } from "./media.js";
 import { mapSize } from "./sprites.js";
-import { gameTouches, hasOrbit } from "./touch.js";
+import { gameTouches, hasOrbit, touchScreen } from "./touch.js";
 import { gameAudio } from "./audio.js";
 import { padRumble, padSample } from "./gamepad.js";
 import { withLegacySkin, playbackScenes, prepareViews, sceneBounds } from "./playback.js";
-import { interfaceLayer } from "./interface-paint.js";
+import { interfaceLayer, projectPictures } from "./interface-paint.js";
 import { bubbleStyle, speechSheet } from "./speech.js";
 
 // A game's saved variables stay in this browser, every slot in one entry.
@@ -273,7 +273,7 @@ export function playerView(container, project, signal, fail, onClick) {
         canvas.style.touchAction = "none";
         item.touches = gameTouches(canvas, signal, () => !!previous, () => hasOrbit(previous));
         if (renderer.pick)
-          canvas.addEventListener("click", (event) => onClick(renderer.pick(event)), { signal });
+          canvas.addEventListener("click", (event) => onClick(renderer.pick(event), ui.clicker(event)), { signal });
       }
     }
     return views.tracing;
@@ -367,7 +367,7 @@ export function playerView(container, project, signal, fail, onClick) {
   const overlay = document.createElement("div");
   overlay.style.cssText = "position:absolute;inset:0;pointer-events:none";
   const acts = [];
-  const ui = interfaceLayer(overlay, root, (json) => acts.length < 32 && acts.push(json), signal);
+  const ui = interfaceLayer(overlay, root, (json) => acts.length < 32 && acts.push(json), signal, projectPictures(project));
   const chrome = document.createElement("div");
   chrome.style.cssText = "position:absolute;inset:0;pointer-events:none";
   for (const edge of ["top", "bottom", "inset"]) {
@@ -401,7 +401,8 @@ export async function playShared(container, project, signal, online, onFailure, 
   signal?.throwIfAborted();
   // Studio runs the scene being edited. Published and private play pages
   // start at the boot scene, even when another scene was last edited.
-  project=await withLegacySkin(project);
+  project = await withLegacySkin(project);
+  signal?.throwIfAborted();
   const pack = measure(project);
   withinBudget(pack);
   const source = JSON.stringify({ ...pack.manifest, active_scene: project.default_scene });
@@ -467,25 +468,26 @@ export async function playShared(container, project, signal, online, onFailure, 
   }
   const options = { signal: lifecycle.signal };
   let clicked;
-  const view = playerView(container, project, lifecycle.signal, fail, (id) => {
-    clicked = id;
+  const view = playerView(container, project, lifecycle.signal, fail, (actor, finger) => {
+    clicked = { actor, finger };
   });
   const { root, init, draw, sample } = view;
   const mouse = online ? null : mouseButtons(root, lifecycle.signal);
   function input(seconds) {
-    const actor = clicked;
+    const { actor, finger } = clicked ?? {};
     clicked = undefined;
     const touch = sample();
     const ui = {
       uiViewport: view.ui.viewport(),
       uiPointer: view.ui.pointer(),
+      uiFingers: view.ui.fingers(),
       uiActs: view.takeActs(),
       uiWheel: view.ui.wheel(),
       uiEdits: view.ui.edits(),
     };
     return online
-      ? { actor, seconds, touch, keys: online.keys(), guestKeys: online.guestKeys(), viewport: view.viewport(), ...ui }
-      : { actor, seconds, touch, orbit: view.orbit(), keys: [...keys], locked: held(), pad: JSON.stringify(padSample()), mouse: mouse.sample(), viewport: view.viewport(), ...ui };
+      ? { actor, finger, seconds, touch, keys: online.keys(), guestKeys: online.guestKeys(), viewport: view.viewport(), ...ui }
+      : { actor, finger, seconds, touch, orbit: view.orbit(), keys: [...keys], locked: held(), pad: JSON.stringify(padSample()), mouse: mouse.sample(), viewport: view.viewport(), ...ui };
   }
   // A stalled VM cannot queue work. Only one frame is allowed in flight.
   function tick(now) {
@@ -622,7 +624,7 @@ export async function playShared(container, project, signal, online, onFailure, 
         sandbox.contentWindow.postMessage({ glue, workerCode, bytes }, "*", [port2, bytes]);
         const files = assetFiles(project);
         port.postMessage(
-          { project: source, files, tracing, saves: saves.read(), ...input(1 / 60) },
+          { project: source, files, tracing, saves: saves.read(), touchScreen: touchScreen(), ...input(1 / 60) },
           files.map(([, bytes]) => bytes.buffer),
         );
       },

@@ -1,3 +1,4 @@
+import { replaceInterfacePicture } from "./interface-pictures.js";
 import { prefabScenes } from "./prefab.js";
 import { library, meshRecord } from "./model-data.js";
 
@@ -47,6 +48,9 @@ export function reimport(project, item, { id, data, model }) {
     (item.kind === "Model" && model)
   ))
     throw Error("Select a file of the same type.");
+  replaceInterfacePicture(project, item.id, id);
+  for (const action of project.settings.input.actions)
+    if (action.touch_image === item.id) action.touch_image = id;
   if (model) {
     project.plugin_resources.find((r) => r.type_id === meshRecord.type_id).payload[id] = model;
     data.scale = item.scale;

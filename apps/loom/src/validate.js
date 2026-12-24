@@ -732,7 +732,7 @@ function components(owner, threeD, scene) {
 const screenKeys =
   "version nodes theme tokens classes stylesheets scale reference_size safe_area components animations inputs";
 const nodeKeys =
-  "name widget place spacing style class fx transition tooltip world_actor bindings actions variants page instance_of instance legacy access children";
+  "name widget place spacing style class fx transition tooltip world_actor bindings actions variants page instance_of instance legacy access touch children";
 const interfaceMessage = "Invalid interface: export a fresh copy from Blockloom";
 // A packed interface file: a game names its screens and stylesheets by file
 // name, and the file travels in the Library.
@@ -758,6 +758,16 @@ function spokenAs(access) {
   );
   check(role === undefined || spokenRoles.includes(role), interfaceMessage);
 }
+// A widget that is one of the game's own touch controls.
+function touchControl(touch) {
+  object(touch, "", "control action left right up down touch_only");
+  const { control = "None", touch_only = false, ...actions } = touch;
+  check(["None", "Hold", "Stick"].includes(control) && typeof touch_only === "boolean", interfaceMessage);
+  check(
+    Object.values(actions).every((name) => typeof name === "string" && [...name].length <= 64),
+    "Invalid touch control: pick its input actions again in Blockloom",
+  );
+}
 function interfaceNodes(nodes, depth, budget) {
   for (const node of list(nodes, 256)) {
     check(depth < 32 && --budget.left >= 0, "Interface too large: use up to 512 widgets nested 32 deep");
@@ -765,6 +775,7 @@ function interfaceNodes(nodes, depth, budget) {
     name(node.name ?? "widget");
     check(!Object.hasOwn(node, "widget") || (node.widget && typeof node.widget === "object"), interfaceMessage);
     if (Object.hasOwn(node, "access")) spokenAs(node.access);
+    if (Object.hasOwn(node, "touch")) touchControl(node.touch);
     if (Object.hasOwn(node, "children")) interfaceNodes(node.children, depth + 1, budget);
     if (Object.hasOwn(node, "instance")) {
       object(node.instance, "", "component inputs slots");
@@ -1258,7 +1269,11 @@ function validateSettings(settings) {
     plain(sound, "master_volume music_volume sfx_volume") && Object.values(sound).every((v) => within(v, 0, 2)),
     "Invalid sound settings: keep each volume within 0 to 2",
   );
-  object(settings.input, "actions");
+  object(settings.input, "actions", "touch_controls");
+  check(
+    !Object.hasOwn(settings.input, "touch_controls") || typeof settings.input.touch_controls === "boolean",
+    "Invalid input settings: turn on-screen touch controls on or off again in Blockloom",
+  );
   const actions = settings.input.actions;
   check(Array.isArray(actions) && actions.length <= 64, "Too many input actions: use up to 64");
   const names = new Set();
@@ -1267,7 +1282,7 @@ function validateSettings(settings) {
     const fine =
       a &&
       Object.getPrototypeOf(a) === Object.prototype &&
-      Object.keys(a).every((k) => ["name", "bindings", "kind", "composite", "processors", "map", "player"].includes(k)) &&
+      Object.keys(a).every((k) => ["name", "bindings", "kind", "composite", "processors", "map", "player", "touch_image", "touch_label"].includes(k)) &&
       short(a.name) &&
       !names.has(a.name.toLowerCase()) &&
       bindings(a.bindings) &&
@@ -1277,6 +1292,8 @@ function validateSettings(settings) {
       (!Object.hasOwn(a, "processors") ||
         (Array.isArray(a.processors) && a.processors.length <= 8 && a.processors.every(processor))) &&
       (!Object.hasOwn(a, "map") || short(a.map)) &&
+      (!Object.hasOwn(a, "touch_image") || /^image-[a-f0-9]{32}$/.test(a.touch_image)) &&
+      (!Object.hasOwn(a, "touch_label") || short(a.touch_label)) &&
       (!Object.hasOwn(a, "player") || (Number.isInteger(a.player) && within(a.player, 1, 8)));
     check(
       fine,

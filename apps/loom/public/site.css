@@ -806,53 +806,6 @@ dialog .consent input {
 .device-requirement input { margin: 0; width: 16px; height: 16px; accent-color: var(--accent); }
 .device-requirement span { color: var(--dim); }
 
-.touch-keys {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  user-select: none;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  padding: clamp(8px, 3vw, 24px);
-}
-.touch-keys .move-stick,
-.touch-keys button {
-  pointer-events: auto;
-  touch-action: none;
-  background: #1d1e20bd;
-  color: #fff;
-  border: 1px solid #ffffff70;
-}
-.move-stick {
-  width: clamp(88px, 16vw, 120px);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-}
-.move-stick span {
-  width: 50%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: #ffffff30;
-  display: grid;
-  place-items: center;
-  font-size: 12px;
-}
-.action-keys {
-  display: grid;
-  gap: 6px;
-  grid-template-columns: repeat(3, clamp(44px, 7vw, 56px));
-}
-.touch-keys button {
-  min-height: 44px;
-  font-size: 14px;
-  padding: 0;
-}
-.touch-keys button.held {
-  background: var(--accent);
-}
 .device-requirement select { width: auto; margin-left: auto; }
 .play-stage.playing:fullscreen > .tools {
   position: absolute;

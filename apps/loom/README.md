@@ -135,7 +135,11 @@ Apply or revert individual overrides, or unpack to break the link. External
 joint targets cannot be included.
 
 Use two fingers to pan and zoom while editing. During play, touch blocks
-read up to 16 contacts. Remote player seats send key input only.
+read up to 16 contacts. On a touch screen, a game shows a stick and buttons for
+the keys and actions its blocks read, with the pictures and labels set in
+Blockloom. A game's own touch controls work too, and replace the automatic ones
+they cover. Turn the automatic ones off on Blockloom's Input actions page.
+Remote player seats send key input only, so online rooms show neither.
 
 ## 2D and 3D tilemaps
 

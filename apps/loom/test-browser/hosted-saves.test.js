@@ -1,18 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { gpuOptions, hostedSite } from "./hosted-fixture.js";
+import { exportGame, gpuOptions, hostedSite, shell } from "./hosted-fixture.js";
 
-const shell = process.env.BLOCKLOOM_SHELL;
-function exportGame(dir) {
-  const root = join(dir, "source");
-  mkdirSync(join(root, "assets/scenes"), { recursive: true });
-  const name = "Saves";
-  const path = "assets/scenes/main.blockscene";
+function savesGame(dir) {
   const num = (value) => ({ kind: "Number", value });
   const strand = (id, ...blocks) => ({
     id,
@@ -21,51 +15,26 @@ function exportGame(dir) {
     instructions: blocks.map((kind, i) => ({ id: id + i, kind })),
   });
   const show = { type: "GoTo", x: { kind: "Var", name: "points" }, y: num(0), z: num(0) };
-  writeFileSync(
-    join(root, "project.blockloom"),
-    JSON.stringify({
-      name,
-      id: "save-test",
-      globals: [{ name: "points", value: num(3) }],
-      scenes: [{ id: "main", name: "Main", path, mode: "TwoD" }],
-      active_scene: "main",
-      default_scene: "main",
-    }),
-  );
-  writeFileSync(
-    join(root, path),
-    JSON.stringify({
-      id: "main",
-      name: "Main",
-      components: [{ component: "Dimension", mode: "TwoD" }],
-      actors: [
-        {
-          id: "counter",
-          name: "Counter",
-          strands: [
-            strand("start", { type: "WhenStarted" }, show),
-            strand(
-              "save",
-              { type: "WhenKeyPressed", key: "s" },
-              { type: "ChangeVariable", name: "points", value: num(20) },
-              { type: "SaveVariable", name: "points" },
-              show,
-            ),
-          ],
-        },
-      ],
-    }),
-  );
-  execFileSync(shell, ["--no-state"], {
-    input: [
-      "open-project path=" + JSON.stringify(root),
-      "build-game path=" + JSON.stringify(dir) + " target=wasm32-unknown-unknown streamScenes=true",
-      "exit",
-      "",
-    ].join("\n"),
-    env: { ...process.env, BLOCKLOOM_DATA_DIR: join(dir, "data"), XDG_CONFIG_HOME: join(dir, "config") },
+  return exportGame(dir, {
+    name: "Saves",
+    project: { globals: [{ name: "points", value: num(3) }] },
+    actors: [
+      {
+        id: "counter",
+        name: "Counter",
+        strands: [
+          strand("start", { type: "WhenStarted" }, show),
+          strand(
+            "save",
+            { type: "WhenKeyPressed", key: "s" },
+            { type: "ChangeVariable", name: "points", value: num(20) },
+            { type: "SaveVariable", name: "points" },
+            show,
+          ),
+        ],
+      },
+    ],
   });
-  return join(dir, name + " (Web)");
 }
 
 test(
@@ -78,7 +47,7 @@ test(
       await context?.close();
       rmSync(dir, { recursive: true, force: true });
     });
-    const build = exportGame(dir);
+    const build = savesGame(dir);
     const { origin, register, sessions } = await hostedSite(t, build);
     const first = await register(build);
     const launch = async (direct = false) => {

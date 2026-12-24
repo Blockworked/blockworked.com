@@ -47,30 +47,6 @@ test(
       assert.ok(await button("Download source").isVisible());
       if (id === "penalty-kicks") assert.ok(await button("Play online").isDisabled());
       await frame.waitForFunction(() => Object.keys(JSON.parse(blockloom.game_actors())).length > 0);
-      await button("Controls").waitFor();
-      if (id === "pixel-art") {
-        await button("Controls").tap();
-        const stick = await page.locator(".move-stick").boundingBox();
-        const x = () =>
-          frame.evaluate(
-            () =>
-              Object.values(JSON.parse(blockloom.game_actors())).find((a) => a.name === "Cursor").position[0],
-          );
-        const start = await x();
-        const client = await page.context().newCDPSession(page);
-        await client.send("Input.dispatchTouchEvent", {
-          type: "touchStart",
-          touchPoints: [{ x: stick.x + stick.width - 6, y: stick.y + stick.height / 2 }],
-        });
-        await frame.waitForFunction(
-          (start) =>
-            Object.values(JSON.parse(blockloom.game_actors())).find((a) => a.name === "Cursor").position[0] >
-            start,
-          start,
-        );
-        await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-        await button("Controls").tap();
-      }
       if (id === "workshop") {
         const blades = await frame.evaluate(() =>
           Object.values(JSON.parse(blockloom.game_actors())).find((a) => a.name === "Blades"),

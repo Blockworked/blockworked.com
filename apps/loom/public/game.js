@@ -21,7 +21,7 @@ import { mountSurfaces } from "./surface.js";
 import { mountTerrain } from "./terrain.js";
 import { installModels, pruneModels } from "./models.js";
 import { bodyComponent, primitive, solids } from "./scene.js";
-import { interfaceLayer } from "./interface-paint.js";
+import { interfaceLayer, projectPictures } from "./interface-paint.js";
 import { createRenderer, pickActor } from "./gpu.js";
 import { icon } from "./icons.js";
 
@@ -295,7 +295,9 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
   // The game's screens while it runs, as the player's UI core lays them out.
   const overlay = find(".interface-layer");
   let ui = null,
-    uiActs = [];
+    uiActs = [],
+    // The actor clicked since the last step, and the finger that did it.
+    clicked;
   const renderer = await createRenderer(canvas, world);
   let draft = getDraft();
   // Undo, redo or opening another scene can race a cold renderer import.
@@ -591,8 +593,14 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     let scene = current.project;
     try {
       if (runtime) {
-        runtime.touches(view.touches.sample(view.renderer, playCenter, playZoom), view.touches.orbit());
-        runtime.ui(ui.viewport(), ui.pointer(), uiActs.splice(0), ui.wheel(), ui.edits());
+        runtime.input({
+          ui,
+          acts: uiActs.splice(0),
+          clicked,
+          touches: view.touches.sample(view.renderer, playCenter, playZoom),
+          orbit: view.touches.orbit(),
+        });
+        clicked = undefined;
         const actors = runtime.step(previous ? Math.min(0.1, (time - previous) / 1000) : 0, [...keys]);
         previous = time;
         scene = { ...runtime.scene, actors };
@@ -690,6 +698,11 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     inspect();
   }
 
+  // Kept for the next step, once the core knows whose press it was.
+  function playClick(renderer, event) {
+    if (runtime) clicked = { actor: renderer.pick(event), finger: ui.clicker(event) };
+  }
+
   async function play() {
     if (running) return stop();
     cancelDrag();
@@ -697,7 +710,9 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     playEvents = new AbortController();
     const { signal } = playEvents;
     running = true;
-    ui = interfaceLayer(overlay, stage, (json) => uiActs.length < 32 && uiActs.push(json), signal);
+    const act = (json) => uiActs.length < 32 && uiActs.push(json);
+    ui = interfaceLayer(overlay, stage, act, signal, projectPictures(draft.project));
+    clicked = undefined;
     report();
     inspect();
     canvas.focus();
@@ -716,7 +731,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
         target.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
         target.addEventListener("renderererror", rendererError, { signal });
         if (item.renderer.pick)
-          target.addEventListener("click", (e) => runtime?.click(item.renderer.pick(e)), { signal });
+          target.addEventListener("click", (e) => playClick(item.renderer, e), { signal });
       }
       playCenter = center;
       playZoom = zoom;
@@ -816,7 +831,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     { passive: false },
   );
   on(canvas, "click", (event) => {
-    if (runtime && threeD) runtime.click(renderer.pick(event));
+    if (runtime && threeD) playClick(renderer, event);
   });
   on(canvas, "contextmenu", (event) => event.preventDefault());
   on(canvas, "auxclick", (event) => event.preventDefault());

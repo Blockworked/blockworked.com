@@ -1,3 +1,6 @@
+import { decodeImage } from "./image-codec.js";
+import { unpack } from "./model-data.js";
+
 // Draws a game's interface from what Blockloom's UI core laid out: the
 // player's paint list on a canvas over the game, and, once someone turns
 // it on, a hidden copy of its accessibility tree in the page for screen
@@ -6,12 +9,15 @@
 // reports the pointer, the wheel and the keys.
 
 const FONT = "Blockloom UI";
+// The site's own face, for the names on touch controls.
+const LABEL = 'Atkinson, "Atkinson Hyperlegible Next", sans-serif';
 let font,
   fontReady = false;
 function loadFont() {
+  const label = document.fonts.load(`600 16px ${LABEL}`);
   font ??= new FontFace(FONT, 'url("/fonts/FiraMono-subset.ttf")')
     .load()
-    .then((face) => document.fonts.add(face))
+    .then((face) => (document.fonts.add(face), label))
     .catch(() => {})
     .finally(() => (fontReady = true));
   return font;
@@ -68,9 +74,54 @@ function readerWanted() {
   }
 }
 
+// A project's pictures by Library id, each decoded the first time it is drawn.
+export function projectPictures(project) {
+  const library = project.plugin_resources?.find((r) => r.type_id === "Library")?.payload ?? {};
+  const made = new Map();
+  function decode({ width, height, pixels }) {
+    const bytes =
+      pixels[0] === "rgba1" ? decodeImage(pixels, width * height * 4) : unpack(pixels, Uint8Array);
+    const picture = document.createElement("canvas");
+    picture.width = width;
+    picture.height = height;
+    picture.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(bytes), width, height), 0, 0);
+    return picture;
+  }
+  return (id) => {
+    if (!Object.hasOwn(library, id) || !library[id].pixels) return null;
+    if (!made.has(id)) made.set(id, decode(library[id]));
+    return made.get(id);
+  };
+}
+
+// Where each part of a picture goes for a fit: source then target boxes,
+// the target from the middle of a w by h box. `scale` is pixels to the unit.
+export function pictureParts(fit, [pw, ph], [w, h], scale) {
+  if (fit === "Contain") {
+    const by = Math.min(w / pw, h / ph);
+    return [[0, 0, pw, ph, (-pw * by) / 2, (-ph * by) / 2, pw * by, ph * by]];
+  }
+  const border = fit?.Sliced?.border;
+  if (!numbers(border, 4)) return [[0, 0, pw, ph, -w / 2, -h / 2, w, h]];
+  // Corners keep their size, and shrink together when they don't fit.
+  const [left, right, top, bottom] = border;
+  const by = Math.min(scale, w / Math.max(1, left + right), h / Math.max(1, top + bottom));
+  const line = (size, from, to, across) => [
+    [0, from, -across / 2, from * by],
+    [from, size - from - to, -across / 2 + from * by, across - (from + to) * by],
+    [size - to, to, across / 2 - to * by, to * by],
+  ];
+  return line(ph, top, bottom, h).flatMap(([sy, sh, y, th]) =>
+    line(pw, left, right, w)
+      .map(([sx, sw, x, tw]) => [sx, sy, sw, sh, x, y, tw, th])
+      .filter(([, , sw, , , , tw]) => sw > 0 && sh > 0 && tw > 0 && th > 0),
+  );
+}
+
 // `layer` covers the game view; the pointer is read where `area` takes it.
-// `act` gets each request the screen reader mirror makes, as JSON.
-export function interfaceLayer(layer, area, act, signal) {
+// `act` gets each request the screen reader mirror makes, as JSON, and
+// `pictures` gives a picture to draw for its Library id.
+export function interfaceLayer(layer, area, act, signal, pictures = () => null) {
   loadFont();
   const canvas = document.createElement("canvas");
   canvas.setAttribute("aria-hidden", "true");
@@ -120,23 +171,65 @@ export function interfaceLayer(layer, area, act, signal) {
     inside = false,
     down = false,
     pressed = false;
-  function move(event) {
-    // In the layer's own CSS pixels, should a page scale it.
+  // In the layer's own CSS pixels, should a page scale it.
+  function spot(event) {
     const box = layer.getBoundingClientRect();
-    x = ((event.clientX - box.left) * layer.clientWidth) / (box.width || 1);
-    y = ((event.clientY - box.top) * layer.clientHeight) / (box.height || 1);
-    inside = x >= 0 && y >= 0 && x < layer.clientWidth && y < layer.clientHeight;
+    return [
+      ((event.clientX - box.left) * layer.clientWidth) / (box.width || 1),
+      ((event.clientY - box.top) * layer.clientHeight) / (box.height || 1),
+    ];
+  }
+  const within = (x, y) => x >= 0 && y >= 0 && x < layer.clientWidth && y < layer.clientHeight;
+  function move(event) {
+    [x, y] = spot(event);
+    inside = within(x, y);
+  }
+  // Fingers go to the core apart from the mouse, which sorts out whose each
+  // is. A tap stays until one sample has seen it.
+  const fingers = new Map();
+  let told = true,
+    lifted;
+  const touched = (event) => event.pointerType === "touch";
+  const fingerId = (event) => event.pointerId >>> 0;
+  function lift(event) {
+    const finger = fingers.get(fingerId(event));
+    if (!finger) return;
+    if (finger.seen) fingers.delete(fingerId(event));
+    else finger.up = true;
+    told = false;
+  }
+  function liftAll() {
+    if (!fingers.size) return;
+    fingers.clear();
+    told = false;
   }
   const options = { signal, passive: true };
-  area.addEventListener("pointermove", move, options);
+  area.addEventListener(
+    "pointermove",
+    (event) => {
+      if (!touched(event)) return move(event);
+      const finger = fingers.get(fingerId(event));
+      if (finger && !finger.up) finger.at = spot(event);
+    },
+    options,
+  );
   area.addEventListener(
     "pointerdown",
     (event) => {
-      move(event);
-      if (event.button === 0 && inside) down = pressed = true;
+      let at;
+      if (touched(event)) {
+        at = spot(event);
+        if (within(...at) && fingers.size < 16) fingers.set(fingerId(event), { at });
+      } else {
+        lifted = undefined;
+        move(event);
+        at = [x, y];
+        if (event.button === 0 && inside) down = pressed = true;
+      }
+      const [px, py] = at;
       // A phone opens its keyboard only for a focus inside the tap itself,
       // so a tap on an input takes the field now, before the core agrees.
-      const input = inputs.find(([ix, iy, iw, ih]) => x >= ix && y >= iy && x <= ix + iw && y <= iy + ih);
+      const input = inputs.find(([ix, iy, iw, ih]) => px >= ix && py >= iy && px <= ix + iw && py <= iy + ih);
       if (input && event.button === 0) place(input, true);
     },
     options,
@@ -156,15 +249,29 @@ export function interfaceLayer(layer, area, act, signal) {
   window.addEventListener(
     "pointerup",
     (event) => {
-      if (event.button === 0) down = false;
+      if (touched(event)) {
+        lifted = fingerId(event);
+        lift(event);
+      } else if (event.button === 0) down = false;
     },
     options,
   );
-  window.addEventListener("pointercancel", () => (down = false), options);
+  window.addEventListener(
+    "pointercancel",
+    (event) => {
+      if (touched(event)) lift(event);
+      else down = false;
+    },
+    options,
+  );
+  window.addEventListener("blur", liftAll, options);
+  // Leaving the game for the page around it lets go, as its keys do.
+  area.addEventListener("focusout", (event) => area.contains(event.relatedTarget) || liftAll(), options);
+  document.addEventListener("visibilitychange", () => document.hidden && liftAll(), options);
   area.addEventListener(
     "pointerleave",
     (event) => {
-      if (event.pointerType !== "mouse" || !down) inside = false;
+      if (!touched(event) && !(event.pointerType === "mouse" && down)) inside = false;
     },
     options,
   );
@@ -358,6 +465,23 @@ export function interfaceLayer(layer, area, act, signal) {
     if (focused && typeof tree.focus === "string") nodes.get(tree.focus)?.focus({ preventScroll: true });
   }
 
+  // The core only ever tints a picture by how solid it is.
+  function image(ctx, picture, fit, [w, h], tint) {
+    const solid = Number(/,\s*([\d.]+)\)$/.exec(text(tint, 64))?.[1] ?? 1);
+    ctx.globalAlpha = finite(solid) ? Math.min(1, solid) : 1;
+    if (fit === "Tiled") {
+      ctx.save();
+      ctx.translate(-w / 2, -h / 2);
+      ctx.scale(scale, scale);
+      ctx.fillStyle = ctx.createPattern(picture, "repeat");
+      ctx.fillRect(0, 0, w / scale, h / scale);
+      ctx.restore();
+    } else
+      for (const part of pictureParts(fit, [picture.width, picture.height], [w, h], scale))
+        ctx.drawImage(picture, ...part);
+    ctx.globalAlpha = 1;
+  }
+
   function paint(items) {
     const ctx = context;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -411,11 +535,25 @@ export function interfaceLayer(layer, area, act, signal) {
           ctx.stroke();
         }
       } else if (kind === "i") {
-        // Pictures aren't sent to the page yet: their tint marks the place.
-        ctx.fillStyle = text(item[4], 64);
-        ctx.globalAlpha = 0.35;
-        ctx.fillRect(-w / 2, -h / 2, w, h);
-        ctx.globalAlpha = 1;
+        const picture = pictures(text(item[3]));
+        if (picture) image(ctx, picture, item[5], [w, h], item[4]);
+        else {
+          // One that didn't travel with the game: its tint marks the place.
+          ctx.fillStyle = text(item[4], 64);
+          ctx.globalAlpha = 0.35;
+          ctx.fillRect(-w / 2, -h / 2, w, h);
+          ctx.globalAlpha = 1;
+        }
+      } else if (kind === "l") {
+        const [, , , label, px, color] = item;
+        if (!finite(px)) continue;
+        ctx.font = `600 ${px}px ${LABEL}`;
+        ctx.fillStyle = text(color, 64);
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(text(label, 200), 0, 0, w * 0.92);
+        ctx.textAlign = "start";
+        ctx.textBaseline = "alphabetic";
       } else if (kind === "t" && Array.isArray(item[3]) && Array.isArray(item[4])) {
         const looks = item[4];
         for (const seg of item[3]) {
@@ -442,6 +580,25 @@ export function interfaceLayer(layer, area, act, signal) {
       const held = down || pressed;
       pressed = false;
       return [x, y, held, inside];
+    },
+    // The fingers down as JSON `[[id, x, y], ...]` in CSS pixels over the
+    // view, or null when there are none and the core knows.
+    fingers() {
+      if (!fingers.size && told) return null;
+      const down = [];
+      for (const [id, finger] of fingers) {
+        down.push([id, ...finger.at]);
+        finger.seen = true;
+        if (finger.up) fingers.delete(id);
+      }
+      told = !down.length;
+      return JSON.stringify(down);
+    },
+    // Which finger made a click, or undefined for the mouse. A browser may
+    // send a plain mouse event for it, just after the finger lifts.
+    clicker(event) {
+      if (event.pointerType) return touched(event) ? fingerId(event) : undefined;
+      return lifted;
     },
     // CSS pixels of wheel down since the last frame.
     wheel() {
@@ -490,6 +647,7 @@ export function interfaceLayer(layer, area, act, signal) {
     },
     clear() {
       latest = null;
+      liftAll();
       context.setTransform(1, 0, 0, 1, 0, 0);
       context.clearRect(0, 0, canvas.width, canvas.height);
       nodes.clear();

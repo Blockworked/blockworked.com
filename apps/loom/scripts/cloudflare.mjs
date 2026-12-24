@@ -102,12 +102,12 @@ if (mode === "check-assets" || mode === "create-site") {
     bodies.js body-data.js browser.js clips.js cloud-data.js cloud-image.js cloud.css clouds.js
     code.html community.html community.js components.css components.js controller.js devices.css
     devices.js director-data.js director-links.js director.css director.js draft-store.js environment.js example-build.js
-    gamepad.js game-room.js game.css game.js hosted.js hosted-controls.js hosted-input.js hosted-saves.js gpu.js graph-board.js graph-editor.js graph.css icons.js
+    gamepad.js game-room.js game.css game.js hosted.js hosted-input.js hosted-saves.js gpu.js graph-board.js graph-editor.js graph.css icons.js
     image-codec.js image-deflate.js image-import.js image-worker.js import-review.js index.html
-    interface-paint.js joints.js limits.js logo.png lucide-license.txt material-inspector.js
+    interface-paint.js interface-pictures.js joints.js limits.js logo.png lucide-license.txt material-inspector.js
     materials.js media.js model-data.js models.js multiplayer.js normals.css normals.js online.css
     palette.js playback.js player-frame.html player-frame.js player-worker.js player.js prefab.css
-    prefab.js project-keys.js renderer3d.js requirements.js rig.js scene-frame.js scene-tools.js scene.js scenes.js
+    prefab.js renderer3d.js requirements.js rig.js scene-frame.js scene-tools.js scene.js scenes.js
     script-draft.css script-draft.js shader-graph.js shader-worker.js site.css speech.js sprites.js start.js
     states.css states.js studio.css studio.html studio.js surface-defaults.js surface-schema.js
     surface.js terrain.js theme.js tilemap.css tilemap.js touch.js ui.js voxel.js

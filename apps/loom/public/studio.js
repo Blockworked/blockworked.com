@@ -10,6 +10,7 @@ import { $, localKey, notice, api, hasParts, exportFile } from "./ui.js";
 import { icon } from "./icons.js";
 import { mountDevices } from "./devices.js";
 import { mountGame } from "./game.js";
+import { touchScreen } from "./touch.js";
 
 const params = new URLSearchParams(location.search);
 const id = params.get("id");
@@ -182,6 +183,7 @@ async function startPreview(project, tracing) {
   for (const [id, bytes] of assetFiles(project)) addFile(id, bytes);
   const vm = new Preview(JSON.stringify(separate(project).manifest));
   vm.setTracingAvailable(!!tracing);
+  vm.setUiTouch?.(touchScreen());
   const playback = playbackScenes(project);
   const audio = gameAudio(project);
   const count = playerLimit(project);
@@ -204,22 +206,17 @@ async function startPreview(project, tracing) {
       audio.sync(vm.audio?.());
       return playback.actors(vm.sceneIndex(), frame, vm.environment?.());
     },
-    touches(data, orbit) {
-      if (orbit) vm.orbit(...orbit);
-      if (data) vm.setTouches(data);
-    },
     // The 2D view the player framed as desktop does, as [x, y, pixels per unit].
     view(width, height) {
       vm.setViewport?.(width, height);
       const view = vm.view2d?.();
       return view ? JSON.parse(view) : null;
     },
-    click(id) {
-      if (id) vm.click(id);
-    },
-    // The game's screens: the view and pointer before a step, the mirror's
-    // requests, and after it the paint as JSON when anything changed.
-    ui(viewport, pointer, acts = [], wheel = 0, edits = null) {
+    // What the page saw before a step: the game's screens first, as a press
+    // they take isn't the world's, then the clicked actor, drags and touches.
+    input({ ui, acts = [], clicked, touches, orbit }) {
+      const [viewport, pointer] = [ui.viewport(), ui.pointer()];
+      const [fingers, wheel, edits] = [ui.fingers(), ui.wheel(), ui.edits()];
       vm.setUiViewport?.(...viewport.slice(0, 3));
       if (typeof viewport[3] === "number") vm.setUiTextScale?.(viewport[3]);
       for (const act of acts.slice(0, 32)) {
@@ -227,6 +224,7 @@ async function startPreview(project, tracing) {
           vm.uiAct?.(act);
         } catch {}
       }
+      if (fingers) vm.setFingers?.(fingers);
       vm.uiPointer?.(...pointer);
       if (wheel) vm.uiWheel?.(pointer[0], pointer[1], wheel);
       if (typeof edits === "string") {
@@ -234,6 +232,9 @@ async function startPreview(project, tracing) {
           vm.uiEdit?.(edits);
         } catch {}
       }
+      if (clicked?.actor) vm.click(clicked.actor, clicked.finger);
+      if (orbit) vm.orbit(...orbit);
+      if (touches) vm.setTouches(touches);
     },
     interface() {
       return vm.interface?.();

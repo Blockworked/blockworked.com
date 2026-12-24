@@ -51,6 +51,7 @@ self.onmessage = async ({ data, ports: [port] }) => {
           for (const [id, bytes] of Array.isArray(data.files) ? data.files : []) addFile(id, bytes);
           vm = new Preview(data.project);
           vm.setTracingAvailable(!!data.tracing);
+          vm.setUiTouch?.(data.touchScreen === true);
           // A save the VM refuses starts the game fresh rather than failing it.
           try {
             vm.loadSaves(typeof data.saves === "string" ? data.saves : "{}");
@@ -69,6 +70,7 @@ self.onmessage = async ({ data, ports: [port] }) => {
             if (typeof act === "string") vm.uiAct?.(act);
           } catch {}
         }
+        if (typeof data.uiFingers === "string") vm.setFingers?.(data.uiFingers);
         if (Array.isArray(data.uiPointer)) vm.uiPointer?.(...data.uiPointer);
         if (Array.isArray(data.uiPointer) && typeof data.uiWheel === "number" && data.uiWheel)
           vm.uiWheel?.(data.uiPointer[0], data.uiPointer[1], data.uiWheel);
@@ -78,7 +80,7 @@ self.onmessage = async ({ data, ports: [port] }) => {
             vm.uiEdit?.(data.uiEdits);
           } catch {}
         }
-        if (data.actor) vm.click(data.actor);
+        if (data.actor) vm.click(data.actor, data.finger);
         if (data.orbit) vm.orbit(...data.orbit);
         if (data.touch) vm.setTouches(data.touch);
         if (typeof data.pad === "string") vm.setGamepad(data.pad);

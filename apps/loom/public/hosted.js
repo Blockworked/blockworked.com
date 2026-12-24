@@ -1,5 +1,4 @@
 import { hostedInput } from "./hosted-input.js";
-import { touchKeys } from "./hosted-controls.js";
 
 async function openCache(name) {
   try {
@@ -97,7 +96,6 @@ export function playHosted(scene, item, draft, signal, ready, failed, retrying, 
   const { port1, port2 } = new MessageChannel();
   const input = hostedInput(scene, frame, port1, signal);
   let connected = false;
-  let controls = false;
   const timeout = setTimeout(() => failed("Player unavailable. Retry the download."), 30000);
   signal.addEventListener(
     "abort",
@@ -115,10 +113,6 @@ export function playHosted(scene, item, draft, signal, ready, failed, retrying, 
   port1.onmessage = async ({ data, ports }) => {
     if (signal.aborted) return;
     if (typeof data === "string") input(data);
-    if (data === "touch-keys" && !controls && navigator.maxTouchPoints) {
-      controls = true;
-      return touchKeys(scene, frame, port1, signal, item.opening && item.project);
-    }
     if (data === "started") {
       if (!connected) report("This player only keeps saves until you stop the game.");
       return ready();
