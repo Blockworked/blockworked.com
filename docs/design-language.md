@@ -85,6 +85,11 @@ blockworked.com tagline is plain weight 400 at `max-width: 32ch`.
 - **No ultra-heavy, negative-tracked display headlines.** 700 is the heaviest
   heading weight; tracking stays at the font's default.
 - **No accent-colored words** inside a heading.
+- **Separator dots are banned.** Never put a middle dot (U+00B7), a bullet or a
+  lookalike between facts, links or names, in any app, site, page title, menu
+  or doc. Put each fact in its own `<span>` in a `.meta` row (18px apart, no
+  separator), or use a comma, brackets or a new line. `|` separates page
+  titles. blockworked.com's CI fails on one (`scripts/check-separator-dots.mjs`).
 - **No em-dashes in UI copy.** Use a full stop or a comma. (blockworked.com
   even swaps blockstitch's empty-strand hint for a version without one.)
 - Copy is plain and specific: say what a thing does, not how exciting it is.
@@ -300,6 +305,17 @@ with an `accent` icon and `text` label, others `textDim`.
   the latest release, a pen for a pack's author, a status dot plus text on
   support tickets.
 - Count text is plain ("3 comments").
+- **Facts about a listing** sit in a `.meta` row: byline, kind, date, spaced
+  apart with nothing between them.
+
+### Catalog listings
+
+Block packs, macros, models and plugins share one look. A listing is a
+`.card.pack`: name and version box, a `.meta` byline, the description, then its
+permissions in plain words. Its page has the back link, title with Download on
+the right, `.meta` row, lede, "What it can do", a facts list and the versions
+list. Never show raw ids like `project-storage`. The macro, model and plugin
+pages build these with `apps/community/src/catalog-ui.ts`.
 
 ### Banners
 
@@ -332,6 +348,8 @@ been removed once and should not come back.
 - Glows, gradients, hover lifts and spring animations on controls.
 - Notches, tabs or other block shapes used as decoration next to text (the
   connector-notch section labels were removed).
+- Separator dots between facts ("Blockworked [dot] plugin [dot] 3 files"). Banned
+  outright, no exceptions.
 - Em-dashes in UI text.
 - Calling Blockwork "desktop-only" (Android is coming).
 

@@ -136,7 +136,7 @@ msgid_plural "{n} comments"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/browse.ts
+#: src/browse.ts src/catalog-ui.ts
 #, python-brace-format
 msgid "by {author}"
 msgstr ""
@@ -148,7 +148,7 @@ msgid_plural "{n} blocks"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/browse.ts
+#: src/browse.ts src/catalog-ui.ts
 #, python-brace-format
 msgid "updated {date}"
 msgstr ""
@@ -165,7 +165,7 @@ msgstr ""
 msgid "Nothing risky"
 msgstr ""
 
-#: src/browse.ts src/catalog.ts
+#: src/browse.ts
 msgid "Permissions"
 msgstr ""
 
@@ -243,7 +243,7 @@ msgstr ""
 msgid "See every pack"
 msgstr ""
 
-#: src/browse.ts src/site-nav.ts
+#: src/browse.ts src/catalog-ui.ts src/site-nav.ts
 msgid "Download"
 msgstr ""
 
@@ -268,11 +268,11 @@ msgstr ""
 msgid "source"
 msgstr ""
 
-#: src/browse.ts
+#: src/browse.ts src/catalog-ui.ts
 msgid "file"
 msgstr ""
 
-#: src/browse.ts
+#: src/browse.ts src/catalog.ts src/plugin-catalog.ts
 msgid "What it can do"
 msgstr ""
 
@@ -280,7 +280,7 @@ msgstr ""
 msgid "See how they work"
 msgstr ""
 
-#: src/browse.ts src/catalog.ts src/model-catalog.ts src/plugin-catalog.ts
+#: src/browse.ts src/catalog-ui.ts
 msgid "Versions"
 msgstr ""
 
@@ -340,12 +340,12 @@ msgstr ""
 msgid "That version isn't in the library."
 msgstr ""
 
-#: src/browse.ts
+#: src/browse.ts src/catalog-ui.ts
 #, python-brace-format
 msgid "showing version {version} ({link})"
 msgstr ""
 
-#: src/browse.ts
+#: src/browse.ts src/catalog-ui.ts
 msgid "see current"
 msgstr ""
 
@@ -633,16 +633,65 @@ msgstr ""
 msgid "Reject"
 msgstr ""
 
-#: src/catalog.ts
-msgid "No macros found."
+#: src/catalog-ui.ts
+msgid "Verified official publisher"
 msgstr ""
 
-#: src/catalog.ts src/model-catalog.ts src/plugin-catalog.ts src/translate.ts
+#: src/catalog-ui.ts src/translate.ts
 msgid "Previous"
 msgstr ""
 
-#: src/catalog.ts src/model-catalog.ts src/plugin-catalog.ts src/translate.ts
+#: src/catalog-ui.ts src/translate.ts
 msgid "Next"
+msgstr ""
+
+#: src/catalog-ui.ts
+msgid "Clear search"
+msgstr ""
+
+#: src/catalog-ui.ts src/translate.ts
+msgid "Pages"
+msgstr ""
+
+#: src/catalog-ui.ts
+msgid "latest"
+msgstr ""
+
+#: src/catalog-ui.ts
+msgid "details"
+msgstr ""
+
+#: src/catalog-ui.ts
+#, python-brace-format
+msgid "{size} KB"
+msgstr ""
+
+#: src/catalog-ui.ts
+#, python-brace-format
+msgid "{size} MB"
+msgstr ""
+
+#: src/catalog-ui.ts
+msgid "Size"
+msgstr ""
+
+#: src/catalog.ts
+#, python-brace-format
+msgid "{n} macro"
+msgid_plural "{n} macros"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/catalog.ts
+msgid "No macros yet."
+msgstr ""
+
+#: src/catalog.ts
+msgid "No macros match that."
+msgstr ""
+
+#: src/catalog.ts
+msgid "See every macro"
 msgstr ""
 
 #: src/catalog.ts
@@ -671,25 +720,12 @@ msgstr ""
 msgid "All macros"
 msgstr ""
 
+#: src/catalog.ts
+msgid "Runs when you choose Run in Blockwork. No external apps, devices or settings required."
+msgstr ""
+
 #: src/catalog.ts src/model-catalog.ts src/plugin-catalog.ts
-#, python-brace-format
-msgid "Download {version}"
-msgstr ""
-
-#: src/catalog.ts
-msgid "Trigger"
-msgstr ""
-
-#: src/catalog.ts
-msgid "Runs when you choose Run in Blockwork."
-msgstr ""
-
-#: src/catalog.ts src/plugin-catalog.ts
-msgid "Setup"
-msgstr ""
-
-#: src/catalog.ts
-msgid "No external apps, devices or settings required."
+msgid "Details"
 msgstr ""
 
 #: src/comments.ts src/support.ts
@@ -1510,7 +1546,22 @@ msgid "Finds {labels}"
 msgstr ""
 
 #: src/model-catalog.ts
-msgid "No models found."
+#, python-brace-format
+msgid "{n} model"
+msgid_plural "{n} models"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/model-catalog.ts
+msgid "No models yet."
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "No models match that."
+msgstr ""
+
+#: src/model-catalog.ts
+msgid "See every model"
 msgstr ""
 
 #: src/model-catalog.ts
@@ -1532,15 +1583,6 @@ msgstr ""
 
 #: src/model-catalog.ts
 msgid "All models"
-msgstr ""
-
-#: src/model-catalog.ts
-#, python-brace-format
-msgid "{size} MB"
-msgstr ""
-
-#: src/model-catalog.ts
-msgid "Using it"
 msgstr ""
 
 #: src/model-catalog.ts
@@ -1740,7 +1782,72 @@ msgid "You can register up to 10 passkeys."
 msgstr ""
 
 #: src/plugin-catalog.ts
-msgid "No special capabilities declared."
+msgid "No-code plugin"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "only data and settings, no code of its own"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "Sandboxed plugin"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "its code runs apart from the engine, with limits"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "Native plugin"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "runs with full access to your computer"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "Engine plugin"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "built into the project's runtime, with full access to your computer"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "Runs native code outside the sandbox"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "Runs its own code in the editor"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "Runs other programs"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "Uses files outside the project"
+msgstr ""
+
+#. Something a block pack can do, listed on its page
+#: src/plugin-catalog.ts src/capabilities.json
+msgid "Goes online"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "Saves data and reads files in the project"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "Runs calculations on the GPU"
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "Doesn't need any permissions."
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "Type"
 msgstr ""
 
 #: src/plugin-catalog.ts
@@ -1756,25 +1863,33 @@ msgid "Repository"
 msgstr ""
 
 #: src/plugin-catalog.ts
-msgid "Tier"
-msgstr ""
-
-#: src/plugin-catalog.ts
-msgid "Capabilities"
+msgid "Contents"
 msgstr ""
 
 #: src/plugin-catalog.ts
 #, python-brace-format
-msgid "{files} files"
-msgstr ""
+msgid "{n} file"
+msgid_plural "{n} files"
+msgstr[0] ""
+msgstr[1] ""
 
 #: src/plugin-catalog.ts
 #, python-brace-format
-msgid "{contributions} contributions"
+msgid "{n} plugin"
+msgid_plural "{n} plugins"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/plugin-catalog.ts
+msgid "No plugins yet."
 msgstr ""
 
 #: src/plugin-catalog.ts
-msgid "No plugins found."
+msgid "No plugins match that."
+msgstr ""
+
+#: src/plugin-catalog.ts
+msgid "See every plugin"
 msgstr ""
 
 #: src/plugin-catalog.ts
@@ -1786,7 +1901,7 @@ msgid "All plugins"
 msgstr ""
 
 #: src/plugin-catalog.ts
-msgid "Add it from Blockloom's plugin catalog, or install it with plugin-install."
+msgid "To add it, open your project in Blockloom and find it in the Plugins panel."
 msgstr ""
 
 #: src/profile.ts
@@ -1847,7 +1962,7 @@ msgstr ""
 
 #: src/profile.ts
 #, python-brace-format
-msgid "View public profile · @{username}"
+msgid "View public profile (@{username})"
 msgstr ""
 
 #: src/profile.ts
@@ -2484,10 +2599,6 @@ msgid "Check"
 msgstr ""
 
 #: src/translate.ts
-msgid "Pages"
-msgstr ""
-
-#: src/translate.ts
 #, python-brace-format
 msgid "Page {page} of {pages}"
 msgstr ""
@@ -2781,11 +2892,6 @@ msgstr ""
 #. Something a block pack can do, listed on its page
 #: src/capabilities.json
 msgid "Reads your saved secrets"
-msgstr ""
-
-#. Something a block pack can do, listed on its page
-#: src/capabilities.json
-msgid "Goes online"
 msgstr ""
 
 #. Something a block pack can do, listed on its page

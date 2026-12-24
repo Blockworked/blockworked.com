@@ -3,10 +3,11 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { User } from "./auth.ts";
-import { authorLink, catalogHeader } from "./browse.ts";
-import { exact, filters, latest, PLUGIN_ID, PLUGINS, release, validSlug, VERSION, versions } from "./catalog.ts";
+import { catalogHeader } from "./browse.ts";
+import { factRows, fileRows, listingCard, listingHeader, listingResults, versionList } from "./catalog-ui.ts";
+import { filters, latestListings, listedVersions, PLUGIN_ID, PLUGINS, validSlug, VERSION } from "./catalog.ts";
 import type { Env } from "./index.ts";
-import { t, tp } from "./i18n.ts";
+import { t, tn, tp } from "./i18n.ts";
 import { esc, message, page } from "./pages.ts";
 
 export type PluginTier = "declarative" | "portable" | "native" | "adapter";
@@ -361,37 +362,61 @@ export async function inspectPlugin(bytes: Uint8Array, slug: string, version: st
   return metadata;
 }
 
-export function pluginDetails(metadata: PluginMetadata): string {
-  const capabilities = metadata.capabilities.length
-    ? `<ul class="caps">${metadata.capabilities.map(capability => `<li>${esc(capability)}</li>`).join("")}</ul>`
-    : `<p class="muted">${t("No special capabilities declared.")}</p>`;
-  const categories = metadata.categories?.length
-    ? `<h2>${t("Categories")}</h2><p>${metadata.categories.map(esc).join(", ")}</p>` : "";
-  const links = [
-    metadata.homepage ? `<a href="${esc(metadata.homepage)}" rel="noopener" target="_blank">${t("Homepage")}</a>` : "",
-    metadata.repository ? `<a href="${esc(metadata.repository)}" rel="noopener" target="_blank">${t("Repository")}</a>` : "",
-  ].filter(Boolean).join(" · ");
-  return `<h2>${t("Tier")}</h2><p>${esc(metadata.tier)}</p>
-    <h2>${t("Capabilities")}</h2>${capabilities}
-    <h2>${t("License")}</h2><p>${esc(metadata.license)}</p>
-    ${categories}
-    ${links ? `<p>${links}</p>` : ""}
-    <p class="muted">${t("{files} files", { files: metadata.file_count })} · ${t("{contributions} contributions", { contributions: metadata.contribution_count })}</p>`;
+/** What each kind of plugin is called, and what that means for whoever installs it. */
+function tierLabel(tier: PluginTier): [name: string, meaning: string] {
+  switch (tier) {
+    case "declarative": return [t("No-code plugin"), t("only data and settings, no code of its own")];
+    case "portable": return [t("Sandboxed plugin"), t("its code runs apart from the engine, with limits")];
+    case "native": return [t("Native plugin"), t("runs with full access to your computer")];
+    case "adapter": return [t("Engine plugin"), t("built into the project's runtime, with full access to your computer")];
+  }
+}
+
+// In plain words, riskiest first, like Blockwork's own table for packs.
+const CAPABILITY_LABELS: Record<(typeof CAPABILITIES)[number], [label: string, risky: boolean]> = {
+  "native-execution": [tp("Runs native code outside the sandbox"), true],
+  "trusted-editor": [tp("Runs its own code in the editor"), true],
+  subprocess: [tp("Runs other programs"), true],
+  "external-files": [tp("Uses files outside the project"), true],
+  network: [tp("Goes online"), true],
+  "project-storage": [tp("Saves data and reads files in the project"), false],
+  "gpu-compute": [tp("Runs calculations on the GPU"), false],
+};
+
+function pluginCapabilities(declared: string[]): string {
+  if (!declared.length) return `<p class="muted">${t("Doesn't need any permissions.")}</p>`;
+  const items = Object.entries(CAPABILITY_LABELS).filter(([kind]) => declared.includes(kind))
+    .map(([, [label, risky]]) => `<li${risky ? ' class="risky"' : ""}>${esc(tp(label))}</li>`);
+  return `<ul class="caps">${items.join("")}</ul>`;
+}
+
+export function pluginDetails(metadata: PluginMetadata, file: { byte_length: number; sha256: string } | null = null): string {
+  const [tier, meaning] = tierLabel(metadata.tier);
+  const link = (url: string | undefined) => url ? `<a href="${esc(url)}" rel="noopener" target="_blank">${esc(url.replace(/^https?:\/\/|\/$/g, ""))}</a>` : "";
+  return `<h2>${t("What it can do")}</h2>${pluginCapabilities(metadata.capabilities)}
+    <h2>${t("Details")}</h2>${factRows([
+      [t("Type"), `${tier}, ${meaning}`],
+      [t("Categories"), (metadata.categories ?? []).map(esc).join(", ")],
+      [t("License"), esc(metadata.license)],
+      [t("Homepage"), link(metadata.homepage)],
+      [t("Repository"), link(metadata.repository)],
+      [t("Contents"), tn("{n} file", "{n} files", metadata.file_count)],
+      ...(file ? fileRows(file) : []),
+    ])}`;
 }
 
 export async function pluginBrowse(env: Env, user: User | null, admin: boolean, url: URL): Promise<Response> {
   const { query, pageNumber } = filters(url);
-  const { items, next_page } = await latest<PluginMetadata>(env, query, pageNumber, PLUGINS);
-  const pageLink = (n: number) => "/plugins?" + new URLSearchParams({ q: query, page: String(n) }).toString().replaceAll("&", "&amp;");
+  const { items, next_page } = await latestListings<PluginMetadata>(env, query, pageNumber, PLUGINS);
   return page(tp("Community"), user, admin,
     `${catalogHeader("/plugins", query)}
-    <div class="pack-list">${items.map(item => `<article class="block-item">
-      <h2><a href="/plugins/${esc(item.slug)}">${esc(item.metadata.name)}</a> <span class="version">${esc(item.version)}</span></h2>
-      <p class="muted">${esc(item.publisher.name)} · ${esc(item.metadata.tier)}${item.metadata.categories?.length ? ` · ${item.metadata.categories.map(esc).join(", ")}` : ""}</p>
-      <p>${esc(item.metadata.description)}</p>
-    </article>`).join("") || `<p class="muted">${t("No plugins found.")}</p>`}</div>
-    ${pageNumber > 1 ? `<a class="button" href="${pageLink(pageNumber - 1)}">${t("Previous")}</a>` : ""}
-    ${next_page ? `<a class="button" href="${pageLink(next_page)}">${t("Next")}</a>` : ""}
+    ${listingResults(PLUGINS, {
+      cards: items.map(item => listingCard(PLUGINS, item,
+        [tierLabel(item.metadata.tier)[0], (item.metadata.categories ?? []).map(esc).join(", ")],
+        pluginCapabilities(item.metadata.capabilities))),
+      count: tn("{n} plugin", "{n} plugins", items.length), none: t("No plugins yet."), noMatch: t("No plugins match that."),
+      seeAll: t("See every plugin"), query, pageNumber, nextPage: next_page,
+    })}
     ${admin && env.PLUGIN_PUBLISH_ENABLED === "true" ? `<p><a href="/admin/plugins/publish">${t("Publish a plugin")}</a></p>` : ""}`);
 }
 
@@ -399,19 +424,11 @@ export async function pluginPage(env: Env, user: User | null, admin: boolean, sl
   if (!validSlug(slug, PLUGINS) || (version !== null && !VERSION.test(version))) {
     return message(user, admin, tp("Not found"), tp("That plugin version doesn't exist."), 404);
   }
-  const history = await versions<PluginMetadata>(env, slug, PLUGINS);
-  const exactRow = version && history.every(row => row.version !== version) ? await exact(env, slug, version, PLUGINS) : null;
-  const selected = version ? history.find(row => row.version === version) ?? (exactRow && release<PluginMetadata>(exactRow, PLUGINS)) : history[0];
-  if (!selected) return message(user, admin, tp("Not found"), tp("That plugin version doesn't exist."), 404);
-  const { metadata, publisher } = selected;
-  return page(metadata.name, user, admin, `<p class="crumbs"><a href="/plugins">${t("All plugins")}</a></p>
-    <h1>${esc(metadata.name)} <span class="version">${esc(selected.version)}</span></h1>
-    <p class="muted">${authorLink(publisher.name, publisher.id, false)}</p>
-    <p>${esc(metadata.description)}</p>
-    <p><a class="button primary" href="${PLUGINS.api}/${slug}/versions/${selected.version}/download">${t("Download {version}", { version: selected.version })}</a></p>
-    <p class="muted mono">SHA-256 ${selected.sha256}</p>
-    ${pluginDetails(metadata)}
-    <h2>${t("Setup")}</h2><p>${t("Add it from Blockloom's plugin catalog, or install it with plugin-install.")}</p>
-    <h2>${t("Versions")}</h2>
-    <ul>${history.map(row => `<li><a href="/plugins/${esc(slug)}?version=${esc(row.version)}"${row.version === selected.version ? ' aria-current="page"' : ""}>${esc(row.version)}</a></li>`).join("")}</ul>`);
+  const found = await listedVersions<PluginMetadata>(env, slug, version, PLUGINS);
+  if (!found) return message(user, admin, tp("Not found"), tp("That plugin version doesn't exist."), 404);
+  const { history, selected } = found;
+  return page(selected.metadata.name, user, admin, `${listingHeader(PLUGINS, t("All plugins"), selected, history[0] ?? selected, [tierLabel(selected.metadata.tier)[0]])}
+    <p class="hint">${t("To add it, open your project in Blockloom and find it in the Plugins panel.")}</p>
+    ${pluginDetails(selected.metadata, selected)}
+    ${versionList(PLUGINS, history, selected)}`);
 }

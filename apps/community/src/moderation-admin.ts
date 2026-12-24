@@ -86,7 +86,7 @@ function commentRows(rows: Activity[], showReports = false): string {
     .map(
       (c) => `<li><input type="checkbox" name="c" value="${c.id}" aria-label="Select comment ${c.id}">
       <div class="body"><p class="meta muted">${userLink(c.user_id, c.name)} ${flags({ banned: c.banned, shadowbanned: c.shadowbanned, created_at: c.user_created })}
-        on <a href="/packs/${encodeURIComponent(c.pack_id)}#comment-${c.id}">${esc(c.pack_id)}</a> · ${esc(when(c.created_at))}
+        <span>on <a href="/packs/${encodeURIComponent(c.pack_id)}#comment-${c.id}">${esc(c.pack_id)}</a></span><span>${esc(when(c.created_at))}</span>
         ${c.held ? `<span class="pill">held</span>` : ""}${c.removed_at ? `<span class="pill bad">removed</span>` : ""}${showReports && c.reports ? ` <span class="pill bad">${c.reports} reports</span>` : ""}</p>
       <p>${commentHtml(c.body.slice(0, 600))}</p></div></li>`,
     )
@@ -160,7 +160,7 @@ export async function moderationPage(env: Env, user: User, notice = ""): Promise
     ? `<ul class="mod-list">${reports.results
         .map(
           (r) => `<li><div class="body"><p><a href="/packs/${encodeURIComponent(r.item_id)}">${esc(r.item_id)}</a>: ${esc(r.reason)}</p>
-          <p class="muted">by ${r.reporter_id ? userLink(r.reporter_id, r.reporter ?? r.reporter_id) : "a deleted account"} · ${esc(when(r.created_at))}</p>
+          <p class="muted meta"><span>by ${r.reporter_id ? userLink(r.reporter_id, r.reporter ?? r.reporter_id) : "a deleted account"}</span><span>${esc(when(r.created_at))}</span></p>
           <form class="mod-actions" method="post" action="/admin/reports/${r.id}"><button name="action" value="dismiss">Dismiss</button><button name="action" value="unlist">Take the pack down</button></form></div></li>`,
         )
         .join("")}</ul>`
@@ -179,7 +179,7 @@ export async function moderationPage(env: Env, user: User, notice = ""): Promise
     "Moderation",
     user,
     true,
-    `${MOD_CSS}<p class="crumbs"><a href="/admin">Review queue</a> · <a href="/admin/moderation/log">Moderation log</a></p>
+    `${MOD_CSS}<p class="crumbs meta"><a href="/admin">Review queue</a><a href="/admin/moderation/log">Moderation log</a></p>
      <h1>Moderation</h1>${notice ? `<p class="risky">${esc(notice)}</p>` : ""}
      <div class="mod-grid">
        <div class="mod-stat"><strong>${s.comments}</strong> comments in the last hour<br><span class="muted">${s.fresh} from new accounts (holds at ${FLOOD_PER_HOUR})</span></div>
@@ -379,7 +379,7 @@ export async function userPage(env: Env, viewer: User, id: string, notice = ""):
     `Moderate ${u.name}`,
     viewer,
     true,
-    `${MOD_CSS}<p class="crumbs"><a href="/admin/moderation">Moderation</a> · <a href="/admin/moderation/log">Log</a></p>
+    `${MOD_CSS}<p class="crumbs meta"><a href="/admin/moderation">Moderation</a><a href="/admin/moderation/log">Log</a></p>
      <h1>${esc(u.name)} ${flags(u)}</h1>${notice ? `<p class="risky">${esc(notice)}</p>` : ""}
      <p class="muted meta"><span class="mono">${esc(u.id)}</span><span>joined ${esc(when(u.created_at))}</span>
        ${u.username || u.public_id ? `<a href="/authors/${encodeURIComponent((u.username || u.public_id)!)}">profile</a>` : ""}

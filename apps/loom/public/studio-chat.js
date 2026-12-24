@@ -330,7 +330,7 @@ export function mountChat({ id, csrf, tool, stop, snapshot, review, checkSession
         copy.textContent = "Copied";
       } catch {
         shown.select();
-        copy.textContent = "Selected · copy manually";
+        copy.textContent = "Selected, copy manually";
       }
     };
     const links = sites.map(([name, url]) => {

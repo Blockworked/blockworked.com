@@ -304,7 +304,7 @@ export function installModels({ fields, change, getDraft, report, selected, sche
         (taken ? "See the R or T key scripts in Code." : "Add keyboard controls or use existing scripts.")
       : "";
     if (!spec && model.skeleton?.names.length >= 2)
-      info.textContent += " · Choose Animate from model to set up ragdoll physics.";
+      info.textContent += ". Choose Animate from model to set up ragdoll physics.";
     if (spec) {
       const clip = spec.clips[clipIndex];
       f.repeat.value = clip.loop_mode;

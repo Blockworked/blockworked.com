@@ -2,10 +2,10 @@ import { validateIntent } from "./chat-intent.js";
 
 // Keep the model and the service receiving the message paired.
 const routes = new Map([
-  ["openai/gpt-4o-mini", ["openai", "GPT-4o mini · OpenAI"]],
-  ["anthropic/claude-haiku-4.5", ["anthropic", "Claude Haiku 4.5 · Anthropic"]],
-  ["google/gemini-3-flash-preview", ["google-vertex/global", "Gemini 3 Flash Preview · Google Vertex"]],
-  ["deepseek/deepseek-v4.1-flash-1214", ["deepseek", "DeepSeek V4.1 Flash 1214 · DeepSeek"]],
+  ["openai/gpt-4o-mini", ["openai", "GPT-4o mini (OpenAI)"]],
+  ["anthropic/claude-haiku-4.5", ["anthropic", "Claude Haiku 4.5 (Anthropic)"]],
+  ["google/gemini-3-flash-preview", ["google-vertex/global", "Gemini 3 Flash Preview (Google Vertex)"]],
+  ["deepseek/deepseek-v4.1-flash-1214", ["deepseek", "DeepSeek V4.1 Flash 1214 (DeepSeek)"]],
 ]);
 const instructions = [
   "Help a Blockloom creator. You cannot see or change their project.",

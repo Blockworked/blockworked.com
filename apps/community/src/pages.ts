@@ -138,7 +138,7 @@ h1 .version { font-size: 15px; vertical-align: 6px; }
 ul.caps { margin: 10px 0 0; padding: 0; list-style: none; font-size: 13px; }
 ul.caps li { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
 ul.caps li::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
-li.risky::before { background: var(--warn); }
+ul.caps li.risky::before { background: var(--warn); }
 .card .status { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--glass-border); font-size: 13px; }
 ol { padding-left: 22px; }
 ol li { margin: 4px 0; }
@@ -233,9 +233,9 @@ export function capabilityList(kinds: string[]): string {
   return `<ul class="caps">${items.join("")}</ul>`;
 }
 
-/** The checkmark next to the author of a pack published by the Blockworked team. */
-export function verifiedBadge(): string {
-  return `<span class="verified" title="${t('Verified official pack')}" role="img" aria-label="${t('Verified official pack')}"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="currentColor"/><path d="M4.6 8.3l2.2 2.2 4.6-4.8" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
+/** The checkmark next to the Blockworked team's name. */
+export function verifiedBadge(label = t('Verified official pack')): string {
+  return `<span class="verified" title="${label}" role="img" aria-label="${label}"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="currentColor"/><path d="M4.6 8.3l2.2 2.2 4.6-4.8" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
 }
 
 function input(name: string, label: string, type = 'text', autocomplete = name): string {
@@ -244,7 +244,7 @@ function input(name: string, label: string, type = 'text', autocomplete = name):
 export function emailLogin(next: string): string {
   return `<div class="card"><h2>${t('Sign in with email')}</h2><form method="post" action="/auth/email/login">
     <input type="hidden" name="next" value="${esc(next)}">${input('email', 'Email', 'email', 'username')}${input('password', 'Password', 'password', 'current-password')}
-    <button class="primary">${t('Sign in')}</button></form><p><a href="/auth/email/signup">${t('Create an account')}</a> · <a href="/auth/email/forgot">${t('Forgot password?')}</a></p></div>
+    <button class="primary">${t('Sign in')}</button></form><p class="meta"><a href="/auth/email/signup">${t('Create an account')}</a><a href="/auth/email/forgot">${t('Forgot password?')}</a></p></div>
     <button type="button" data-passkey="login" data-next="${esc(next || '/account/security')}">${t('Sign in with a passkey')}</button><p id="auth-status" role="status"></p><script src="/account.js" defer></script>`;
 }
 

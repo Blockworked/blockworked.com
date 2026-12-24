@@ -118,7 +118,7 @@ export async function crashList(env: Env, base: string): Promise<{ title: string
     JOIN crash_reports c ON c.id = g.newest ORDER BY g.last DESC LIMIT 200`)
     .all<{ signature: string; n: number; last: number; id: number; message: string; version: string; app: string }>();
   const rows = results.map((r) => `<li><a href="${esc(`${base}/crashes/${r.id}`)}">${esc(r.message.slice(0, 160))}</a>
-    <span class="muted">${esc(r.app)} ${esc(r.version)} · ${r.n} ${r.n === 1 ? "report" : "reports"} · last ${esc(when(r.last))}</span></li>`).join("");
+    <span class="muted meta"><span>${esc(r.app)} ${esc(r.version)}</span><span>${r.n} ${r.n === 1 ? "report" : "reports"}</span><span>last ${esc(when(r.last))}</span></span></li>`).join("");
   return {
     title: "Crash reports",
     body: `<h1>Crash reports</h1><p class="muted">Sent by Blockloom when its user opts in. Kept ${KEEP_DAYS} days.</p>${rows ? `<ul class="ticket-list">${rows}</ul>` : `<p class="muted">None yet.</p>`}`,
@@ -134,7 +134,7 @@ export async function crashPage(env: Env, base: string, id: number): Promise<{ t
   return {
     title: `Crash ${r.id}`,
     body: `<p><a href="${esc(`${base}/crashes`)}">All crash reports</a></p><h1>${esc(r.message.slice(0, 200))}</h1>
-<p class="muted">${esc(r.app)} ${esc(r.version)} on ${esc(r.os)} ${esc(r.arch)} · ${esc(r.kind)} on thread ${esc(r.thread)} · crashed ${esc(when(r.crashed_at))} · ${same?.n ?? 1} with this signature (versions ${esc(same?.versions ?? r.version)})</p>
+<p class="muted meta"><span>${esc(r.app)} ${esc(r.version)} on ${esc(r.os)} ${esc(r.arch)}</span><span>${esc(r.kind)} on thread ${esc(r.thread)}</span><span>crashed ${esc(when(r.crashed_at))}</span><span>${same?.n ?? 1} with this signature (versions ${esc(same?.versions ?? r.version)})</span></p>
 <h2>Where</h2><pre>${esc(r.location)}</pre><h2>Message</h2><pre>${esc(r.message)}</pre><h2>Backtrace</h2><pre>${esc(r.backtrace)}</pre><h2>Recent problems</h2><pre>${esc(log)}</pre>`,
   };
 }

@@ -19,7 +19,7 @@ function view(env: Env, user: User, html: string, status = 200): Response {
 export async function staffAccounts(req: Request, env: Env, user: User | null, ctx?: Pick<ExecutionContext, 'waitUntil'>): Promise<Response> {
   if (!user || !isStaff(env, user)) return new Response('Not found', {status: 404});
   if (!await securityProof(req, env, user, true)) return view(env, user,
-    '<p>Support recovery requires MFA and an unlocked security-settings session. Enroll MFA in Account security, then unlock settings to continue.</p><p><a href="/account/security">Account security</a> · <a href="/account/unlock?next=%2Fstaff%2Faccounts">Unlock settings</a></p>', 403);
+    '<p>Support recovery requires MFA and an unlocked security-settings session. Enroll MFA in Account security, then unlock settings to continue.</p><p class="meta"><a href="/account/security">Account security</a><a href="/account/unlock?next=%2Fstaff%2Faccounts">Unlock settings</a></p>', 403);
   const path = new URL(req.url).pathname;
   if (req.method === 'GET' && path === '/staff/accounts') return view(env, user, `<p>Find an account in connection with a support ticket. Actions are audited. Recovery emails go only to the account's existing verified address.</p>
     <form method="post" action="/staff/accounts/lookup"><p><label>Ticket number <input type="text" inputmode="numeric" name="ticket" pattern="[0-9]+" required></label></p>
@@ -81,11 +81,11 @@ export async function staffAccounts(req: Request, env: Env, user: User | null, c
   const audit = await env.DB.prepare('SELECT action, actor_id, ticket_id, created_at FROM support_recovery_audit WHERE target_id = ? ORDER BY id DESC LIMIT 20').bind(target.id)
     .all<{action: string; actor_id: string; ticket_id: number; created_at: number}>();
   const hidden = `<input type="hidden" name="lookup" value="${esc(target.public_id)}"><input type="hidden" name="ticket" value="${ticket}"><input type="hidden" name="reason" value="${esc(reason)}">`;
-  return view(env, user, `<h2>${esc(target.name)}</h2><p>Account ${esc(target.public_id)} · ${target.banned ? 'Banned' : 'Active'}</p>
+  return view(env, user, `<h2>${esc(target.name)}</h2><p class="meta"><span>Account ${esc(target.public_id)}</span><span>${target.banned ? 'Banned' : 'Active'}</span></p>
     <p>Verified email: ${target.email ? esc(maskedEmail(target.email)) : 'None (provider sign-in)'}</p>
     <ul><li>Passkeys: ${keys?.n ?? 0}</li><li>Authenticator app: ${app ? 'Enabled' : 'Not enabled'}</li><li>Unused backup codes: ${codes?.n ?? 0}</li><li>Active sessions: ${sessions?.n ?? 0}</li></ul>
     <form method="post" action="/staff/accounts/reset">${hidden}<button ${target.email && !target.banned ? '' : 'disabled'}>Send password reset email</button></form>
     <form method="post" action="/staff/accounts/revoke">${hidden}<button>Revoke all browsers and apps</button></form>
     <p>Support cannot see recovery links or codes, change credentials, remove MFA, or sign in as this user.</p>
-    <h2>Recent support recovery actions</h2><ul>${audit.results.map(row => `<li>${esc(row.action)} · ${esc(row.actor_id)} · ticket #${row.ticket_id} · ${esc(new Date(row.created_at).toISOString())}</li>`).join('')}</ul>`);
+    <h2>Recent support recovery actions</h2><ul>${audit.results.map(row => `<li><span class="meta"><span>${esc(row.action)}</span><span>${esc(row.actor_id)}</span><span>ticket #${row.ticket_id}</span><span class="muted">${esc(new Date(row.created_at).toISOString())}</span></span></li>`).join('')}</ul>`);
 }

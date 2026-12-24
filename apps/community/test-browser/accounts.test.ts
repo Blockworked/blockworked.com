@@ -114,7 +114,7 @@ test('email verification, passwords, browser passkeys, backup codes and reset in
     await page.getByLabel('Macro file').setInputFiles(join('test', 'fixtures', 'community-starter.macro'));
     await page.getByRole('button', {name: 'Submit for review'}).click();
     await expect(page.getByRole('heading', {name: 'My submissions'})).toBeVisible();
-    await expect(page.getByText('Macro · Waiting for review')).toBeVisible();
+    await expect(page.locator('.block-item .meta', {hasText: 'Macro'})).toContainText('Waiting for review');
     await page.locator('.library-account summary').click();
     await page.getByRole('button', {name: 'Sign out', exact: true}).click();
     await login(initial);

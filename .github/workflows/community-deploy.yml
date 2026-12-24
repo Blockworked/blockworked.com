@@ -55,6 +55,7 @@ jobs:
           cache: npm
           cache-dependency-path: apps/community/package-lock.json
 
+      - run: node ../../scripts/check-separator-dots.mjs
       - run: npm ci
       # Translators work from locales/community.pot; a string added without re-extracting would stay English.
       - run: npm run i18n:check

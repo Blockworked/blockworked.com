@@ -117,7 +117,7 @@ export async function mountAgents({
         const selection = window.getSelection();
         instructions.parentElement.open = true;
         selection.selectAllChildren(instructions);
-        copy.textContent = "Selected · copy manually";
+        copy.textContent = "Selected, copy manually";
       }
     });
     panel.append(
@@ -201,7 +201,7 @@ export async function mountAgents({
       for (const grant of grants) {
         if (!validId(grant.id)) continue;
         row(
-          grant.clientName + " · Expires " + time(grant.expiresAt),
+          grant.clientName + ", expires " + time(grant.expiresAt),
           action(
             "Revoke",
             async () => {
@@ -225,7 +225,7 @@ export async function mountAgents({
         const grant = grants.find((g) => g.id === item.grantId);
         if (!grant || !validId(item.id)) continue;
         row(
-          grant.clientName + " · Revision " + item.baseRevision + " · Expires " + time(item.expiresAt),
+          grant.clientName + ", revision " + item.baseRevision + ", expires " + time(item.expiresAt),
           action("Review", () => review(item.id, { grants, candidates })),
         );
       }
@@ -282,7 +282,7 @@ export async function mountAgents({
       const preview = el("div", "agent-preview");
       const status = el("p", "dim", "Starting private preview…");
       content.replaceChildren(
-        el("p", "dim", grant.clientName + " · Saved revision " + base.revision + " · Expires " + time(until)),
+        el("p", "dim", grant.clientName + ", saved revision " + base.revision + ", expires " + time(until)),
         el("h3", "", "Add " + name + " at (" + x + ", " + y + ")"),
         el(
           "p",

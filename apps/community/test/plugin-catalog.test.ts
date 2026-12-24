@@ -277,14 +277,20 @@ test("plugin catalog publish, browse, index and review through the registry API"
     const listHtml = await (await get("/plugins")).text();
     assert.match(listHtml, /href="\/plugins\/com\.example\.voxel"/);
     assert.match(listHtml, /Voxel tools &#60;beta&#62;/);
+    // Listed like block packs: a card with a byline, plain permissions and a count.
+    assert.match(listHtml, /<article class="card pack">/);
+    assert.match(listHtml, /by <a class="author" href="\/authors\/staff">Fixture staff<\/a>/);
+    assert.match(listHtml, /<li class="risky">Goes online<\/li>/);
+    assert.match(listHtml, /<span>1 plugin<\/span>/);
     const pageHtml = await main("/plugins/com.example.voxel");
     assert.match(pageHtml, /Voxel tools &#60;beta&#62;/);
     assert.match(pageHtml, /Places voxels &#60;fast&#62;/);
     assert.match(pageHtml, /Fixture staff/);
-    assert.match(pageHtml, /declarative/);
-    assert.match(pageHtml, /project-storage/);
+    assert.match(pageHtml, /No-code plugin/);
+    assert.match(pageHtml, /Saves data and reads files in the project/);
+    assert.doesNotMatch(pageHtml, /project-storage/);
     assert.match(pageHtml, /MIT/);
-    assert.match(pageHtml, /plugin-install/);
+    assert.match(pageHtml, /Plugins panel/);
     assert.match(pageHtml, /versions\/1\.0\.0\/download/);
     assert.ok(!pageHtml.includes("<beta>"));
 
@@ -343,8 +349,8 @@ test("plugin catalog publish, browse, index and review through the registry API"
       assert.doesNotMatch(await main("/me", "other"), /Notes &#60;panel&#62;|Waiting for review/);
       const reviewHtml = await main(review);
       assert.match(reviewHtml, /Notes &#60;panel&#62;/);
-      assert.match(reviewHtml, /portable/);
-      assert.match(reviewHtml, /project-storage/);
+      assert.match(reviewHtml, /Sandboxed plugin/);
+      assert.match(reviewHtml, /Saves data and reads files in the project/);
       assert.match(reviewHtml, /Apache-2\.0/);
       const reviewedFile = await mf!.dispatchFetch(origin + review + "/file", { headers: session("staff") });
       assert.equal(reviewedFile.status, 200);

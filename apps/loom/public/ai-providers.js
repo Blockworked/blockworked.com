@@ -1,6 +1,6 @@
 import { localReply, validateIntent } from "./chat-intent.js";
 
-export const commands = { id: "commands", label: "Built-in commands · Free" };
+export const commands = { id: "commands", label: "Built-in commands (free)" };
 
 export async function chromeProvider() {
   const availability = await globalThis.LanguageModel?.availability?.();

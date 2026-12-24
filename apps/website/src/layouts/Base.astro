@@ -15,7 +15,7 @@ const {
   title,
   description = t('Build keyboard and mouse macros by snapping blocks together. Free for Windows, macOS, and Linux.'),
 } = Astro.props;
-const fullTitle = title ? `${title} · Blockwork` : t('Blockwork - Blocky automation');
+const fullTitle = title ? `${title} | Blockwork` : t('Blockwork - Blocky automation');
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const alternates = LANGUAGES.length > 1 ? LANGUAGES.map(l => ({ tag: l.tag, href: new URL(l.prefix + (l.prefix && L.path === '/' ? '/' : L.path), Astro.site).href })) : [];
 // For the head script: each language's prefix, by code and by lower-case tag.

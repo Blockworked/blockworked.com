@@ -29,7 +29,7 @@ export async function reviewQueue(env: Env, user: User, admin: boolean): Promise
     "Review",
     user,
     admin,
-    `${MOD_CSS}<p class="crumbs"><a href="/admin/moderation">Moderation</a> · <a href="/admin/moderation/log">Moderation log</a></p>
+    `${MOD_CSS}<p class="crumbs meta"><a href="/admin/moderation">Moderation</a><a href="/admin/moderation/log">Moderation log</a></p>
      <h1>Waiting for review</h1>${await catalogQueue(env)}
      <h2>Block packs</h2>${list || `<p class="muted">No block packs waiting for review.</p>`}
      ${hidden ? `<h2>From shadowbanned accounts</h2><p class="muted">They think these are waiting like any other.</p>${hidden}` : ""}

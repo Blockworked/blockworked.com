@@ -164,14 +164,14 @@ export function date(ms: number): string {
 }
 
 
-export function authorLink(name: string, publicId: string | null | undefined, official: boolean): string {
-  const label = `${esc(name)}${official ? verifiedBadge() : ""}`;
+export function authorLink(name: string, publicId: string | null | undefined, badge = ""): string {
+  const label = `${esc(name)}${badge}`;
   return publicId ? `<a class="author" href="/authors/${encodeURIComponent(publicId)}">${label}</a>` : label;
 }
 
 // Lucide's arrow-left and chevron-right, drawn like the site nav's icons.
 const LUCIDE = `xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"`;
-const BACK = `<svg ${LUCIDE} width="15" height="15"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>`;
+export const BACK = `<svg ${LUCIDE} width="15" height="15"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>`;
 export const CHECK = `<svg ${LUCIDE}><path d="M20 6 9 17l-5-5"/></svg>`;
 export const PEN = `<svg ${LUCIDE}><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg>`;
 const COMMENT_ICON = `<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
@@ -182,7 +182,7 @@ export function listedCard(p: ListedPack): string {
   return `<article class="card pack">
     <div class="pack-head"><h3><a href="${href}">${esc(p.name)}</a> <span class="version">${esc(p.version)}</span></h3>
       ${p.comments ? `<a class="count" href="${href}#comments" title="${tn("{n} comment", "{n} comments", p.comments)}">${COMMENT_ICON}${p.comments}</a>` : ""}</div>
-    <p class="muted by meta"><span>${t("by {author}", { author: raw(authorLink(p.author, p.author_username || p.author_public_id, p.owner_id === OFFICIAL_OWNER)) })}</span><span>${tn("{n} block", "{n} blocks", count)}</span><span>${t("updated {date}", { date: date(p.submitted_at) })}</span></p>
+    <p class="muted by meta"><span>${t("by {author}", { author: raw(authorLink(p.author, p.author_username || p.author_public_id, p.owner_id === OFFICIAL_OWNER ? verifiedBadge() : "")) })}</span><span>${tn("{n} block", "{n} blocks", count)}</span><span>${t("updated {date}", { date: date(p.submitted_at) })}</span></p>
     <p>${esc(p.description)}</p>${blockPictures(p)}${capabilityList(JSON.parse(p.capabilities))}</article>`;
 }
 
@@ -292,7 +292,7 @@ function packHeader(p: ListedPack, current: "overview" | "source", versionNote =
   return `<p class="crumbs"><a href="/">${BACK}All packs</a></p>
     <div class="pack-title"><h1>${esc(p.name)} <span class="version">${esc(p.version)}</span></h1>
       <p class="actions"><a class="button" href="/packs/${p.sha256}.json" download="${esc(p.pack_id)}.blockpack">${t('Download')}</a></p></div>
-    <p class="muted by meta"><span>${t("by {author}", { author: raw(authorLink(p.author, p.author_username || p.author_public_id, p.owner_id === OFFICIAL_OWNER)) })}</span><span>${t("updated {date}", { date: date(p.submitted_at) })}</span><span>${t("first shared {date}", { date: date(p.pack_created_at) })}</span>${versionNote}</p>
+    <p class="muted by meta"><span>${t("by {author}", { author: raw(authorLink(p.author, p.author_username || p.author_public_id, p.owner_id === OFFICIAL_OWNER ? verifiedBadge() : "")) })}</span><span>${t("updated {date}", { date: date(p.submitted_at) })}</span><span>${t("first shared {date}", { date: date(p.pack_created_at) })}</span>${versionNote}</p>
     <nav class="tabs" aria-label="${t('Pack')}">${tab("overview", base, "Overview")}${tab("source", `${base}/source`, "Source")}${tab("comments", `${base}#comments`, `Comments <span class="n">${p.comments}</span>`)}</nav>`;
 }
 

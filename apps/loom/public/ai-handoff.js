@@ -5,7 +5,7 @@ import { validateIntent } from "./chat-intent.js";
 // pasted JSON as data. The usual intent checks, preview and review still apply.
 export const handoff = {
   id: "handoff",
-  label: "Your own AI chat · Copy and paste",
+  label: "Your own AI chat, copy and paste",
   availability: "ready",
   payer: "Uses your own ChatGPT, Claude or Gemini plan or free allowance, under that site's terms.",
   reason:

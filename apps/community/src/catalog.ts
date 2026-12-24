@@ -1,28 +1,32 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { json } from "./api.ts";
-import { authorLink, catalogHeader } from "./browse.ts";
+import { catalogHeader } from "./browse.ts";
+import { factRows, fileRows, listingCard, listingHeader, listingResults, versionList } from "./catalog-ui.ts";
 import type { User } from "./auth.ts";
 import type { Env } from "./index.ts";
-import { t, tp } from "./i18n.ts";
+import { t, tn, tp } from "./i18n.ts";
 import { MAX_MACRO_BYTES, type MacroMetadata } from "./macro-release.ts";
+import { OFFICIAL_OWNER } from "./packs.ts";
 import { capabilityList, esc, message, page } from "./pages.ts";
 
 export const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 // Blockloom's reverse-domain plugin id: lowercase segments starting with a letter.
 export const PLUGIN_ID = /^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+$/;
 export const VERSION = /^(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})$/;
-// What each catalog section stores: its kind column, API path, file and size cap.
+// What each catalog section stores: its kind column, API and page paths, file and size cap.
 export interface Kind {
   kind: "macro" | "model" | "plugin";
   api: string;
+  /** Where its pages live. */
+  path: string;
   extension: string;
   maxBytes: number;
   noun: string;
 }
-export const MACROS: Kind = { kind: "macro", api: "/api/catalog/v1/macros", extension: "macro", maxBytes: MAX_MACRO_BYTES, noun: "macro" };
-export const MODELS: Kind = { kind: "model", api: "/api/catalog/v1/models", extension: "onnx", maxBytes: 64 * 1024 * 1024, noun: "model" };
-export const PLUGINS: Kind = { kind: "plugin", api: "/api/catalog/v1/plugins", extension: "zip", maxBytes: 256 * 1024 * 1024, noun: "plugin" };
+export const MACROS: Kind = { kind: "macro", api: "/api/catalog/v1/macros", path: "/macros", extension: "macro", maxBytes: MAX_MACRO_BYTES, noun: "macro" };
+export const MODELS: Kind = { kind: "model", api: "/api/catalog/v1/models", path: "/models", extension: "onnx", maxBytes: 64 * 1024 * 1024, noun: "model" };
+export const PLUGINS: Kind = { kind: "plugin", api: "/api/catalog/v1/plugins", path: "/plugins", extension: "zip", maxBytes: 256 * 1024 * 1024, noun: "plugin" };
 
 /** Plugin ids are reverse-domain; other catalog listings use hyphenated slugs. */
 export function validSlug(slug: string, spec: Kind): boolean {
@@ -56,22 +60,47 @@ export function release<M = MacroMetadata>(row: ReleaseRow, spec: Kind = MACROS)
   };
 }
 
-export async function latest<M = MacroMetadata>(env: Env, query: string, pageNumber: number, spec: Kind = MACROS) {
-  const kind = spec.kind;
+/** A release, plus whether the Blockworked team published it, for the site's own pages. */
+export function listing<M = MacroMetadata>(row: ReleaseRow, spec: Kind = MACROS) {
+  return { ...release<M>(row, spec), official: row.publisher_id === OFFICIAL_OWNER };
+}
+
+async function latestRows(env: Env, query: string, pageNumber: number, spec: Kind) {
   const { results } = await env.DB.prepare(`${visible}
     AND r.id = (SELECT max(id) FROM catalog_releases WHERE kind = a.kind AND slug = a.slug)
     AND (instr(lower(json_extract(r.metadata, '$.name')), lower(?)) > 0
       OR instr(lower(json_extract(r.metadata, '$.description')), lower(?)) > 0
       OR instr(lower(u.name), lower(?)) > 0 OR instr(a.slug, lower(?)) > 0)
     ORDER BY r.id DESC LIMIT 51 OFFSET ?`)
-    .bind(kind, query, query, query, query, (pageNumber - 1) * 50).all<ReleaseRow>();
-  return { items: results.slice(0, 50).map(row => release<M>(row, spec)), next_page: results.length > 50 ? pageNumber + 1 : null };
+    .bind(spec.kind, query, query, query, query, (pageNumber - 1) * 50).all<ReleaseRow>();
+  return { rows: results.slice(0, 50), next_page: results.length > 50 ? pageNumber + 1 : null };
 }
 
-export async function versions<M = MacroMetadata>(env: Env, slug: string, spec: Kind = MACROS) {
+export async function latest(env: Env, query: string, pageNumber: number, spec: Kind) {
+  const { rows, next_page } = await latestRows(env, query, pageNumber, spec);
+  return { items: rows.map(row => release(row, spec)), next_page };
+}
+
+export async function latestListings<M = MacroMetadata>(env: Env, query: string, pageNumber: number, spec: Kind = MACROS) {
+  const { rows, next_page } = await latestRows(env, query, pageNumber, spec);
+  return { items: rows.map(row => listing<M>(row, spec)), next_page };
+}
+
+async function versionRows(env: Env, slug: string, spec: Kind) {
   const { results } = await env.DB.prepare(`${visible} AND a.slug = ? ORDER BY r.id DESC LIMIT 50`)
     .bind(spec.kind, slug).all<ReleaseRow>();
-  return results.map(row => release<M>(row, spec));
+  return results;
+}
+
+/** The newest versions, with the one asked for (or the newest); null when it isn't listed. */
+export async function listedVersions<M = MacroMetadata>(env: Env, slug: string, version: string | null, spec: Kind = MACROS) {
+  const history = (await versionRows(env, slug, spec)).map(row => listing<M>(row, spec));
+  let selected = version ? history.find(row => row.version === version) : history[0];
+  if (!selected && version) {
+    const row = await exact(env, slug, version, spec);
+    if (row) selected = listing<M>(row, spec);
+  }
+  return selected ? { history, selected } : null;
 }
 
 export async function exact(env: Env, slug: string, version: string, spec: Kind = MACROS) {
@@ -164,7 +193,7 @@ export async function catalogApi(req: Request, env: Env, url: URL): Promise<Resp
     return json({ error: `${Noun} not found: check the listing name or search the catalog.` }, 404);
   }
   if (selection === undefined) {
-    const releases = await versions(env, slug, spec);
+    const releases = (await versionRows(env, slug, spec)).map(row => release(row, spec));
     return releases.length ? json({ latest: releases[0], versions: releases.map(r => r.version) })
       : json({ error: `${Noun} not found: check the listing name or search the catalog.` }, 404);
   }
@@ -177,16 +206,14 @@ export async function catalogApi(req: Request, env: Env, url: URL): Promise<Resp
 
 export async function macroBrowse(env: Env, user: User | null, admin: boolean, url: URL): Promise<Response> {
   const { query, pageNumber } = filters(url);
-  const { items, next_page } = await latest(env, query, pageNumber);
-  const pageLink = (n: number) => "/macros?" + new URLSearchParams({ q: query, page: String(n) }).toString().replaceAll("&", "&amp;");
+  const { items, next_page } = await latestListings(env, query, pageNumber);
   return page(tp("Community"), user, admin,
     `${catalogHeader("/macros", query)}
-    <div class="pack-list">${items.map(item => `<article class="block-item">
-      <h2><a href="/macros/${item.slug}">${esc(item.metadata.name)}</a> <span class="version">${item.version}</span></h2>
-      <p class="muted">${esc(item.publisher.name)}</p><p>${esc(item.metadata.description)}</p>
-    </article>`).join("") || `<p class="muted">${t("No macros found.")}</p>`}</div>
-    ${pageNumber > 1 ? `<a class="button" href="${pageLink(pageNumber - 1)}">${t("Previous")}</a>` : ""}
-    ${next_page ? `<a class="button" href="${pageLink(next_page)}">${t("Next")}</a>` : ""}
+    ${listingResults(MACROS, {
+      cards: items.map(item => listingCard(MACROS, item, [], capabilityList(item.metadata.permissions))),
+      count: tn("{n} macro", "{n} macros", items.length), none: t("No macros yet."), noMatch: t("No macros match that."),
+      seeAll: t("See every macro"), query, pageNumber, nextPage: next_page,
+    })}
     ${admin && env.MACRO_PUBLISH_ENABLED === "true" ? `<p><a href="/admin/macros/publish">${t("Publish a macro")}</a></p>` : ""}`);
 }
 
@@ -201,27 +228,19 @@ function blockLabel(block: MacroMetadata["preview"][number][number]): string {
 export function macroPreview(metadata: MacroMetadata): string {
   return `<h2>${t("Block preview")}</h2>
     ${metadata.preview.map(stack => `<ol>${stack.map(block => `<li>${blockLabel(block)}</li>`).join("")}</ol>`).join("")}
-    <h2>${t("Permissions")}</h2>${capabilityList(metadata.permissions)}`;
+    <h2>${t("What it can do")}</h2>${capabilityList(metadata.permissions)}`;
 }
 
 export async function macroPage(env: Env, user: User | null, admin: boolean, slug: string, version: string | null): Promise<Response> {
   if (!SLUG.test(slug) || slug.length > 64 || (version !== null && !VERSION.test(version))) {
     return message(user, admin, tp("Not found"), tp("That macro version doesn't exist."), 404);
   }
-  const history = await versions(env, slug);
-  const exactRow = version && history.every(row => row.version !== version) ? await exact(env, slug, version) : null;
-  const selected = version ? history.find(row => row.version === version) ?? (exactRow && release(exactRow)) : history[0];
-  if (!selected) return message(user, admin, tp("Not found"), tp("That macro version doesn't exist."), 404);
-  const { metadata, publisher } = selected;
-  return page(metadata.name, user, admin, `<p class="crumbs"><a href="/macros">${t("All macros")}</a></p>
-    <h1>${esc(metadata.name)} <span class="version">${selected.version}</span></h1>
-    <p class="muted">${authorLink(publisher.name, publisher.id, false)}</p>
-    <p>${esc(metadata.description)}</p>
-    <p><a class="button primary" href="${MACROS.api}/${slug}/versions/${selected.version}/download">${t("Download {version}", { version: selected.version })}</a></p>
-    <p class="muted mono">SHA-256 ${selected.sha256}</p>
-    <h2>${t("Trigger")}</h2><p>${t("Runs when you choose Run in Blockwork.")}</p>
-    ${macroPreview(metadata)}
-    <h2>${t("Setup")}</h2><p>${t("No external apps, devices or settings required.")}</p>
-    <h2>${t("Versions")}</h2>
-    <ul>${history.map(row => `<li><a href="/macros/${slug}?version=${row.version}"${row.version === selected.version ? ' aria-current="page"' : ""}>${row.version}</a></li>`).join("")}</ul>`);
+  const found = await listedVersions(env, slug, version);
+  if (!found) return message(user, admin, tp("Not found"), tp("That macro version doesn't exist."), 404);
+  const { history, selected } = found;
+  return page(selected.metadata.name, user, admin, `${listingHeader(MACROS, t("All macros"), selected, history[0] ?? selected, [])}
+    <p class="hint">${t("Runs when you choose Run in Blockwork. No external apps, devices or settings required.")}</p>
+    ${macroPreview(selected.metadata)}
+    <h2>${t("Details")}</h2>${factRows(fileRows(selected))}
+    ${versionList(MACROS, history, selected)}`);
 }

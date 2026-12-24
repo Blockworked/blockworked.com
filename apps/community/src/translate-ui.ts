@@ -164,7 +164,7 @@ export const TRANSLATE_JS = `
         const li = document.createElement('li'), label = document.createElement('span'), code = document.createElement('span');
         li.id = 'language-option-' + i; li.setAttribute('role', 'option'); li.setAttribute('aria-selected', 'false');
         label.className = 'language-label'; label.textContent = e.mine || e.english;
-        const other = [e.mine ? e.english : '', e.native].filter(Boolean).join(' · ');
+        const other = [e.mine ? e.english : '', e.native].filter(Boolean).join(', ');
         if (other) { const n = document.createElement('span'); n.className = 'language-native'; n.textContent = other; if (e.native) n.lang = e.code.replace(/@.*/, '').replace(/_/g, '-'); label.append(n); }
         code.className = 'language-code'; code.textContent = e.code;
         li.append(label, code);

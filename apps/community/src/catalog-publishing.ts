@@ -347,7 +347,7 @@ export async function myCatalogSubmissions(env: Env, user: User): Promise<string
   return results.map(row => `<article class="block-item">
     <h3>${row.status === "approved" ? `<a href="${pathOf(row.kind, row.slug, row.version)}">${esc(nameOf(row))}</a>` : esc(nameOf(row))}
       <span class="version">${esc(row.version)}</span></h3>
-    <p class="muted">${kindLabel(row.kind)} · ${statusLabel(row.status)}</p>
+    <p class="muted meta"><span>${kindLabel(row.kind)}</span><span>${statusLabel(row.status)}</span></p>
     ${row.reason ? `<p>${esc(row.reason)}</p>` : ""}
   </article>`).join("");
 }
@@ -361,7 +361,7 @@ export async function catalogQueue(env: Env): Promise<string> {
   ).all<ReviewSubmission>();
   const entries = (shadowbanned: boolean) => results.filter(row => !!row.shadowbanned === shadowbanned).map(row => `<article class="block-item">
     <h3><a href="${reviewPath(row.id)}">${esc(nameOf(row))}</a> <span class="version">${esc(row.version)}</span></h3>
-    <p class="muted">${kindLabel(row.kind)} · ${esc(row.author)}</p>
+    <p class="muted meta"><span>${kindLabel(row.kind)}</span><span>${esc(row.author)}</span></p>
   </article>`).join("");
   const visible = entries(false);
   const hidden = entries(true);

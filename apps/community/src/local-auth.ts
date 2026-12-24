@@ -47,7 +47,7 @@ async function settings(req: Request, env: Env, user: User): Promise<Response> {
     <p>${t('Security settings are unlocked for this browser. Settings lock after 30 minutes of inactivity or one hour total.')}</p><form method="post" action="/account/lock"><button>${t('Lock security settings')}</button></form>
     <section class="card"><h2>${t('Email and password')}</h2>${email ? `<p>${esc(email.email)}</p><form method="post" action="/account/password">${input('password', tp('New password'), 'password', 'new-password')}<button>${t('Change password')}</button></form>
       <h3>${t('Change linked email')}</h3><form method="post" action="/account/email-change/start">${input('email', tp('New email address'), 'email')}<button>${t('Request email change')}</button></form>
-      ${pending ? `<p>${t('Pending: {email}', { email: pending.new_email })} · ${pending.old_confirmed ? t('Current address: confirmed') : t('Current address: waiting')} · ${pending.new_confirmed ? t('New address: confirmed') : t('New address: waiting')}</p><form method="post" action="/account/email-change/finish"><button ${pending.old_confirmed && pending.new_confirmed ? '' : 'disabled'}>${t('Finish email change')}</button></form>` : ''}` :
+      ${pending ? `<p class="meta"><span>${t('Pending: {email}', { email: pending.new_email })}</span><span>${pending.old_confirmed ? t('Current address: confirmed') : t('Current address: waiting')}</span><span>${pending.new_confirmed ? t('New address: confirmed') : t('New address: waiting')}</span></p><form method="post" action="/account/email-change/finish"><button ${pending.old_confirmed && pending.new_confirmed ? '' : 'disabled'}>${t('Finish email change')}</button></form>` : ''}` :
       `<p>${t('Add verified email credentials to this account. This preserves your packs and support tickets.')}</p><form method="post" action="/account/email">${input('email', 'Email', 'email')}<button>${t('Verify email')}</button></form>`}
     <p>${t('Use a unique password with at least 15 characters. Password managers and pasting are supported.')}</p></section>
     <section class="card"><h2>${t('Connected sign-in accounts')}</h2>
@@ -69,7 +69,7 @@ async function settings(req: Request, env: Env, user: User): Promise<Response> {
     <form method="post" action="/account/revoke"><button>${t('Sign out all browsers and apps')}</button></form></section>
     <section class="card"><h2>${t('Recent account changes')}</h2><ul>${activity.results.map(event => {
       const label = event.action === 'email_changed' ? tp('Linked email changed') : event.action === 'oauth_connected' ? tp('Sign-in connected') : tp('Sign-in disconnected');
-      return `<li>${esc(label)}${event.detail ? `: ${esc(PROVIDERS[event.detail as keyof typeof PROVIDERS] || event.detail)}` : ''} · ${esc(new Date(event.created_at).toISOString())}</li>`;
+      return `<li><span class="meta"><span>${esc(label)}${event.detail ? `: ${esc(PROVIDERS[event.detail as keyof typeof PROVIDERS] || event.detail)}` : ''}</span><span class="muted">${esc(new Date(event.created_at).toISOString())}</span></span></li>`;
     }).join('') || `<li>${t('No recent changes.')}</li>`}</ul></section>
     <section class="card"><h2>${t('Account status')}</h2><a class="button" href="/account/lifecycle">${t('Deactivate or delete account')}</a></section>
     <p id="auth-status" role="status"></p><script src="/account.js" defer></script>`);
