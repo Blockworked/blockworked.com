@@ -84,8 +84,11 @@ export function hostedInput(scene, frame, channel, signal) {
     if (!locked()) return;
     event.preventDefault();
     const { type, pointerId, button, buttons, movementX, movementY, deltaX, deltaY, deltaMode } = event;
+    // The engine lets go of a held Shift or Ctrl when a mouse event says it is up.
+    const { shiftKey, ctrlKey, altKey, metaKey } = event;
+    const keys = { shiftKey, ctrlKey, altKey, metaKey };
     channel.postMessage({
-      pointer: { type, pointerId, button, buttons, movementX, movementY, deltaX, deltaY, deltaMode },
+      pointer: { type, pointerId, button, buttons, movementX, movementY, deltaX, deltaY, deltaMode, ...keys },
     });
   }
   for (const type of ["pointermove", "pointerdown", "pointerup", "wheel"])

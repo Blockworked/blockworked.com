@@ -69,3 +69,25 @@ test("only a fullscreen lock lost with window focus is restored", (t) => {
   switchAway();
   assert.equal(locks, 4);
 });
+
+test("mouse events sent to the game keep the held modifier keys", (t) => {
+  const stage = Object.assign(new EventTarget(), { classList: { add() {}, remove() {} } });
+  globalThis.window = new EventTarget();
+  globalThis.document = Object.assign(new EventTarget(), { hasFocus: () => true, exitPointerLock() {} });
+  const controller = new AbortController();
+  t.after(() => {
+    controller.abort();
+    delete globalThis.document;
+    delete globalThis.window;
+  });
+  const frame = Object.assign(new EventTarget(), { focus() {} });
+  const sent = [];
+  hostedInput({ closest: () => stage }, frame, { postMessage: (m) => sent.push(m) }, controller.signal);
+  document.pointerLockElement = frame;
+  const held = { shiftKey: true, ctrlKey: true, altKey: false, metaKey: false };
+  for (const type of ["pointermove", "pointerdown", "pointerup", "wheel"]) {
+    frame.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), held));
+    const { shiftKey, ctrlKey, altKey, metaKey } = sent.at(-1).pointer;
+    assert.deepEqual({ shiftKey, ctrlKey, altKey, metaKey }, held, type);
+  }
+});
