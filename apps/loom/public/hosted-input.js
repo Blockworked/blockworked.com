@@ -9,6 +9,9 @@ export function hostedInput(scene, frame, channel, signal) {
     menu = false,
     escaped = false,
     pending = false,
+    raw = true,
+    held = false,
+    dropped = -Infinity,
     timer;
   function focus() {
     if (document.activeElement !== frame) frame.focus({ preventScroll: true });
@@ -26,6 +29,8 @@ export function hostedInput(scene, frame, channel, signal) {
   }
   function changed() {
     pending = false;
+    if (held && !locked()) dropped = Date.now();
+    held = locked();
     if (menu && locked()) {
       document.exitPointerLock();
       return;
@@ -38,14 +43,21 @@ export function hostedInput(scene, frame, channel, signal) {
     else if (!escaped && full() && !document.hasFocus()) resume = true;
     else if (!resume) reveal();
   }
+  // Raw input skips the pointer warping that can make movement jump.
+  async function lock() {
+    if (!raw) return frame.requestPointerLock();
+    try {
+      await frame.requestPointerLock({ unadjustedMovement: true });
+    } catch (error) {
+      if (error?.name !== "NotSupportedError") throw error;
+      raw = false;
+      await frame.requestPointerLock();
+    }
+  }
   function capture() {
     if (!wanted || native || locked() || pending || signal.aborted || document.hidden) return;
     pending = true;
-    try {
-      frame.requestPointerLock()?.catch(changed);
-    } catch {
-      changed();
-    }
+    lock().catch(changed);
   }
   stage.addEventListener("gamefullscreen", capture, { signal });
   stage.addEventListener(
@@ -66,6 +78,15 @@ export function hostedInput(scene, frame, channel, signal) {
     resume = false;
     capture();
   }
+  // Browsers keep Ctrl+W for themselves, and games use both keys. Some drop
+  // the mouse just before closing.
+  window.addEventListener(
+    "beforeunload",
+    (event) => {
+      if (native || locked() || Date.now() - dropped < 1000) event.preventDefault();
+    },
+    { signal },
+  );
   window.addEventListener("blur", away, { signal });
   window.addEventListener("focus", back, { signal });
   document.addEventListener("visibilitychange", () => (document.hidden ? away() : back()), { signal });
@@ -122,10 +143,12 @@ export function hostedInput(scene, frame, channel, signal) {
         if (resume) back();
         break;
       case "lost":
+        if (native) dropped = Date.now();
         native = false;
         resume = full() && !menu && !escaped;
         break;
       case "released":
+        if (native) dropped = Date.now();
         native = false;
         if (!resume && !menu) reveal();
         break;

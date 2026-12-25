@@ -5,8 +5,17 @@ function hostedMouse(canvas, channel) {
   hint.style.top = "76px";
   let external = false;
   let menu = false;
+  let wanted = false;
+  let timer;
+  function ask() {
+    hint.hidden = false;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      hint.hidden = true;
+    }, 4000);
+  }
   canvas.addEventListener("blockloom-unlock", () => {
-    external = false;
+    external = wanted = false;
     menu = true;
     hint.hidden = true;
     channel.postMessage("unlock");
@@ -16,6 +25,7 @@ function hostedMouse(canvas, channel) {
   });
   canvas.requestPointerLock = function () {
     menu = false;
+    wanted = true;
     if (external || !matchMedia("(any-pointer: fine)").matches) return;
     if (navigator.userActivation?.isActive) return request.call(canvas);
     channel.postMessage("capture");
@@ -28,6 +38,12 @@ function hostedMouse(canvas, channel) {
       return;
     }
     channel.postMessage(document.pointerLockElement ? "captured" : document.hasFocus() ? "released" : "lost");
+  });
+  // The page's copies of a held mouse are untrusted. Anything else is a free cursor.
+  canvas.addEventListener("pointermove", (event) => {
+    if (!wanted || !event.isTrusted || event.pointerType !== "mouse" || document.pointerLockElement) return;
+    event.stopPropagation();
+    if (!external && hint.hidden) ask();
   });
   function edge(event) {
     if (
@@ -42,11 +58,8 @@ function hostedMouse(canvas, channel) {
   return (data) => {
     if (typeof data?.captured === "boolean") {
       external = data.captured;
-      hint.hidden = external || menu || data.menu;
-      if (!external)
-        setTimeout(() => {
-          hint.hidden = true;
-        }, 4000);
+      if (external || menu || data.menu) hint.hidden = true;
+      else ask();
     } else if (external && data?.pointer) {
       const init = {
         ...data.pointer,

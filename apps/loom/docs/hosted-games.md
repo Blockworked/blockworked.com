@@ -60,6 +60,13 @@ restores mouse capture if it was active and the browser allows it. Press
 Escape to release the mouse and click the game to capture it again. Move
 the pointer to the top edge or tap there to see fullscreen controls.
 
+A new tab or Alt+Tab also releases the mouse. The view then ignores the free
+cursor and the game asks for a click. Browsers keep some shortcuts, such as
+Ctrl+W and Ctrl+T, for themselves. Loom asks before the tab closes while the
+game holds the mouse. In Chromium browsers, Loom's **Fullscreen** passes those
+keys to the game. F11 and Firefox do not. Avoid Ctrl as a default key in a
+game meant for the Web.
+
 On a phone, **Fullscreen** requests landscape when supported. The player draws
 the touch controls itself: the game's own, plus a stick and buttons for the
 other keys and actions its blocks read. A player built before Blockloom had

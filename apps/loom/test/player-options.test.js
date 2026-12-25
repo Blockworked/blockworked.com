@@ -60,3 +60,56 @@ test("path tracing respects desktop limits and keeps scene defaults until overri
     mode: "Hybrid",
   });
 });
+
+test("a free cursor cannot turn a game that wants the mouse", () => {
+  const hint = { style: {}, hidden: true };
+  const document = Object.assign(new EventTarget(), {
+    getElementById: () => hint,
+    hasFocus: () => true,
+    exitPointerLock() {},
+  });
+  const window = new EventTarget();
+  const canvas = Object.assign(new EventTarget(), {
+    requestPointerLock() {
+      document.pointerLockElement = canvas;
+      document.dispatchEvent(new Event("pointerlockchange"));
+    },
+  });
+  // Node cannot make a trusted event, so read the flag from the fixture.
+  const listen = canvas.addEventListener.bind(canvas);
+  canvas.addEventListener = (type, run) =>
+    listen(type, (event) => run(type === "pointermove" ? event.view : event));
+  const hostedMouse = runInNewContext(script + "\nhostedMouse", {
+    document,
+    window,
+    navigator: { userActivation: { isActive: true } },
+    matchMedia: () => ({ matches: true }),
+    setTimeout: () => 0,
+    clearTimeout() {},
+  });
+  const input = hostedMouse(canvas, { postMessage() {} });
+  function passes(fields) {
+    let through = true;
+    const view = {
+      isTrusted: true,
+      pointerType: "mouse",
+      clientY: 200,
+      stopPropagation: () => (through = false),
+      ...fields,
+    };
+    canvas.dispatchEvent(Object.assign(new Event("pointermove"), { view }));
+    return through;
+  }
+  assert.equal(passes(), true, "a menu keeps its cursor");
+  canvas.requestPointerLock();
+  assert.equal(passes(), true);
+  document.pointerLockElement = null;
+  assert.equal(passes(), false, "a new tab dropped the mouse");
+  assert.equal(hint.hidden, false, "the player is told to click");
+  assert.equal(passes({ pointerType: "touch" }), true);
+  input({ captured: true });
+  assert.equal(passes({ isTrusted: false }), true, "the page holds the mouse for the game");
+  assert.equal(hint.hidden, true);
+  canvas.dispatchEvent(new Event("blockloom-unlock"));
+  assert.equal(passes(), true);
+});

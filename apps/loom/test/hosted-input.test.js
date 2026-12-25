@@ -69,3 +69,54 @@ test("only a fullscreen lock lost with window focus is restored", (t) => {
   switchAway();
   assert.equal(locks, 4);
 });
+
+test("capture asks for raw movement and closing asks only while the game has the mouse", async (t) => {
+  const stage = Object.assign(new EventTarget(), { classList: { add() {}, remove() {} } });
+  globalThis.window = new EventTarget();
+  globalThis.document = Object.assign(new EventTarget(), { hasFocus: () => true, exitPointerLock() {} });
+  const controller = new AbortController();
+  t.after(() => {
+    controller.abort();
+    delete globalThis.document;
+    delete globalThis.window;
+  });
+  t.mock.timers.enable({ apis: ["Date"], now: 5000 });
+  const asked = [];
+  const frame = Object.assign(new EventTarget(), {
+    focus() {},
+    async requestPointerLock(options) {
+      asked.push(options);
+      if (options) throw Object.assign(Error(), { name: "NotSupportedError" });
+      document.pointerLockElement = frame;
+      document.dispatchEvent(new Event("pointerlockchange"));
+    },
+  });
+  const input = hostedInput({ closest: () => stage }, frame, { postMessage() {} }, controller.signal);
+  const release = () => {
+    document.pointerLockElement = null;
+    document.dispatchEvent(new Event("pointerlockchange"));
+  };
+  const asksToClose = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  assert.equal(asksToClose(), false);
+  input("capture");
+  await new Promise(setImmediate);
+  assert.deepEqual(asked, [{ unadjustedMovement: true }, undefined]);
+  assert.equal(asksToClose(), true);
+  release();
+  assert.equal(asksToClose(), true, "a browser can drop the mouse just before it closes");
+  t.mock.timers.tick(1500);
+  assert.equal(asksToClose(), false);
+  input("capture");
+  await new Promise(setImmediate);
+  assert.deepEqual(asked.slice(2), [undefined], "an unsupported option is asked for once");
+  release();
+  t.mock.timers.tick(1500);
+  input("captured");
+  assert.equal(asksToClose(), true);
+  input("unlock");
+  assert.equal(asksToClose(), false, "a menu leaves the page free to close");
+});
