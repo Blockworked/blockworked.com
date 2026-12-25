@@ -104,7 +104,7 @@ if (mode === "check-assets" || mode === "create-site") {
     devices.js director-data.js director-links.js director.css director.js draft-store.js environment.js example-build.js
     gamepad.js game-room.js game.css game.js hosted.js hosted-input.js hosted-saves.js gpu.js graph-board.js graph-editor.js graph.css icons.js
     image-codec.js image-deflate.js image-import.js image-worker.js import-review.js index.html
-    interface-paint.js interface-pictures.js joints.js limits.js logo.png lucide-license.txt material-inspector.js
+    interface-paint.js interface-pictures.js joints.js limits.js logo-16.png logo.png lucide-license.txt material-inspector.js
     materials.js media.js model-data.js models.js multiplayer.js normals.css normals.js online.css
     palette.js playback.js player-frame.html player-frame.js player-worker.js player.js prefab.css
     prefab.js renderer3d.js requirements.js rig.js scene-frame.js scene-tools.js scene.js scenes.js
