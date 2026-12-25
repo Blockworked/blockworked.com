@@ -43,15 +43,15 @@ export function hostedInput(scene, frame, channel, signal) {
     else if (!escaped && full() && !document.hasFocus()) resume = true;
     else if (!resume) reveal();
   }
-  // Raw input skips the pointer warping that can make movement jump.
+  // Raw input skips the pointer warping that can make movement jump. Ask for it
+  // second: a refused request still uses up the click.
   async function lock() {
-    if (!raw) return frame.requestPointerLock();
+    await frame.requestPointerLock();
+    if (!raw || !locked()) return;
     try {
       await frame.requestPointerLock({ unadjustedMovement: true });
-    } catch (error) {
-      if (error?.name !== "NotSupportedError") throw error;
+    } catch {
       raw = false;
-      await frame.requestPointerLock();
     }
   }
   function capture() {
@@ -105,8 +105,11 @@ export function hostedInput(scene, frame, channel, signal) {
     if (!locked()) return;
     event.preventDefault();
     const { type, pointerId, button, buttons, movementX, movementY, deltaX, deltaY, deltaMode } = event;
+    // The engine lets go of a held Shift or Ctrl when a mouse event says it is up.
+    const { shiftKey, ctrlKey, altKey, metaKey } = event;
+    const keys = { shiftKey, ctrlKey, altKey, metaKey };
     channel.postMessage({
-      pointer: { type, pointerId, button, buttons, movementX, movementY, deltaX, deltaY, deltaMode },
+      pointer: { type, pointerId, button, buttons, movementX, movementY, deltaX, deltaY, deltaMode, ...keys },
     });
   }
   for (const type of ["pointermove", "pointerdown", "pointerup", "wheel"])

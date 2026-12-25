@@ -86,8 +86,15 @@ test("a free cursor cannot turn a game that wants the mouse", () => {
     matchMedia: () => ({ matches: true }),
     setTimeout: () => 0,
     clearTimeout() {},
+    innerWidth: 800,
+    innerHeight: 600,
+    PointerEvent: function (type, init) {
+      const { shiftKey, ctrlKey } = init;
+      return Object.assign(new Event(type), { shiftKey, ctrlKey });
+    },
   });
   const input = hostedMouse(canvas, { postMessage() {} });
+  let copy;
   function passes(fields) {
     let through = true;
     const view = {
@@ -110,6 +117,9 @@ test("a free cursor cannot turn a game that wants the mouse", () => {
   input({ captured: true });
   assert.equal(passes({ isTrusted: false }), true, "the page holds the mouse for the game");
   assert.equal(hint.hidden, true);
+  canvas.addEventListener("pointerup", (event) => (copy = event));
+  input({ pointer: { type: "pointerup", shiftKey: true, ctrlKey: true } });
+  assert.deepEqual([copy.shiftKey, copy.ctrlKey], [true, true], "the engine sees the keys still held");
   canvas.dispatchEvent(new Event("blockloom-unlock"));
   assert.equal(passes(), true);
 });
