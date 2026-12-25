@@ -165,11 +165,12 @@ account IDs and project contents, so treat invite links as sensitive.
 | Sign-in UI | `https://community.blockworked.com` |
 
 Production shares nothing with canary: accounts, projects and rate limits are
-separate, and canary projects are not copied over. There is no identity bridge.
+separate. Canary's projects were copied over once, at launch on December 25,
+2026. There is no identity bridge.
 Community exports the RPC and names this host in `LOOM_URL`, so deploy Community
 before Loom. Desktop publishing is on. Connected agents and browser AI are off.
 
-First deployment, from a clean `master`:
+The site is live. To build it again from nothing, from a clean `master`:
 
 ```sh
 wrangler d1 create blockloom-projects --update-config=false
@@ -191,8 +192,8 @@ After that, `./scripts/deploy.mjs deploy prod loom` from the repository root
 handles updates.
 
 Games go public as soon as their creator publishes. An admin can take one down.
-An account can hold 50 projects of up to 128 MiB each. Before announcing the
-site, settle:
+An account can hold 50 projects of up to 128 MiB each. Still to settle before
+announcing the site:
 
 - a way for visitors to report a game;
 - a total storage cap and request limits on uploads and publishing;
