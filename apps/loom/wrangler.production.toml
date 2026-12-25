@@ -25,8 +25,7 @@ entrypoint = "LoomIdentity"
 [[d1_databases]]
 binding = "DB"
 database_name = "blockloom-projects"
-# Set by the first provisioning; check refuses to run without it.
-database_id = "not-provisioned"
+database_id = "ccc9f966-a129-4c90-902f-b0127b742f45"
 migrations_dir = "migrations"
 
 [[r2_buckets]]
