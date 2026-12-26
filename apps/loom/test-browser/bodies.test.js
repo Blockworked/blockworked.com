@@ -24,6 +24,14 @@ for (const mode of ["2d", "3d"])
         await field(name).press("Enter");
       };
       const initial = await read();
+      // Undo serializes the server starter with the current editor's effect defaults.
+      const defaults = await page.frameLocator("#code-frame").locator("[data-editor=ready]").evaluate(
+        async (_, threeD) => JSON.parse((await import("/blockloom_web.js")).browser_starter(threeD)).world,
+        mode === "3d",
+      );
+      for (const { world } of [initial, ...initial.scenes]) {
+        for (const key of ["clouds", "lighting2d"]) world[key] = { ...defaults[key], ...world[key] };
+      }
       if (mode === "2d") await group.getByText(/Conversion uses/).waitFor();
       await click("Convert to colliders");
       const converted = await read();

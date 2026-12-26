@@ -1,6 +1,34 @@
 import { createRenderer } from "./gpu.js";
 import { mapSize } from "./sprites.js";
 import { applyDirector } from "./scene-frame.js";
+
+// Keep a tap until the simulation has had a full tick to see it.
+export class PlaybackKeys extends Set {
+  #pending = new Map();
+
+  press(code) {
+    if (this.has(code) || this.size >= 64) return;
+    this.add(code);
+    if (this.#pending.size < 64) this.#pending.set(code, 0);
+  }
+
+  clear() {
+    super.clear();
+    this.#pending.clear();
+  }
+
+  sample(seconds, rate) {
+    const codes = [...this];
+    const tick = 1 / (rate >= 10 && rate <= 240 ? Math.fround(rate) : 60);
+    for (const [code, elapsed] of this.#pending) {
+      if (!this.has(code) && codes.length < 64) codes.push(code);
+      if (elapsed + seconds >= tick) this.#pending.delete(code);
+      else this.#pending.set(code, elapsed + seconds);
+    }
+    return codes;
+  }
+}
+
 // Scenes and heavy static components stay in the source document. The VM sends
 // the active index and live actor state, never terrain grids on each frame.
 export function playbackScenes(project) {

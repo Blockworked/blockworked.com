@@ -13,7 +13,7 @@ function boot(event) {
       export const previewOnly = () => true;
       export function unavailable() { throw new Error("No editor in the player"); }
       export { unavailable as readDraft, unavailable as writeDraft, unavailable as download,
-               unavailable as loadCollab, unavailable as sendEdits,
+               unavailable as loadCollab, unavailable as sendEdits, unavailable as openInspector, unavailable as revealAsset,
                unavailable as ready, unavailable as isStudio, unavailable as openGame, unavailable as studioState, unavailable as studioDark };
     `);
     const module = script(

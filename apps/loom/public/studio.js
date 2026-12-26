@@ -1,6 +1,9 @@
 import { assetFiles, measure, withinBudget, separate, restore, mediaFields, byteSize } from "./media.js";
 import { openDraft } from "./draft-store.js";
-import { mountAssets } from "./assets.js";
+import { localSlot, mountProjects, rememberTitle } from "./studio-projects.js";
+import { artStarter, mountAssets } from "./assets.js";
+import { mountTray } from "./studio-tray.js";
+import { mountCommands, tabs } from "./studio-commands.js";
 import { sceneLabel, openScenes } from "./scenes.js";
 import { gameAudio } from "./audio.js";
 import { withLegacySkin, playbackScenes } from "./playback.js";
@@ -10,14 +13,16 @@ import { $, localKey, notice, api, hasParts, exportFile } from "./ui.js";
 import { icon } from "./icons.js";
 import { mountDevices } from "./devices.js";
 import { mountGame } from "./game.js";
+import { workspaceLayout, readLayout, rememberLayout } from "./studio-layout.js";
 
 const params = new URLSearchParams(location.search);
 const id = params.get("id");
 const example = id ? null : params.get("example");
 // A share link opens a separate local copy, never the visitor's own draft.
 const edit = id || example ? null : params.get("edit");
-const threeD = !id && !example && !edit && params.get("mode") === "3d";
-const key = edit
+const local = id || example || edit ? null : params.get("local");
+const threeD = !id && !example && !edit && !local && params.get("mode") === "3d";
+let key = edit
   ? "blockloom.edit.v1." + edit
   : threeD
     ? localKey + ".3d"
@@ -26,7 +31,7 @@ const key = edit
       : localKey;
 const code = $("#code-frame"),
   stage = $("#stage");
-let saved, raw, info, game, account, active, modulePromise;
+let saved, raw, info, game, account, active, modulePromise, projects;
 // GPUI owns selection, scene edits and history. Mirror only the immutable
 // payload handles, including those still reachable through Undo and Redo.
 let media = new Map(),
@@ -64,13 +69,27 @@ function editScene(next) {
     pendingMedia = undefined;
   }
 }
-let guest, sharing;
+let guest, sharing, previewScene;
 const dirty = () => (id ? raw !== saved : guest?.dirty);
+
+function showTitle(title) {
+  title = title.slice(0, 150);
+  document.title = title + " - Blockloom";
+  $("#title").textContent = title;
+  $("#title").title = title;
+  if (!id && !example && !edit) rememberTitle(key, title);
+}
 
 function status() {
   $("#saved").textContent = !id ? guest.status : dirty() ? "Unsaved changes" : "Saved to account";
-  const { project } = draft();
-  sceneLabel(project);
+  const current = draft();
+  const { project } = current;
+  if (info && !id && info.title !== project.name) {
+    info.title = project.name;
+    showTitle(project.name);
+  }
+  sceneLabel(previewScene ?? project.scenes.find((scene) => scene.id === project.active_scene));
+  if (!previewScene) tray.select(current);
   multiplayer.dataset.enabled = String(project.multiplayer?.enabled === true);
   return project;
 }
@@ -184,6 +203,15 @@ async function startPreview(project, tracing) {
   vm.setTracingAvailable(!!tracing);
   const playback = playbackScenes(project);
   const audio = gameAudio(project);
+  tray.record("Playing " + playback.scenes[vm.sceneIndex()].name, true);
+  function captureLog() {
+    const output = vm.takeLog?.();
+    if (!output) return;
+    for (const line of JSON.parse(output).slice(0, 32)) {
+      console.warn("Game:", line);
+      tray.record(line);
+    }
+  }
   const count = playerLimit(project);
   const guestPlayer = Math.min(testGuest, count);
   const simulate = project.multiplayer?.enabled && guestPlayer && active !== "devices";
@@ -191,9 +219,11 @@ async function startPreview(project, tracing) {
     get scene() {
       return playback.scenes[vm.sceneIndex()];
     },
+    pause: audio.pause,
     step(seconds, keys) {
       if (!simulate) {
         const frame = vm.step(seconds, JSON.stringify(keys));
+        captureLog();
         audio.sync(vm.audio?.());
         return playback.actors(vm.sceneIndex(), frame, vm.environment?.());
       }
@@ -201,6 +231,7 @@ async function startPreview(project, tracing) {
       const host = keys.filter((key) => !guestKeys[key]);
       const guests = Array.from({ length: count - 1 }, (_, i) => (i + 2 === guestPlayer ? guest : []));
       const frame = vm.stepRoom(seconds, JSON.stringify(host), JSON.stringify(guests));
+      captureLog();
       audio.sync(vm.audio?.());
       return playback.actors(vm.sceneIndex(), frame, vm.environment?.());
     },
@@ -240,10 +271,10 @@ async function startPreview(project, tracing) {
     },
     // Mesh changes the game's plugins made since the last call.
     pluginMeshes() {
-      for (const line of JSON.parse(vm.takeLog?.() ?? "[]").slice(0, 32)) console.warn("Game:", line);
       return meshOps(vm.takePluginMeshes?.());
     },
     destroy() {
+      tray.record("Stopped", true);
       audio.destroy();
       vm.free();
     },
@@ -252,10 +283,9 @@ async function startPreview(project, tracing) {
 
 const main = $("main"),
   devicesPanel = $("#devices");
-const tabs = { code: "blocks", game: "gamepad-2", interface: "layout-grid", devices: "smartphone" };
 // Match the desktop panel widths. Reserve a usable block canvas and GPU viewport.
-const sizes = { actor: 224 };
-const prefs = {};
+const { prefs, sizes } = readLayout();
+if (sizes.tray) document.body.style.setProperty("--tray-height", sizes.tray + "px");
 let command,
   devices,
   deviceMount,
@@ -269,6 +299,9 @@ function tool(name, glyph, action, parent) {
   el.type = "button";
   el.className = "tool";
   el.append(icon(glyph));
+  el.dataset.icon = glyph;
+  if (parent === "#actions" && ["save", "download", "share-2"].includes(glyph))
+    el.classList.add("caption");
   el.onclick = async () => {
     if (el.dataset.busy) return;
     el.dataset.busy = "1";
@@ -291,6 +324,8 @@ function historyEdit(action) {
 }
 const undo = tool("Undo", "undo-2", () => historyEdit("undo"), "#actions");
 const redo = tool("Redo", "redo-2", () => historyEdit("redo"), "#actions");
+undo.classList.add("history-tool");
+redo.classList.add("history-tool");
 undo.disabled = redo.disabled = true;
 const settings = $("#multiplayer-settings");
 const enabled = $("#online-enabled");
@@ -368,32 +403,43 @@ const split = tool(
   () => switchView(active === "split" ? "code" : "split"),
   "#pane-tools",
 );
-function toggle(name, glyph, key, parent = "#panel-tools") {
-  return tool(
-    name,
-    glyph,
-    () => {
-      prefs[key] = !layout[key];
-      if (key === "actors" && prefs.actors && !layout.actors) prefs.inspector = false;
-      resize();
-    },
-    parent,
-  );
-}
+split.id = "split-toggle";
 split.append("Split");
-const blocks = toggle("Blocks", "panels-top-left", "palette", "#pane-tools");
-const actors = toggle("Actors", "panel-left", "actors");
-const inspector = toggle("Inspector", "sliders-horizontal", "inspector");
-const appearance = tool(
-  "Appearance",
-  "palette",
-  () => {
-    prefs.look = !stage.classList.contains("properties");
-    prefs.inspector = true;
+split.setAttribute("aria-keyshortcuts", "Control+\\ Meta+\\");
+function toggle(name, glyph, key, description) {
+  const button = tool(name, glyph, () => {
+    const on = !layout[key];
+    if (key === "actors") {
+      prefs.actors = on;
+      prefs.preferActors = true;
+    } else if (key === "palette") {
+      prefs.palette = on;
+      if (on && layout.code < 310) {
+        prefs.actors = false;
+        prefs.inspector = false;
+      }
+    } else {
+      prefs.preferActors = false;
+      prefs.inspector = on;
+      prefs.look = key === "look";
+    }
     resize();
-  },
-  "#panel-tools",
-);
+    rememberLayout(prefs, sizes);
+  }, "#panel-tools");
+  button.append(name);
+  button.title = description;
+  return button;
+}
+const actors = toggle("Actors", "panel-left", "actors", "Find, select and organize actors");
+const blocks = toggle("Blocks", "blocks", "palette", "Browse and search the block palette");
+const inspector = toggle("Inspector", "sliders-horizontal", "inspector", "Edit actor position, size and components");
+const appearance = toggle("Appearance", "palette", "look", "Edit visuals, physics and world settings");
+function showAppearance() {
+  prefs.inspector = true;
+  prefs.look = true;
+  prefs.preferActors = false;
+  resize();
+}
 const assets = mountAssets({
   scene: (edit) => command("manage_scene", JSON.stringify(edit)),
   getDraft: draft,
@@ -402,20 +448,85 @@ const assets = mountAssets({
   game: () => game,
   playing: () => playing,
   async showGame(properties) {
-    if (properties) {
-      prefs.inspector = true;
-      prefs.look = true;
-    }
-    if (active !== "split" && active !== "game") await switchView("split");
-    if (properties && !stage.classList.contains("properties") && main.clientWidth < 860)
-      await switchView("game");
+    if (properties && main.clientWidth < 860) await switchView("game");
+    else if (!showingGame()) await switchView("split");
     if (showingGame()) await ensureGame();
-    resize();
+    if (properties) showAppearance();
   },
 });
-function setRun(on) {
-  if (playing !== on) document.querySelector(".asset-tray").inert = on;
+const tray = mountTray(assets, tool);
+function scenes(createMode) {
+  if (playing) game.stop();
+  if (active === "devices") devices?.stop();
+  openScenes(
+    () => draft().project,
+    (edit) => command("manage_scene", JSON.stringify(edit)),
+    createMode,
+  );
+}
+$("#scene").onclick = () => scenes();
+async function inspectSection(label) {
+  if (playing) return notice("Playback active: stop the game to edit the scene.");
+  if (label === "Assets") return assets.display(true);
+  if (!showingGame() || layout.stacked) await switchView("game");
+  else await ensureGame();
+  showAppearance();
+  game?.jumpTo(label);
+}
+mountCommands({
+  assets, tray, scene: scenes,
+  openFile: () => projects.fromDevice(),
+  tryExample: () => projects.tryExample(),
+  actor: (shape) => command("add_actor", JSON.stringify({ shape })),
+  workspace: () => ({
+    ready: !!command, playing, editing: layout.editing, three: $("#scene").dataset.mode === "ThreeD",
+    sections: game?.sections() ?? ["Components", "Transform", "Appearance", "World"],
+  }),
+  async edit(run) {
+    if (!layout.editing) await switchView("code");
+    return run();
+  },
+  section: inspectSection,
+  async gameAction(name) {
+    if (!showingGame()) await switchView("game");
+    else await ensureGame();
+    game?.action(name);
+  },
+});
+const pause = $("#pause");
+const step = $("#step");
+pause.onclick = () => game?.pause();
+step.append(icon("step-forward"));
+step.onclick = () => game?.step();
+let lastPaused;
+function previewStatus() {
+  $("#selection").textContent = (lastPaused ? "Paused in " : "Playing ") + previewScene.name;
+}
+function showPreviewScene(scene) {
+  if (previewScene) tray.record("Switched to " + scene.name, true);
+  previewScene = scene;
+  sceneLabel(scene);
+  previewStatus();
+}
+function setRun(on, paused = false) {
+  if (playing === on && paused === lastPaused) return;
+  if (playing && on) tray.record(paused ? "Paused" : "Resumed", true);
+  if (playing !== on && active === "game") queueMicrotask(resize);
+  lastPaused = paused;
   playing = on;
+  if (!on && previewScene) {
+    previewScene = undefined;
+    status();
+  } else if (previewScene) {
+    previewStatus();
+  }
+  pause.hidden = !on;
+  pause.title = paused ? "Resume" : "Pause";
+  pause.setAttribute("aria-label", pause.title);
+  pause.replaceChildren(icon(paused ? "play" : "pause"), pause.title);
+  step.hidden = !paused;
+  $("#create-menu").disabled = !command || playing;
+  tray.update(!!command, !!layout?.editing, playing);
   $("#run").dataset.running = String(on);
   $("#run").replaceChildren(icon(on ? "square" : "play"), on ? "Stop" : "Play");
 }
@@ -423,6 +534,8 @@ window.loomWorkspace = {
   read: () => (media.size ? JSON.stringify(draft()) : raw),
   readEditor: () => raw,
   download: () => exportFile(draft().project),
+  inspect: (section) => inspectSection(section).catch((error) => notice(error.message)),
+  revealAsset: (id) => assets.reveal(id),
   fail(message) {
     $("#loading").textContent = message;
     $("#loading").hidden = false;
@@ -523,45 +636,14 @@ function mountShare() {
 const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
 function resize() {
   if (!active) return;
-  const w = main.clientWidth;
-  const both = active === "split",
-    showGame = both || active === "game",
-    showCode = both || active === "code";
-  const editing = showGame || showCode;
-  const stacked = both && w < 720;
-  const min = both && !stacked ? 620 : 370;
-  const right = editing && (prefs.inspector ?? w >= (both ? 1220 : 920)) && w >= min + 240;
-  const compactGame = active === "game" && w < 610;
-  const look = (compactGame && prefs.look) || (right && showGame && (prefs.look ?? active === "game"));
-  const room = w - (right ? 240 : 0);
-  const left =
-    editing && (prefs.actors ?? true) && room >= min + 208
-      ? clamp(sizes.actor, 208, Math.min(480, room - min))
-      : 0;
-  const center = room - left;
-  const cw = showCode
-    ? both && !stacked
-      ? clamp(Math.round(center * (sizes.split ?? 0.56)), 370, center - 256)
-      : center
-    : 0;
-  const palette =
-    cw >= 370 && (prefs.palette ?? true)
-      ? clamp(sizes.palette ?? Math.round(Math.min(304, cw * 0.42)), 190, Math.min(600, cw - 180))
-      : 0;
-  const top = stacked ? Math.round(main.clientHeight * (sizes.vertical ?? 0.55)) : 0;
-  layout = {
-    actors: left,
-    inspector: right,
-    code: cw,
-    palette,
-    interface: active === "interface",
-    center,
-    stacked,
-  };
+  const preview = playing && active === "game";
+  const panels = preview ? { actors: false, inspector: false } : prefs;
+  layout = workspaceLayout(active, main.clientWidth, main.clientHeight, panels, sizes);
+  const { actors: left, inspector: right, code: cw, palette, look, editing, both, showGame, showCode, stacked, top } = layout;
   stage.classList.toggle("properties", look);
   stage.hidden = !showGame;
-  stage.style.left = left + (both && !stacked ? cw + 6 : 0) + "px";
-  stage.style.right = (right && !look ? 240 : 0) + "px";
+  stage.style.left = layout.stageLeft + "px";
+  stage.style.right = layout.stageRight + "px";
   stage.style.top = (stacked ? top + 6 : 0) + "px";
   code.style.height = stacked ? top + "px" : "100%";
   const divider = (name, x, visible) => {
@@ -581,20 +663,23 @@ function resize() {
   handle.setAttribute("aria-orientation", stacked ? "horizontal" : "vertical");
   for (const [control, show, on] of [
     [split, editing, both],
-    [blocks, cw >= 370, !!palette],
-    [actors, editing && w >= min + 208, !!left],
-    [inspector, editing && w >= min + 240, right],
-    [appearance, compactGame || (showGame && w >= min + 240), look],
+    [blocks, showCode, !!palette],
+    [actors, editing && !preview, !!left],
+    [inspector, editing && !preview, right],
+    [appearance, showGame && !preview, look],
   ]) {
     control.hidden = !show;
     control.setAttribute("aria-pressed", String(on));
   }
-  assets.update(!!command, editing);
+  tray.update(!!command, editing, playing);
   $("#pane-tools").hidden = !editing;
+  $("#panel-tools").hidden = !editing || preview;
+  $("#command-menu").disabled = false;
+  $("#create-menu").disabled = !command || playing;
   $("#run").hidden = active === "devices" || active === "interface";
   $("#run").disabled = !command || (showGame && !game);
   $("#loading").hidden = !!command || active === "devices";
-  command?.("layout", JSON.stringify({ ...layout, inspector: right && !look }));
+  command?.("layout", JSON.stringify(layout));
 }
 for (const name of ["actor", "palette", "split"]) {
   const handle = $("#" + name + "-divider");
@@ -620,20 +705,37 @@ for (const name of ["actor", "palette", "split"]) {
     adjust(name === "split" && layout.stacked ? e.clientY - last.clientY : e.clientX - last.clientX);
     last = e;
   };
-  handle.onlostpointercapture = () => handle.classList.remove("dragging");
+  handle.onlostpointercapture = () => {
+    handle.classList.remove("dragging");
+    rememberLayout(prefs, sizes);
+  };
   handle.ondblclick = () => {
     delete sizes[name];
-    if (name === "actor") sizes.actor = 224;
     if (name === "split") delete sizes.vertical;
+    rememberLayout(prefs, sizes);
     resize();
   };
   handle.onkeydown = (e) => {
     if (e.key.startsWith("Arrow")) {
       e.preventDefault();
       adjust(["ArrowUp", "ArrowLeft"].includes(e.key) ? -16 : 16);
+      rememberLayout(prefs, sizes);
     }
   };
 }
+for (const event of ["lostpointercapture", "dblclick", "keydown"]) {
+  $(".asset-resize").addEventListener(event, () => {
+    sizes.tray = parseFloat(document.body.style.getPropertyValue("--tray-height")) || undefined;
+    rememberLayout(prefs, sizes);
+  });
+}
+$("#reset-layout").append(icon("rotate-ccw"));
+$("#reset-layout").onclick = () => {
+  for (const values of [sizes, prefs]) for (const key in values) delete values[key];
+  document.body.style.removeProperty("--tray-height");
+  rememberLayout(prefs, sizes);
+  resize();
+};
 new ResizeObserver(resize).observe(main);
 
 async function switchView(view) {
@@ -687,9 +789,11 @@ async function ensureGame() {
     while (!game && showingGame()) {
       game = await mountGame(stage, {
         getDraft: draft,
+        editArt: assets.editArt,
         getWasm,
         startPreview,
         onPlay: setRun,
+        onScene: showPreviewScene,
         historyEdit,
         commit(next) {
           if (!command) throw new Error("Editor is opening. Try again in a moment.");
@@ -712,6 +816,7 @@ async function ensureGame() {
 }
 async function open() {
   if (id && !/^[a-f0-9-]{36}$/.test(id)) throw new Error("Invalid project link. Return to My projects.");
+  if (local !== null) key = localSlot(local);
   try {
     account = await api("session");
   } catch (err) {
@@ -743,6 +848,7 @@ async function open() {
       pendingMedia = undefined;
     }
     if (!raw) {
+      if (local) throw Error("Project missing from this browser: return to Studio and open the downloaded file.");
       let project;
       if (!account && !example && ["127.0.0.1", "localhost"].includes(location.hostname)) {
         modulePromise ??= loadPreview();
@@ -759,25 +865,35 @@ async function open() {
   saved = raw;
   baselineMedia = media;
   multiplayer.hidden = info.kind !== "game";
-  document.title = info.title + " - Blockloom";
-  $("#title").textContent = info.title;
+  showTitle(info.title);
+  projects = mountProjects({
+    key: id ? null : key,
+    read: () => draft().project,
+    starter: async (three) => JSON.parse((await getWasm()).browser_starter(three)),
+    example: async () => artStarter(await getWasm()),
+    busy: () => playing || dirty(),
+    rename: id || edit ? null : (name) => {
+      if (!command || playing) throw Error("Project unavailable: open Code or Game and stop playback before renaming.");
+      const next = draft();
+      if (next.project.name === name) return;
+      next.project.name = name;
+      editScene(next);
+    },
+  });
   $("#back").append(icon("folder-open"));
-  if (!account) $("#back").href = "/code";
-  $("#scene").onclick = () => {
-    if (playing) game.stop();
-    if (active === "devices") devices?.stop();
-    openScenes(
-      () => draft().project,
-      (edit) => command("manage_scene", JSON.stringify(edit)),
-    );
-  };
+  if (!account) {
+    $("#back").href = "/code?standalone=1";
+    $("#back").title = "Open standalone code editor";
+    $("#back").setAttribute("aria-label", $("#back").title);
+  }
   if (account?.user) tool(id ? "Save" : "Save to account", "save", save, "#actions");
   tool("Download", "download", () => exportFile(draft().project), "#actions");
   status();
   setRun(false);
-  for (const [name, glyph] of Object.entries(tabs)) {
+  for (const [index, name] of Object.keys(tabs).entries()) {
     const tab = $("#" + name + "-tab");
-    tab.prepend(icon(glyph));
+    tab.prepend(icon(tabs[name]));
+    tab.setAttribute("aria-keyshortcuts", "Alt+" + (index + 1));
     tab.onclick = () => switchView(name).catch((e) => notice(e.message || String(e)));
   }
   $("#run").onclick = async () => {

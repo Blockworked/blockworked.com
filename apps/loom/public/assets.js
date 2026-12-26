@@ -22,7 +22,7 @@ import {
 import { addTilemap } from "./tilemap.js";
 import { icon } from "./icons.js";
 import { element as el, notice } from "./ui.js";
-import { library, libraryRecord, meshRecord, unpack, pruneModels, validateModels } from "./model-data.js";
+import { imagePixels, library, libraryRecord, meshRecord, unpack, pruneModels, validateModels } from "./model-data.js";
 import { spriteCanvas, drawRig } from "./clips.js";
 
 const get = (actor, type) => actor.components.find((c) => c.component === type);
@@ -228,14 +228,46 @@ async function readFile(file, threeD, wasm, budget) {
     return { id: key("palette"), data: { name, colors: listing.colors.map((c) => c.hex) } };
   }
   if (threeD && /\.blockmaterial$/i.test(file.name)) return importMaterial(file, name);
-  if (threeD && /\.(obj|glb)$/i.test(file.name)) {
-    const { importGeometry } = await import("./renderer3d.js");
-    const { model, scale } = await importGeometry(file.name, await file.arrayBuffer());
-    return { id: key("mesh"), data: { name, scale }, model };
+  if (/\.(obj|glb)$/i.test(file.name)) {
+    const { readModelFile } = await import("./art-file.js");
+    const { model, scale, builder } = await readModelFile(file);
+    return { id: key("mesh"), data: builder ? { name, scale, builder } : { name, scale }, model };
   }
   if (!threeD && /\.json$/i.test(file.name)) return { id: key("rig"), data: await readRig(file, name, wasm) };
   if (!imageFile) throw Error("Choose an image, sound, palette, or a supported scene asset.");
-  return { id: key("image"), data: { name, ...(await readImage(file, budget)) } };
+  const data = await readImage(file, budget);
+  const { readArtSource } = await import("./art-file.js");
+  return { id: key("image"), data: { name, ...data, ...(await readArtSource(file, data)) } };
+}
+
+// Import the desktop sample through the same readers as a file drop.
+export async function artStarter(wasm) {
+  const project = JSON.parse(wasm.art_starter());
+  const meshes = {};
+  const items = library(project, true);
+  for (const scene of project.scenes) {
+    for (const actor of scene.actors) {
+      const look = get(actor, "Look")?.visual;
+      if (!look?.path) continue;
+      const three = look.shape === "Model";
+      const file = new File([wasm.art_starter_file(look.path)], look.path.split("/").at(-1), {
+        type: three ? "model/gltf-binary" : "image/png",
+      });
+      const { id, data, model } = await readFile(file, three, () => wasm);
+      items[id] = data;
+      look.path = id;
+      if (model) {
+        meshes[id] = model;
+        look.scale = [...data.scale];
+        // The desktop glTF loader turns the model to face the actor's forward axis.
+        get(actor, "Place").placement.rotation[1] -= 180;
+      }
+    }
+  }
+  project.plugin_resources.unshift({ ...meshRecord, payload: meshes });
+  project.actors = project.scenes.find((scene) => scene.id === project.active_scene).actors;
+  validateModels(project);
+  return project;
 }
 
 // A bounded isometric thumbnail avoids creating a second GPU device per asset.
@@ -295,6 +327,10 @@ function preview(entry, entries) {
     const p = unpack(positions, Int16Array),
       index = unpack(indices, Uint16Array),
       rgb = unpack(colors, Uint8Array);
+    for (let i = 0; i < rgb.length; i++) {
+      const c = rgb[i] / 255;
+      rgb[i] = Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055));
+    }
     const [sx, sy, sz] = entry.scale ?? [1, 1, 1];
     const point = (i) => {
       const x = p[i * 3] * sx,
@@ -337,6 +373,8 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
       <button data-home title="Project root" aria-label="Project root"></button>
       <button data-up title="Up one folder" aria-label="Up one folder"></button>
       <strong></strong>
+      <button data-drawing aria-label="New drawing" title="New drawing"><span>New drawing</span></button>
+      <button data-model aria-label="New model" title="New model"><span>New model</span></button>
       <button data-folder aria-label="New folder" title="New folder"><span>New folder</span></button>
       <button data-scene aria-label="New scene" title="New scene"><span>New scene</span></button>
       <button data-import aria-label="Import" title="Import"><span>Import</span></button><input hidden multiple type="file" aria-label="Asset files">
@@ -357,6 +395,9 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
       <div><button data-use></button><button data-reload aria-label="Reimport" title="Reimport"></button>
       <input hidden type="file" aria-label="Replacement file">
       <button data-remove title="Remove asset" aria-label="Remove asset"></button></div>
+      <div class="art-actions" hidden><button data-edit-art></button><button data-export-art></button></div>
+      <small data-requirement hidden></small>
+      <button data-compatible hidden></button>
       <button data-map hidden>New tilemap</button>
       <select aria-label="Move to folder" title="Move to folder"></select>
       <section class="asset-references"></section>
@@ -387,7 +428,7 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
   toggle.setAttribute("aria-label", "Assets");
   toggle.setAttribute("aria-expanded", "false");
   toggle.disabled = true;
-  document.querySelector("#pane-tools").append(toggle);
+  document.querySelector("#tray-tabs").prepend(toggle);
   const handle = el("div", "asset-resize");
   handle.setAttribute("role", "separator");
   handle.setAttribute("aria-label", "Asset tray height");
@@ -403,7 +444,7 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
     handle.setPointerCapture(e.pointerId);
   };
   handle.onpointermove = (e) => {
-    if (handle.hasPointerCapture(e.pointerId)) setHeight(innerHeight - e.clientY);
+    if (handle.hasPointerCapture(e.pointerId)) setHeight(tray.getBoundingClientRect().bottom - e.clientY);
   };
   handle.ondblclick = () => document.body.style.removeProperty("--tray-height");
   handle.onkeydown = (e) => {
@@ -479,6 +520,107 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
     validateModels(p);
     save(next);
   }
+  const drawingButton = find("[data-drawing]");
+  const modelButton = find("[data-model]");
+  const editArt = find("[data-edit-art]");
+  const exportArt = find("[data-export-art]");
+  exportArt.onclick = async () => {
+    const item = entries.get(current);
+    if (!item) return;
+    try {
+      const { downloadArt } = await import("./art-file.js");
+      await downloadArt(item, item.pixels ? spriteCanvas(item) : null);
+    } catch (error) {
+      notice(error.message);
+    }
+  };
+  drawingButton.prepend(icon("paintbrush"));
+  modelButton.prepend(icon("box"));
+  drawingButton.onclick = () => newArt(false);
+  modelButton.onclick = () => newArt(true);
+  editArt.onclick = () => {
+    const item = entries.get(current);
+    if (item) newArt(!!item.builder, item);
+  };
+
+  async function newArt(model = false, item, target) {
+    if (busy || playing() || !editing) return;
+    if (!item && !target) display(true);
+    const destination = item ? (item.folder ?? "") : folder === "scenes" ? "" : folder;
+    const projectId = getDraft().project.id;
+    const source = item?.builder ?? item?.drawing;
+    const name = item?.name ?? target?.name ?? (model ? "Model" : "Drawing");
+    function commit({ name, source, canvas, model, scale }) {
+      // Saving refreshes the tray and replaces the asset ID.
+      const selected = !item || current === item.id;
+      const id = key(model ? "mesh" : "image");
+      const data = { name: name.trim() };
+      let changed = "";
+      let location = destination;
+      if (model) Object.assign(data, { scale, builder: source });
+      else {
+        const { width, height } = canvas;
+        const rgba = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+        Object.assign(data, { width, height, pixels: imagePixels(rgba, width, height), drawing: source });
+      }
+      edit((draft) => {
+        const { project } = draft;
+        if (project.id !== projectId) throw Error("Project changed: open the original project to edit its assets.");
+        const saved = library(project, true);
+        if (location && !saved[location]) {
+          location = "";
+          changed = "Folder removed";
+        }
+        if (item && (!saved[item.id] || saved[item.id].name !== item.name || (saved[item.id].folder ?? "") !== destination))
+          changed = "Asset changed";
+        if (item && !changed) {
+          // A fresh ID invalidates both renderers and remaps every scene in one undo step.
+          reimport(project, item, { id, data, model });
+          data.name = name.trim();
+        } else {
+          if (location) data.folder = location;
+          saved[id] = data;
+          if (model) {
+            if (project.plugin_resources[0]?.type_id !== meshRecord.type_id)
+              project.plugin_resources.unshift({ ...meshRecord, payload: {} });
+            project.plugin_resources[0].payload[id] = model;
+          }
+          if (target) {
+            const actor = project.actors.find((a) => a.id === target.actor);
+            if (
+              project.active_scene !== target.scene ||
+              draft.selected_actor !== target.actor ||
+              !actor ||
+              get(actor, "Terrain") ||
+              JSON.stringify(get(actor, "Look")?.visual) !== target.before
+            ) changed = "Actor changed";
+            else applyAsset(draft, { id, model, ...data });
+          }
+        }
+      });
+      if (!item || changed) {
+        search.value = filter.value = "";
+        folder = location;
+      }
+      if (selected || changed) current = id;
+      refresh();
+      if (changed) notice(changed + ": find your new copy in Assets.");
+      if (opened()) list.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+    }
+    try {
+      if (model) {
+        const { openModelBuilder } = await import("./model-builder.js");
+        await openModelBuilder({ name, source, save: commit, useOnActor: !!target });
+      } else {
+        const { openDrawing } = await import("./drawing.js");
+        const background = item && !source ? spriteCanvas(item) : undefined;
+        await openDrawing({ name, source, background, save: commit, useOnActor: !!target });
+      }
+    } catch (error) {
+      notice(error.message);
+    }
+  }
+
   async function importFiles(files, replacing) {
     if (!files.length || busy) return;
     busy = review.disabled = browse.disabled = true;
@@ -536,7 +678,7 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
       refresh();
     } finally {
       busy = false;
-      review.disabled = browse.disabled = folder === "scenes";
+      drawingButton.disabled = modelButton.disabled = review.disabled = browse.disabled = folder === "scenes";
     }
   }
   input.onchange = () => {
@@ -566,7 +708,7 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
         await game().loadPalette(entry);
       } else {
         edit((next) => applyAsset(next, entry, target));
-        if (entry.pixels || entry.rig || entry.prefab || entry.environment || entry.material)
+        if (entry.pixels || entry.rig || entry.prefab || entry.environment || entry.material || entry.builder)
           await showGame(true);
       }
     } catch (e) {
@@ -720,12 +862,12 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
     bar.hidden = false;
     create.hidden = true;
   }
-  function startCreate(isScene) {
+  function startCreate(isScene, forAsset) {
     bar.hidden = true;
     create.hidden = false;
     create.querySelector("span").textContent = isScene ? "Scene name" : "Folder name";
     mode.hidden = !isScene;
-    mode.value = three ? "3d" : "2d";
+    mode.value = (forAsset ? assetMode(forAsset) === "ThreeD" : three) ? "3d" : "2d";
     field.maxLength = isScene ? 100 : 64;
     field.value = "";
     field.focus();
@@ -735,7 +877,8 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
         const value = field.value.trim();
         if (isScene) {
           scene({ action: "create", name: value, mode: sceneMode(mode) });
-          go("scenes", "scene-" + getDraft().project.active_scene);
+          if (forAsset) go(forAsset.folder ?? "", forAsset.id);
+          else go("scenes", "scene-" + getDraft().project.active_scene);
         } else {
           checkFolder(entries, value, folder);
           search.value = filter.value = "";
@@ -814,6 +957,11 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
     name.maxLength = item.scene ? 100 : 64;
     name.readOnly = !!(item.id.startsWith("material-") || item.protected);
     info.querySelector("small").textContent = [item.kind, detail(item)].filter(Boolean).join("  /  ");
+    editArt.parentElement.hidden = !(item.pixels || item.builder);
+    exportArt.hidden = !(item.drawing || item.builder);
+    exportArt.textContent = item.builder ? "Save GLB" : "Save PNG";
+    exportArt.title = "Download with editable " + (item.builder ? "parts" : "shapes");
+    editArt.textContent = item.builder ? "Edit model" : item.drawing ? "Edit drawing" : "Draw on image";
     newMap.hidden = !item.pixels;
     if (!item.audio)
       use.textContent = item.prefab
@@ -831,8 +979,18 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
     use.title =
       reason || (three && item.pixels && !selectedMap ? "Select a tilemap or use New tilemap." : "");
     use.disabled = !!item.active || !!use.title;
-    reload.disabled = !!reason;
-    reload.title = reason || "Reimport";
+    const message = find("[data-requirement]");
+    message.hidden = !use.title;
+    message.textContent = use.title;
+    const compatible = find("[data-compatible]");
+    compatible.hidden = true;
+    if (reason) {
+      const required = assetMode(item);
+      const scene = [...entries.values()].find((entry) => entry.scene && entry.mode === required);
+      compatible.hidden = !scene && sceneButton.disabled;
+      compatible.textContent = scene ? "Open " + scene.name : "New " + modeLabel(required) + " scene";
+      compatible.onclick = () => scene ? apply(scene.id) : startCreate(true, item);
+    }
     reload.hidden = !(item.pixels || item.audio || item.colors || item.kind === "Model");
     replacement.accept = item.audio
       ? audioTypes
@@ -902,7 +1060,7 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
     for (const id of thumbnails.keys()) if (!entries.has(id)) thumbnails.delete(id);
     three = project.world.mode === "ThreeD";
     input.accept =
-      audioTypes + ",.png,.jpg,.jpeg,.webp,.gpl," + (three ? ".obj,.glb,.blockmaterial" : ".json");
+      audioTypes + ",.png,.jpg,.jpeg,.webp,.gpl,.obj,.glb," + (three ? ".blockmaterial" : ".json");
     tray.inert = playing();
     if (tray.inert) sound.stop();
     const bytes = measure(project).bytes;
@@ -927,6 +1085,7 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
     const tiles = [];
     up.hidden = !folder;
     folderButton.disabled = folder === "scenes";
+    drawingButton.disabled = modelButton.disabled = folder === "scenes" || busy;
     review.disabled = browse.disabled = busy || folder === "scenes";
     for (const item of entries.values()) {
       if (!global && (item.folder ?? "") !== folder) continue;
@@ -983,13 +1142,36 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
             ? "No matching assets."
             : three
               ? "Drop images, OBJ, GLB or GPL files here."
-              : "Drop images, Spine or DragonBones JSON, or GPL files here.",
+              : "Drop images, OBJ, GLB, Spine or DragonBones JSON, or GPL files here.",
         ),
       );
   }
   filter.onchange = search.oninput = render;
   return {
     refresh,
+    display,
+    newArt,
+    reveal(id) {
+      if (playing() || !editing) return notice("Playback active: stop the game before opening Assets.");
+      display(true);
+      const item = entries.get(id);
+      if (!item) return notice("Missing asset: import the file and apply it to the actor again.");
+      go(item.folder ?? "", id);
+      list.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+    },
+    editArt(id, actorId) {
+      const { project, selected_actor } = getDraft();
+      if (!id) {
+        const actor = project.actors.find((a) => a.id === actorId);
+        if (!actor || actorId !== selected_actor) return notice("Actor changed: select it again in the scene.");
+        return newArt(project.world.mode === "ThreeD", undefined, {
+          actor: actorId, scene: project.active_scene, name: actor.name.slice(0, 64),
+          before: JSON.stringify(get(actor, "Look")?.visual),
+        });
+      }
+      const item = inventory(project).get(id);
+      if (item?.pixels || item?.builder) return newArt(!!item.builder, item);
+    },
     update(ready, enabled) {
       toggle.disabled = !ready;
       editing = enabled;

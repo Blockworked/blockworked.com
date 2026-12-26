@@ -6,10 +6,14 @@ function fail(message) {
 }
 async function start() {
   if (window === window.top) {
-    const { isStoredDraft } = await import("./draft-store.js");
-    if (isStoredDraft(localStorage.getItem("blockloom.draft.v1"))) {
-      return location.replace("/studio?view=code");
+    const params = new URLSearchParams(location.search);
+    if (params.get("standalone") !== "1") {
+      params.set("view", "code");
+      return location.replace("/studio?" + params);
     }
+    const { isStoredDraft } = await import("./draft-store.js");
+    if (isStoredDraft(localStorage.getItem("blockloom.draft.v1")))
+      return location.replace("/studio?view=code");
   }
   // The first cold Vulkan adapter request can return null. GPUI probes again at startup.
   const adapter = navigator.gpu?.requestAdapter().catch(() => null);

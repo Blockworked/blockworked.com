@@ -50,6 +50,16 @@ await build({
   ],
 });
 
+// File opening uses the same validation as account saves, entirely in the browser.
+await build({
+  entryPoints: ["src/project-reader.js"],
+  outfile: "public/project-reader.js",
+  bundle: true,
+  format: "esm",
+  target: "es2022",
+  minify: true,
+});
+
 if (!process.argv.includes("--image-only")) {
   const license = await readFile("node_modules/three/LICENSE", "utf8");
   await build({

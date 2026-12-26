@@ -65,9 +65,9 @@ test("create, edit, publish, and join a 3D project", async (t) => {
   assert.equal((await read()).world.mode, "ThreeD");
   // The Add picker lives in the shared, canvas-rendered GPUI actor tree.
   const frame = host.frameLocator("#code-frame").locator("[data-editor=ready] canvas");
-  await frame.click({ position: { x: 158, y: 56 } });
+  await frame.click({ position: { x: 158, y: 24 } });
   await host.waitForTimeout(230);
-  await frame.click({ position: { x: 161, y: 90 } });
+  await frame.click({ position: { x: 161, y: 56 } });
   await host.waitForFunction(() => JSON.parse(window.loomWorkspace.read()).project.actors.length === 3);
   const extra = await read();
   assert.equal(extra.actors[2].components[1].visual.shape, "Cuboid");
@@ -80,13 +80,18 @@ test("create, edit, publish, and join a 3D project", async (t) => {
   await host.getByText(process.env.LOOM_3D_WEBGPU ? "WebGPU" : "WebGL2", { exact: true }).waitFor();
   const start = await waitForBlue(game, () => true);
   const box = await game.boundingBox();
-  await host.mouse.move(box.x + start.x, box.y + start.y);
-  await host.mouse.down();
-  await host.mouse.move(box.x + start.x + 55, box.y + start.y + 10, { steps: 4 });
-  await host.mouse.up();
-  assert.ok(Number(await field("x").inputValue()) > 0.3);
-  await click(host, "Undo");
-  assert.equal(await field("x").inputValue(), "0");
+  // A free move from the center and a drag on the X arrow should both move right.
+  for (const offset of [0, 48]) {
+    const x = box.x + start.x + offset;
+    await host.mouse.move(x, box.y + start.y);
+    await host.mouse.down();
+    await host.mouse.move(x + 55, box.y + start.y + 10, { steps: 4 });
+    await host.mouse.up();
+    assert.ok(Number(await field("x").inputValue()) > 0.3);
+    assert.equal(Number(await field("z").inputValue()) === 0, offset !== 0);
+    await click(host, "Undo");
+    assert.equal(await field("x").inputValue(), "0");
+  }
   await field("shape").selectOption("Capsule");
   await field("height").fill("1.25");
   await field("height").press("Enter");
@@ -114,7 +119,7 @@ test("create, edit, publish, and join a 3D project", async (t) => {
   await waitForBlue(game, ({ y, height }) => y > height * 0.4);
   await click(host, "Stop");
   await click(host, "Devices");
-  await waitForBlue(host.locator(".device-screen canvas"), () => true);
+  await waitForBlue(host.getByLabel("Device preview", { exact: true }), () => true);
   await click(host, "Game");
   await click(host, "Multiplayer");
   await host.getByLabel("Allow online play").check();

@@ -212,7 +212,13 @@ export function gameAudio(project) {
     buffers = new Map();
   let context,
     output,
+    paused = false,
     disabled = false;
+  function pause(value) {
+    paused = value;
+    if (!context) return;
+    (paused ? context.suspend() : context.resume()).catch(() => {});
+  }
   function destroy() {
     active.clear();
     buffers.clear();
@@ -239,6 +245,7 @@ export function gameAudio(project) {
       if (!context) {
         try {
           context = new AudioContext();
+          if (paused) pause(true);
           output = context.createDynamicsCompressor();
           output.connect(context.destination);
         } catch {
@@ -264,5 +271,5 @@ export function gameAudio(project) {
       if (fresh) voice.node.start();
     }
   }
-  return { sync, destroy };
+  return { sync, pause, destroy };
 }

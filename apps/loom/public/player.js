@@ -3,7 +3,7 @@ import { mapSize } from "./sprites.js";
 import { gameTouches, hasOrbit } from "./touch.js";
 import { gameAudio } from "./audio.js";
 import { padRumble, padSample } from "./gamepad.js";
-import { withLegacySkin, playbackScenes, prepareViews, sceneBounds } from "./playback.js";
+import { PlaybackKeys, withLegacySkin, playbackScenes, prepareViews, sceneBounds } from "./playback.js";
 import { interfaceLayer } from "./interface-paint.js";
 import { bubbleStyle, speechSheet } from "./speech.js";
 
@@ -401,7 +401,8 @@ export async function playShared(container, project, signal, online, onFailure, 
   signal?.throwIfAborted();
   // Studio runs the scene being edited. Published and private play pages
   // start at the boot scene, even when another scene was last edited.
-  project=await withLegacySkin(project);
+  project = await withLegacySkin(project);
+  signal?.throwIfAborted();
   const pack = measure(project);
   withinBudget(pack);
   const source = JSON.stringify({ ...pack.manifest, active_scene: project.default_scene });
@@ -418,7 +419,7 @@ export async function playShared(container, project, signal, online, onFailure, 
   // Online play keeps saves for the run only, as the desktop server does.
   const saves = gameSaves(online ? null : saveKey);
   lifecycle.signal.addEventListener("abort", audio.destroy);
-  const keys = new Set();
+  const keys = new PlaybackKeys();
   // The game asks for the pointer; a browser grants it only inside a click.
   let wantLock = false;
   // A trail's ghosts, kept between the worker's updates.
@@ -485,7 +486,7 @@ export async function playShared(container, project, signal, online, onFailure, 
     };
     return online
       ? { actor, seconds, touch, keys: online.keys(), guestKeys: online.guestKeys(), viewport: view.viewport(), ...ui }
-      : { actor, seconds, touch, orbit: view.orbit(), keys: [...keys], locked: held(), pad: JSON.stringify(padSample()), mouse: mouse.sample(), viewport: view.viewport(), ...ui };
+      : { actor, seconds, touch, orbit: view.orbit(), keys: keys.sample(seconds, project.world.fixed_rate), locked: held(), pad: JSON.stringify(padSample()), mouse: mouse.sample(), viewport: view.viewport(), ...ui };
   }
   // A stalled VM cannot queue work. Only one frame is allowed in flight.
   function tick(now) {
@@ -569,7 +570,7 @@ export async function playShared(container, project, signal, online, onFailure, 
         // Escape reaches the game too: it is the pause key, and it also frees a held pointer.
         if (event.ctrlKey || event.metaKey || event.altKey || event.code === "Tab") return;
         if (event.code.startsWith("Arrow") || event.code === "Space") event.preventDefault();
-        if (keys.size < 64) keys.add(event.code);
+        keys.press(event.code);
       },
       options,
     );

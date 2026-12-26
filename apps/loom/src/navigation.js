@@ -21,6 +21,16 @@ export function navigation(canvas, scene, camera, cast, pick) {
       button,
     };
   };
+  const center = new Vector3();
+  function hoverHandles(point) {
+    control.pointerHover(point);
+    if (!control.axis || control.mode !== "translate") return;
+    // A foreshortened axis can overlap the center grip head-on.
+    center.copy(proxy.position).project(camera);
+    const dx = ((point.x - center.x) * canvas.clientWidth) / 2;
+    const dy = ((point.y - center.y) * canvas.clientHeight) / 2;
+    if (Math.hypot(dx, dy) <= 6) control.axis = "XYZ";
+  }
   function attach(actor, tool, snap) {
     if (!actor || tool === "pan" || tool === "orbit") {
       if (control.object) control.detach();
@@ -48,7 +58,7 @@ export function navigation(canvas, scene, camera, cast, pick) {
     const pan = hand || (!forceOrbit && !look && shiftKey && (!hit || ground));
     if (!look && !pan && !forceOrbit && !shiftKey && !event.ctrlKey && control.object) {
       const down = pointer(event);
-      control.pointerHover(down);
+      hoverHandles(down);
       // Free move through the centre uses the same plane as a body drag.
       if (control.axis && !(tool === "translate" && control.axis === "XYZ")) {
         control.pointerDown(down);
@@ -125,7 +135,7 @@ export function navigation(canvas, scene, camera, cast, pick) {
     hover(event) {
       if (!control.object || control.dragging) return false;
       const before = control.axis;
-      control.pointerHover(pointer(event));
+      hoverHandles(pointer(event));
       return before !== control.axis;
     },
     zoom(factor) {

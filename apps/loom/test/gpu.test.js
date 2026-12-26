@@ -2,6 +2,25 @@ import { strict as assert } from "node:assert";
 import test from "node:test";
 import { Batch, parallaxLayer, pickActor } from "../public/gpu.js";
 import { smokePuffs } from "../public/player.js";
+import { PlaybackKeys } from "../public/playback.js";
+
+test("a short tap reaches a simulation tick, with no repeats or stale input after blur", () => {
+  const keys = new PlaybackKeys();
+  keys.press("KeyR");
+  keys.delete("KeyR");
+  assert.deepEqual(keys.sample(0, 60), ["KeyR"]);
+  assert.deepEqual(keys.sample(1 / 120, 60), ["KeyR"]);
+  assert.deepEqual(keys.sample(1 / 120, 60), ["KeyR"]);
+  assert.deepEqual(keys.sample(1 / 120, 60), []);
+  keys.press("Space");
+  assert.deepEqual(keys.sample(1 / 30, 30), ["Space"]);
+  keys.press("Space");
+  keys.delete("Space");
+  assert.deepEqual(keys.sample(1 / 30, 30), []);
+  keys.press("KeyR");
+  keys.clear();
+  assert.deepEqual(keys.sample(1 / 60, 60), []);
+});
 
 function rect(id, z, layer) {
   return {
@@ -27,6 +46,24 @@ test("pick uses combined depth, document order for ties and render visibility", 
   assert.equal(pickActor(scene, 3, 5), a);
   assert.equal(pickActor(scene, 3, 7), null);
   assert.deepEqual(scene.actors, [a, b]);
+});
+
+test("playback picks the rendered frame with camera zoom, moving actors and parallax", () => {
+  const actor = rect("actor", 0, 0);
+  const scene = { actors: [actor], world: { background: "#000000" }, plugin_resources: [] };
+  const batch = new Batch();
+  assert.equal(batch.pick(0.5, 0.5), undefined);
+  const draw = () => batch.fill(scene, { center: [13, 0], zoom: 5 }, 200, 100);
+  draw();
+  assert.equal(batch.pick(0.25, 0.25), "actor");
+  assert.equal(batch.pick(0.5, 0.25), undefined);
+  actor.components[0].placement.position[0] = 13;
+  draw();
+  assert.equal(batch.pick(0.25, 0.25), undefined);
+  assert.equal(batch.pick(0.5, 0.25), "actor");
+  actor.components.push({ component: "Parallax", parallax: { scroll: [1, 1], wrap: [true, false], dim: 0 } });
+  draw();
+  assert.equal(batch.pick(0.7, 0.25), "actor");
 });
 
 test("positive Z rotates counterclockwise and scales in the actor's own axes", () => {

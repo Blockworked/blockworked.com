@@ -69,8 +69,9 @@ test("Asset tray saves a sprite sheet, scrubs markers and plays both cells after
   const href = await page.getByRole("link", { name: "Share", exact: true }).getAttribute("href");
   await page.context().clearCookies();
   await page.goto(origin + href);
-  const share = new URL(page.url()).searchParams.get("share");
-  const cover = await page.request.get(origin + "/preview/share/" + share + ".png");
+  const game = new URL(page.url()).searchParams.get("game");
+  assert.ok(game);
+  const cover = await page.request.get(origin + "/preview/game/" + game + ".png");
   assert.equal(cover.status(), 200);
   assert.ok(decode(await cover.body()).width === 960);
   await click("Play");

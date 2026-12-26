@@ -64,7 +64,7 @@ test("Game edits, GPUI script, VM playback and reload share a single draft", asy
   });
   const draft = () => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), key);
   const game = page.locator(".game-view");
-  const canvas = game.locator("canvas");
+  const canvas = game.getByLabel("Game view", { exact: true });
   const tool = (name) =>
     name === "undo-2"
       ? page.getByRole("button", { name: "Undo", exact: true })
@@ -134,7 +134,8 @@ test("Game edits, GPUI script, VM playback and reload share a single draft", asy
       [key, index],
     );
   }
-  await page.mouse.click(box.x + 424, box.y + 340);
+  // Let the palette finish expanding before the first drag.
+  await paint(page);
   await addBlock(183, 179, 0);
   await page.mouse.click(box.x + 35, box.y + 225);
   await addBlock(155, 230, 1);

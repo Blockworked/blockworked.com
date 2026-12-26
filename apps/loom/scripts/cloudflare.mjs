@@ -66,6 +66,8 @@ assert.equal(rpc.d1_databases[0].database_id, existing.d1_databases[0].database_
 // Inspect ignored generated files, too. The compressed module embeds Rust source paths.
 if (mode === "check-assets" || mode === "create-site") {
   const required = new Set(`
+    studio-projects.js project-reader.js
+    art-file.js studio-tray.js scene-transform.js scene-inspector.js art-source.js drawing.js drawing.css model-builder.js model-builder.css studio-commands.js studio-layout.js
     ai-handoff.js ai-openrouter.js ai-providers.js ai-puter.js openrouter-callback.html openrouter-callback.js ai-cloud.js ai-local.js
     _headers loom-mcp.mjs agents.js studio-chat.js studio-client.js chat-intent.js chat-filter.js asset-folders.js assets.css assets.js audio.js blend.js
     blockloom_collab.bin blockloom_collab.js blockloom_web.bin blockloom_web.js sharing.js plugin-data.js
@@ -93,10 +95,27 @@ if (mode === "check-assets" || mode === "create-site") {
     const raw = readFileSync(path);
     assert(!isModule || raw.length <= 25 * 1024 * 1024, path + " exceeds the Workers asset limit");
     const bytes = isModule ? gunzipSync(raw) : raw;
-    if (path === "public/blockloom_web.js") assert(["stepRoom(", "environment(", "sceneIndex(", "setTracingAvailable(", "bake_voxel(", "import_palette(", "apply_tile_brush(", "tile_strip(", "class Skeleton ", "blend_weights(", "model_states(",
-      "audio(", "setTouches(", "paint_cloud(", "director_presets(", "edit_prefab(",
-      "shader_asset(", "check_shader(", "bakeNormalMap(", "previewNormalMap(",
-      "wantsPointerLock(", "loadSaves(", "takeSaves(", "setGamepad(", "takePluginMeshes(", "takeLog(", "addFile("].every(method => raw.includes(method)), "Rebuild the scene editor.");
+    if (path === "public/blockloom_web.js") {
+      // The sandbox substitutes its own module for every editor import.
+      const frame = readFileSync("public/player-frame.js", "utf8");
+      const bindings = new Set(Array.from(frame.matchAll(/(?:unavailable as|export const) (\w+)/g), (m) => m[1]));
+      const imports = /^import\s*\{([^}]+)\}\s*from ['"]\.\/(?:browser\.js|snippets\/[^'"]+)['"]/gm;
+      for (const [, names] of raw.toString().matchAll(imports)) {
+        for (const item of names.split(",")) {
+          const name = item.trim().split(/\s+/)[0];
+          if (name) assert(bindings.has(name), "Add the missing player binding for " + name + " in player-frame.js.");
+        }
+      }
+      const methods = [
+        "stepRoom(", "environment(", "sceneIndex(", "setTracingAvailable(", "bake_voxel(", "import_palette(",
+        "apply_tile_brush(", "tile_strip(", "class Skeleton ", "blend_weights(", "model_states(",
+        "audio(", "setTouches(", "paint_cloud(", "director_presets(", "edit_prefab(",
+        "shader_asset(", "check_shader(", "bakeNormalMap(", "previewNormalMap(",
+        "wantsPointerLock(", "loadSaves(", "takeSaves(", "setGamepad(", "takePluginMeshes(", "takeLog(", "addFile(",
+        "art_starter(", "art_starter_file(", "revealAsset",
+      ];
+      assert(methods.every((method) => raw.includes(method)), "Rebuild the scene editor.");
+    }
     assert(!bytes.includes("/home/") && !bytes.includes("/Users/"), "Remap local paths in " + path);
   }
   assert(!required.size, "Missing canary assets: " + [...required].join(", "));

@@ -40,7 +40,7 @@ test("4K sprite import and selective file review retain full resolution, scene l
   const tray = page.locator(".asset-tray");
   await tray.getByRole("button", { name: "Grass", exact: true }).click();
   await click("Apply to actor");
-  const canvas = page.locator(".game-stage canvas");
+  const canvas = page.locator(".game-stage > canvas");
   const saved = await read();
   const grass = (p) => library(p)[p.actors[0].components.find((c) => c.visual).visual.path];
   assert.equal(grass(saved).width, 4096);

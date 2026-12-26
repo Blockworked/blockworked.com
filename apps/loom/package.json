@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "npm run build:3d && bash ../../../Blockloom/blockloom-gpui/web/build.sh",
+    "build": "npm run build:3d && bash scripts/build-editor.sh",
     "predev": "node scripts/build-3d.mjs --image-only",
     "dev": "wrangler dev --local --ip 127.0.0.1 --port 8796",
     "pretest": "node scripts/build-3d.mjs --image-only",

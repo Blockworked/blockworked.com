@@ -56,7 +56,6 @@ test("Games publish immediately and apps wait for review across separate session
   const box = await code.boundingBox();
   box.x += 224;
   box.y -= 48;
-  await creator.mouse.click(box.x + 424, box.y + 340);
   await creator.mouse.move(box.x + 112, box.y + 183);
   await creator.mouse.down();
   await creator.mouse.move(box.x + 531, box.y + 179, { steps: 12 });

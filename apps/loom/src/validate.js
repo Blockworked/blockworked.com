@@ -5,6 +5,7 @@ import { pluginBlock, pluginComponent } from "../public/plugin-data.js";
 import { validateComponent } from "../public/components.js";
 import { validatePrefabs } from "../public/prefab.js";
 import { validateEnvironmentLinks } from "./validate-environment.js";
+import { validateDrawing } from "../public/art-source.js";
 import { validateModels } from "../public/model-data.js";
 import { validateSurface, validateEnvironment } from "./surface.js";
 import { validTerrain } from "./validate-terrain.js";
@@ -65,6 +66,7 @@ function inspect(value, publish, depth = 0, budget = { left: 100000 }, field = "
     return;
   }
   check(typeof value === "object");
+  if (budget.drawings?.has(value)) return;
   if (Array.isArray(value)) {
     for (const v of list(value, field === "tiles" ? 4096 : field === "pixels" ? 12000 : 2048))
       inspect(v, publish, depth + 1, budget);
@@ -1363,7 +1365,19 @@ function validateSystems(systems, sceneIds) {
 }
 
 export function validateProject(project, { publish = false, description = "", detached = false } = {}) {
-  inspect(project, publish);
+  // Drawing coordinates and embedded PNGs have their own strict schema and size limits.
+  const drawings = new WeakSet();
+  if (Array.isArray(project?.plugin_resources)) {
+    const entries = project.plugin_resources.find((r) => r?.type_id === "Library")?.payload;
+    if (entries && Object.getPrototypeOf(entries) === Object.prototype) {
+      for (const [id, item] of Object.entries(entries)) {
+        if (!/^image-[a-f0-9]{32}$/.test(id) || !item?.drawing) continue;
+        validateDrawing(item);
+        drawings.add(item.drawing);
+      }
+    }
+  }
+  inspect(project, publish, 0, { left: 100000, drawings });
   if (publish) inspect(description, true);
   if (detached)
     check(

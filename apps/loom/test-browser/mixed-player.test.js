@@ -59,7 +59,8 @@ test("Devices and the isolated player switch dimension both ways without losing 
     if (key) await page.keyboard.down(key);
     await root.getByText(title, { exact: true }).waitFor();
     if (key) await page.keyboard.up(key);
-    const canvas = root.locator("canvas");
+    // Weather and interface overlays have their own non-interactive canvases.
+    const canvas = root.locator('canvas[tabindex="0"]');
     assert.equal(await canvas.count(), 1);
     assert.ok(await canvas.evaluate((c) => c === document.activeElement));
     return canvas.screenshot();
