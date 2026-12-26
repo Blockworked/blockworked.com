@@ -57,13 +57,20 @@ test("Devices and the isolated player switch dimension both ways without losing 
   }, project);
   const check = async (root, title, key) => {
     if (key) await page.keyboard.down(key);
-    await root.getByText(title, { exact: true }).waitFor();
+    const bubble = root.getByText(title, { exact: true });
+    await bubble.waitFor();
     if (key) await page.keyboard.up(key);
     const canvas = root.locator("canvas[tabindex]");
     assert.equal(await canvas.count(), 1);
     assert.equal(await root.locator(".sound-controls").count(), 1);
     assert.ok(await canvas.evaluate((c) => c === document.activeElement));
-    return canvas.screenshot();
+    // Compare the canvas separately from the speech bubble's antialiased border.
+    await bubble.evaluate((node) => { node.style.visibility = "hidden"; });
+    try {
+      return await canvas.screenshot();
+    } finally {
+      await bubble.evaluate((node) => node.style.removeProperty("visibility"));
+    }
   };
   await page.goto(origin + "/studio?mode=3d&view=devices");
   const devices = page.locator(".device-panel");
