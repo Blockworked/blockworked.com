@@ -227,7 +227,8 @@ function validRigidbody(r, threeD) {
   number(r.max_linear_velocity, 0.01, 1e6);
   number(r.max_angular_velocity, 0.01, 1e6);
   requireBody(
-    r.sleep_threshold === 0.005 && r.max_depenetration_velocity === 10 && r.interpolation === "None",
+    r.sleep_threshold === 0.005 && r.max_depenetration_velocity === 10 &&
+      (r.interpolation === "None" || (threeD && r.interpolation === "Interpolate")),
   );
   requireBody(
     ["Discrete", "Continuous"].includes(r.collision_detection) ||

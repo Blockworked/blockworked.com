@@ -28,7 +28,7 @@ test("Discover starters open as editable 3D projects with independent drafts", a
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text());
   });
-  for (const id of ["crossing", "marble-run", "workshop", "air-hockey", "cradle", "henhouse"]) {
+  for (const id of ["crossing", "marble-run", "doorways", "workshop", "air-hockey", "cradle", "henhouse"]) {
     await page.goto(origin);
     const edit = page.locator('a[href="/studio?example=' + id + '"]');
     if (id === "air-hockey" || id === "cradle") {

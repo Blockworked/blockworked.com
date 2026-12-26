@@ -40,6 +40,8 @@ export function validateComponent(part, threeD) {
   const key = type.toLowerCase();
   const value = part[key];
   const keys = Object.keys(sceneParts[type][key]);
+  const linked = threeD && type === "Room" && value && Object.hasOwn(value, "doorway_3d");
+  if (linked) keys.push("doorway_3d");
   check(
     Object.keys(part).length === 2 &&
       value &&
@@ -52,6 +54,19 @@ export function validateComponent(part, threeD) {
     check(Array.isArray(value.size) && value.size.length === 2 && value.size.every((n) => within(n, 1, 1e6)));
     check(within(value.depth, 0.01, 1e6) && within(value.blend, 0, 5));
     check(typeof value.camera === "boolean" && typeof value.stream === "boolean");
+    if (linked) {
+      const door = value.doorway_3d;
+      const fields = ["to", "face", "to_face", "offset", "to_offset", "size"];
+      check(door && Object.getPrototypeOf(door) === Object.prototype);
+      check(Object.keys(door).length === fields.length && fields.every((k) => Object.hasOwn(door, k)));
+      check(typeof door.to === "string" && door.to.length > 0 && door.to.length <= 128);
+      const faces = ["Left", "Right", "Top", "Bottom", "Front", "Back"];
+      check(faces.includes(door.face) && faces.includes(door.to_face));
+      for (const pair of [door.offset, door.to_offset, door.size]) {
+        check(Array.isArray(pair) && pair.length === 2 && pair.every((n) => within(n, -1e6, 1e6)));
+      }
+      check(door.size.every((n) => n > 0));
+    }
     return;
   }
   check(typeof value.enabled === "boolean");

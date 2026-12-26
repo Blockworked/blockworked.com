@@ -1,6 +1,7 @@
 import { henhouse } from "./starter-henhouse.js";
 import { hockey } from "./starter-hockey.js";
 import { cradle } from "./starter-cradle.js";
+import { doorways } from "./starter-doorways.js";
 import { marble } from "./starter-marble.js";
 import { workshop } from "./starter-workshop.js";
 import { bodyComponent } from "../public/scene.js";
@@ -44,6 +45,14 @@ export const examples = [
     dimension: "3D",
     description:
       "Press Space to launch. Steer left, right and left again through the three gates. Space resets the marble.",
+  },
+  {
+    id: "doorways",
+    title: "Doorways",
+    kind: "game",
+    dimension: "3D",
+    description:
+      "Press 2 or 3 to look through the doorway and 1 for the overview. D sends the crate through and A pulls the paddle back. S returns the crate and W resets the other paddle.",
   },
   {
     id: "workshop",
@@ -177,7 +186,7 @@ export function buildExample(id, blankProject) {
       return part.material;
     }
     const vec = (x, y, z) => ({ x: num(x), y: num(y), z: num(z) });
-    const build = { crossing, "marble-run": marble, workshop, "air-hockey": hockey, cradle, henhouse }[id];
+    const build = { crossing, "marble-run": marble, doorways, workshop, "air-hockey": hockey, cradle, henhouse }[id];
     build(project, { box, sphere, script, key, say, num, text, op, block, when, everyFrame, vec, surface });
     return project;
   }

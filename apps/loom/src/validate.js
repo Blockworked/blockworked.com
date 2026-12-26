@@ -535,6 +535,16 @@ function components(owner, threeD, scene) {
         );
         break;
       case "Room":
+        validateComponent(c, threeD);
+        if (c.room.doorway_3d) {
+          const target = scene.actors.find((a) => a?.id === c.room.doorway_3d.to);
+          check(
+            target && target !== owner && Array.isArray(target.components) &&
+              target.components.some((part) => part?.component === "Room"),
+            "Invalid doorway: link it to a different room in this scene",
+          );
+        }
+        break;
       case "Hazard":
       case "Conveyor":
         validateComponent(c, threeD);

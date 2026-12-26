@@ -47,6 +47,30 @@ test(
       assert.ok(await button("Download source").isVisible());
       if (id === "penalty-kicks") assert.ok(await button("Play online").isDisabled());
       await frame.waitForFunction(() => Object.keys(JSON.parse(blockloom.game_actors())).length > 0);
+      if (id === "doorways") {
+        const waitFor = (name, axis, target) => frame.waitForFunction(
+          ({ name, axis, target }) => {
+            const actors = Object.values(JSON.parse(blockloom.game_actors()));
+            const actor = actors.find((a) => a.name === name);
+            return actors.filter((a) => a.name === "Crate").length === 1 &&
+              Math.abs(actor.position[axis] - target) < 0.05;
+          },
+          { name, axis, target },
+          { timeout: 15000 },
+        );
+        for (const [key, name, axis, target] of [
+          ["2", "Camera", 0, -1.88],
+          ["d", "Crate", 0, 3],
+          ["a", "Player", 0, -5.95],
+          ["3", "Camera", 1, -1.62],
+          ["s", "Crate", 0, -5.37],
+          ["w", "Return", 1, 2.45],
+          ["1", "Camera", 2, 6.2],
+        ]) {
+          await page.keyboard.press(key, { delay: 200 });
+          await waitFor(name, axis, target);
+        }
+      }
       if (id === "workshop") {
         const blades = await frame.evaluate(() =>
           Object.values(JSON.parse(blockloom.game_actors())).find((a) => a.name === "Blades"),

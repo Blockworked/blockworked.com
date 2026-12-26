@@ -204,6 +204,12 @@ uses a voxel world and a character motor. Press L for headlights in
 motorized hinge. [Marble run](https://loom.blockworked.com/?example=marble-run)
 uses physics and gate triggers.
 
+In [Doorways](https://loom.blockworked.com/?example=doorways&play=1),
+press 2 to look from the hall into the shaft. Press D to send the crate
+through and A to retract the teal paddle. Press 3 to look back, S to
+return the crate and W to retract the violet paddle. Press 1 for the
+overview.
+
 ### Game controls
 
 - Drag a solid along the ground. Shift-drag a solid to lift it. Ctrl-drag

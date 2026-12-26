@@ -101,7 +101,7 @@ export async function exampleBuild(source, player, world = {}) {
   }
   if (project.world.mode === "TwoD") {
     project.world.camera2d.zoom_height = 540;
-  } else {
+  } else if (!project.actors.some((a) => a.components.some((c) => c.component === "Camera"))) {
     // Studio uses a 45 degree vertical field of view plus the project zoom.
     const { zoom, look_at } = project.world.camera;
     const fov = (360 / Math.PI) * Math.atan(Math.tan(Math.PI / 8) / zoom);

@@ -224,6 +224,7 @@ test("chat previews show only public listings and their PNGs, without cookies or
       "pixel-art",
       "crossing",
       "marble-run",
+      "doorways",
       "workshop",
       "air-hockey",
       "cradle",

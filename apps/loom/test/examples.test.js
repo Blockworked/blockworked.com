@@ -20,13 +20,16 @@ test("examples make independent, editable projects with complete public covers",
     assert.equal(usesTracing(project), ["air-hockey", "cradle"].includes(id));
     assert.ok(project.actors.length <= 128);
     assert.ok(
-      project.actors.every((actor) => actor.components.some((c) => c.component === "Render" && c.visible)),
+      project.actors.every((actor) => {
+        const camera = actor.components.some((c) => c.component === "Camera");
+        return actor.components.some((c) => c.component === "Render" && c.visible === !camera);
+      }),
     );
     validateProject(JSON.parse(JSON.stringify(project)), { publish: true });
     assert.ok(!ids.has(id));
     ids.add(id);
   }
-  assert.equal(ids.size, 9);
+  assert.equal(ids.size, 10);
   assert.equal(buildExample("missing", starter), null);
   assert.deepEqual(starter, before);
 });
@@ -287,4 +290,28 @@ test("the table does not cover any of the three gates in a shared Marble run pre
     }
   }
   assert.equal(gates, 3);
+});
+
+test("Doorways links the hall to this project's shaft and rejects invalid openings", () => {
+  const project = buildExample("doorways", starter);
+  const room = (name) =>
+    project.actors.find((a) => a.name === name).components.find((c) => c.component === "Room").room;
+  const hall = room("Hall");
+  const shaft = project.actors.find((a) => a.name === "Shaft");
+  const original = hall.doorway_3d;
+  assert.equal(original.to, shaft.id);
+  for (const invalid of [
+    { to: project.actors.find((a) => a.name === "Hall").id },
+    { to: project.actors.find((a) => a.name === "Crate").id },
+    { to: "missing" },
+    { face: "Diagonal" },
+    { offset: [0] },
+    { size: [-1, 2] },
+    { extra: true },
+  ]) {
+    hall.doorway_3d = { ...original, ...invalid };
+    assert.throws(() => validateProject(project, { publish: true }));
+  }
+  hall.doorway_3d = original;
+  validateProject(project, { publish: true });
 });
