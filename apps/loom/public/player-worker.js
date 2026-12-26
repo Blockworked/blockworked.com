@@ -44,12 +44,14 @@ self.onmessage = async ({ data, ports: [port] }) => {
     await init({
       module_or_path: new Response(stream, { headers: { "Content-Type": "application/wasm" } }),
     });
-    let vm;
+    let vm, timedAudio, rooms;
     port.onmessage = ({ data }) => {
       try {
         if (!vm) {
           for (const [id, bytes] of Array.isArray(data.files) ? data.files : []) addFile(id, bytes);
           vm = new Preview(data.project);
+          timedAudio = data.audioVersion === 2 && typeof vm.audioV2 === "function";
+          rooms = data.roomVersion === 1 && typeof vm.audioRoom === "function";
           vm.setTracingAvailable(!!data.tracing);
           vm.setUiTouch?.(data.touchScreen === true);
           // A save the VM refuses starts the game fresh rather than failing it.
@@ -102,7 +104,7 @@ self.onmessage = async ({ data, ports: [port] }) => {
         const motes = vm.motes?.();
         if (motes) buffers.push(motes.buffer);
         port.postMessage(
-          { frame, scene: vm.sceneIndex(), view: vm.view2d?.(), environment: vm.environment?.(), screen: vm.screen?.(), interface: vm.interface?.(), floaters: vm.floaters?.(), ghosts: vm.ghosts?.(), smoke, smokeAlpha, flash: vm.lightning?.(), thunder, motes, rumble: vm.takeRumble?.(), audio: vm.audio?.(), pointerLock: vm.wantsPointerLock(), saves: vm.takeSaves(), meshes, log: log ? JSON.parse(log).slice(0, 32) : undefined },
+          { frame, scene: vm.sceneIndex(), view: vm.view2d?.(), environment: vm.environment?.(), screen: vm.screen?.(), interface: vm.interface?.(), floaters: vm.floaters?.(), ghosts: vm.ghosts?.(), smoke, smokeAlpha, flash: vm.lightning?.(), thunder, motes, rumble: vm.takeRumble?.(), audio: timedAudio ? vm.audioV2() : vm.audio?.(), captions: vm.captions?.(), audioRoom: rooms ? vm.audioRoom() : undefined, pointerLock: vm.wantsPointerLock(), saves: vm.takeSaves(), meshes, log: log ? JSON.parse(log).slice(0, 32) : undefined },
           buffers,
         );
       } catch {

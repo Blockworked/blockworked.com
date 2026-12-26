@@ -1,3 +1,5 @@
+import { roomOutput } from "./audio-room.js";
+import { soundControls } from "./audio-controls.js";
 import { reference } from "./media.js";
 import { library, pack, unpack } from "./model-data.js";
 import { prefabScenes } from "./prefab.js";
@@ -73,21 +75,75 @@ export function waveform(canvas, item) {
   return canvas;
 }
 
-// Update literal slots only. Computed sound names remain the author's expressions.
-export function soundSlots(actor) {
-  const slots = [];
+function visitBlocks(actor, inspect) {
   const visit = (node) => {
     if (!node || typeof node !== "object") return;
-    const field = node.op === "SoundPlaying" ? node.args?.[0] : node.sound;
-    if (field?.kind === "Text") slots.push(field);
+    inspect(node);
     for (const child of Object.values(node)) visit(child);
   };
   visit(actor.strands);
   visit(actor.floating_values);
+}
+
+// Update literal slots only. Computed sound names remain the author's expressions.
+export function soundSlots(actor) {
+  const slots = [];
+  visitBlocks(actor, (node) => {
+    const field = node.op === "SoundPlaying" ? node.args?.[0] : node.sound;
+    if (field?.kind === "Text") slots.push(field);
+  });
   return slots;
 }
 
+// Resolve the old name in the active scene before Game view renames or removes the actor.
+export function reconcileActorSounds({ actors, world }, actor, rename = null) {
+  const fold = (s) => s.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
+  const ids = new Set(actors.map((a) => a.id));
+  const names = new Map();
+  for (const { id, name } of actors) {
+    const key = fold(name);
+    if (!names.has(key)) names.set(key, []);
+    names.get(key).push(id);
+  }
+  for (const values of names.values()) values.sort();
+  // An empty player disables gating. A deleted ID can also be a reusable actor name.
+  let missing;
+  const absent = () => (missing ??= "missing-" + crypto.randomUUID().replaceAll("-", ""));
+  const self = (s) => /^(me|myself)$/i.test(s);
+  const taken = rename && (ids.has(rename) || names.get(fold(rename))?.some((id) => id !== actor.id));
+  const cueName = rename && new TextEncoder().encode(rename).length <= 128 && !/[,\p{Cc}]/u.test(rename);
+  const retarget = (value, emitter = false) => {
+    const key = value.trim();
+    if (!key || (emitter && self(key))) return value;
+    if (ids.has(key)) return !rename && key === actor.id ? absent() : value;
+    const matches = names.get(fold(key));
+    if (!matches || (emitter && matches.length !== 1)) return value;
+    const owner = matches[0];
+    if (owner === actor.id) {
+      if (!rename) return absent();
+      if (!taken && (emitter ? !self(rename) : cueName)) return rename;
+    } else if (!rename || fold(rename) !== fold(key)) return value;
+    return emitter && self(owner) ? absent() : owner;
+  };
+  for (const cue of world.soundscape?.hearing ?? []) {
+    if (cue.player) cue.player = retarget(cue.player);
+    if (cue.listeners) {
+      cue.listeners = rename
+        ? cue.listeners.map((s) => retarget(s))
+        : cue.listeners.filter((s) => retarget(s) === s);
+    }
+  }
+  for (const owner of actors) {
+    visitBlocks(owner, (node) => {
+      if (!["PlaySoundAt", "StopEmitterSound", "RetuneEmitterSound"].includes(node.type)) return;
+      if (node.target?.kind === "Text") node.target.value = retarget(node.target.value, true);
+    });
+  }
+}
+
 export function renameSound(project, before, after) {
+  for (const world of new Set([project.world, ...project.scenes.map((scene) => scene.world)]))
+    for (const cue of world?.soundscape?.hearing ?? []) if (cue.sound === before) cue.sound = after;
   for (const scene of [...project.scenes, ...prefabScenes(project)]) {
     const actors = scene.id === project.active_scene ? project.actors : scene.actors;
     for (const actor of actors)
@@ -177,13 +233,19 @@ export function soundPreview(button) {
 
 function parseState(json) {
   if (typeof json !== "string" || json.length > 16384) throw Error("Invalid audio frame.");
-  const state = JSON.parse(json);
+  const frame = JSON.parse(json);
+  const timed = Array.isArray(frame) && frame.length === 2 && frame[0] === 2;
+  const state = timed ? frame[1] : frame;
   if (!Array.isArray(state) || state.length > 32) throw Error("Invalid audio frame.");
+  const seen = new Set();
   for (const row of state) {
-    if (!Array.isArray(row) || row.length !== 6) throw Error("Invalid voice.");
-    const [id, name, gain, pitch, loop, pan] = row;
+    if (!Array.isArray(row) || row.length !== (timed ? 7 : 6)) throw Error("Invalid voice.");
+    const [id, name, gain, pitch, loop, pan, cursor] = row;
     if (
       !Number.isInteger(id) ||
+      id < 0 ||
+      id > 0xffffffff ||
+      seen.has(id) ||
       typeof name !== "string" ||
       name.length > 64 ||
       !Number.isFinite(gain) ||
@@ -194,75 +256,127 @@ function parseState(json) {
       pitch > 4 ||
       typeof loop !== "boolean" ||
       !Number.isFinite(pan) ||
-      Math.abs(pan) > 1
+      Math.abs(pan) > 1 ||
+      (timed && (!Number.isFinite(cursor) || cursor < 0 || cursor > Number.MAX_SAFE_INTEGER))
     )
       throw Error("Invalid voice.");
+    seen.add(id);
   }
   return state;
 }
 
 // A snapshot can start only sounds in this project. No URLs or audio bytes cross the port.
-export function gameAudio(project) {
+export function gameAudio(project, stage) {
   const assets = new Map(
     Object.values(library(project))
       .filter((v) => v.audio)
       .map((v) => [v.name, v]),
   );
   const active = new Map(),
-    buffers = new Map();
-  let context,
-    output,
-    disabled = false;
-  function destroy() {
-    active.clear();
-    buffers.clear();
-    context?.close().catch(() => {});
-    context = null;
-    disabled = true;
+    buffers = new Map(),
+    waiting = new Set();
+  let context, output, thunder;
+  let unavailable = false, destroyed = false;
+  const interrupted = () => context?.state === "suspended" || context?.state === "interrupted";
+  const room = roomOutput();
+  const controls = stage && soundControls(stage, project, () => context?.resume());
+  function refreshResume() {
+    controls?.resume(interrupted() && (active.size > 0 || waiting.size > 0));
   }
-  // Blockloom's built-in thunder: its voices have an empty name, and the
-  // worker sends its samples once, before the first frame that plays it.
-  let thunder;
-  function sync(json, thunderSamples) {
-    if (thunderSamples) thunder = thunderSamples;
-    if (json == null || disabled) return;
-    const state = parseState(json);
-    const keep = new Set(state.map(([id]) => id));
-    for (const [id, voice] of active) {
-      if (keep.has(id)) continue;
-      voice.node.stop();
-      voice.pan.disconnect();
-      active.delete(id);
+  function close() {
+    room.close(active);
+    active.clear();
+    waiting.clear();
+    buffers.clear();
+    if (context) {
+      context.onstatechange = null;
+      context.close().catch(() => {});
+      context = null;
     }
-    for (const [id, name, gain, pitch, loop, pan] of state) {
-      if (name === "" ? !thunder : !assets.has(name)) continue;
-      if (!context) {
-        try {
-          context = new AudioContext();
-          output = context.createDynamicsCompressor();
-          output.connect(context.destination);
-        } catch {
-          return destroy();
-        }
+    output = null;
+  }
+  function destroy() {
+    destroyed = true;
+    close();
+    thunder = null;
+    controls?.destroy();
+  }
+  function stop(id, voice) {
+    voice.node.stop();
+    voice.pan.disconnect();
+    voice.send?.disconnect();
+    active.delete(id);
+  }
+  function buffer(name) {
+    if (name === "") {
+      if (buffers.get("")?.samples !== thunder) buffers.set("", pcmBuffer(context, thunder));
+      return buffers.get("").buffer;
+    }
+    if (!buffers.has(name)) buffers.set(name, makeBuffer(context, assets.get(name)));
+    return buffers.get(name);
+  }
+  function sync(json, thunderSamples, captions, roomUpdate) {
+    if (destroyed) return;
+    controls?.captions(captions);
+    if (unavailable) return;
+    room.update(roomUpdate, active);
+    if (thunderSamples) thunder = thunderSamples;
+    if (json == null) return;
+    const state = parseState(json).filter(([, name]) => name === "" ? thunder?.length : assets.has(name));
+    const keep = new Set(state.map(([id]) => id));
+    for (const id of waiting) if (!keep.has(id)) waiting.delete(id);
+    for (const [id, voice] of active) if (!keep.has(id)) stop(id, voice);
+    if (state.length && !context) {
+      try {
+        context = new AudioContext();
+        context.onstatechange = refreshResume;
+        output = context.createDynamicsCompressor();
+        output.connect(context.destination);
+      } catch {
+        unavailable = true;
+        close();
+        return;
       }
+    }
+    const held = interrupted();
+    for (const [id, name, gain, pitch, loop, pan, cursor] of state) {
       let voice = active.get(id);
+      if (voice && (voice.name !== name || voice.node.loop !== loop)) {
+        stop(id, voice);
+        voice = null;
+      }
+      // Drop a frozen source only once the simulation actually advances.
+      // The next running snapshot decides which voices still exist.
+      if (held && cursor !== undefined && (!voice || voice.cursor !== cursor)) {
+        room.reset(active);
+        if (voice) stop(id, voice);
+        waiting.add(id);
+        continue;
+      }
       const fresh = !voice;
+      let offset = 0;
       if (fresh) {
-        if (name === "") {
-          if (buffers.get("")?.samples !== thunder) buffers.set("", pcmBuffer(context, thunder));
-        } else if (!buffers.has(name)) buffers.set(name, makeBuffer(context, assets.get(name)));
+        const clip = buffer(name);
+        if (waiting.has(id) && cursor !== undefined) {
+          if (!loop && cursor >= clip.duration) continue;
+          offset = loop ? cursor % clip.duration : cursor;
+        }
+        waiting.delete(id);
         const node = context.createBufferSource();
-        voice = { node, gain: context.createGain(), pan: context.createStereoPanner() };
-        node.buffer = name === "" ? buffers.get("").buffer : buffers.get(name);
+        voice = { name, node, gain: context.createGain(), pan: context.createStereoPanner() };
+        node.buffer = clip;
         node.loop = loop;
         node.connect(voice.gain).connect(voice.pan).connect(output);
         active.set(id, voice);
       }
+      voice.cursor = cursor;
       if (voice.gain.gain.value !== Math.fround(gain)) voice.gain.gain.value = gain;
       if (voice.node.playbackRate.value !== Math.fround(pitch)) voice.node.playbackRate.value = pitch;
       if (voice.pan.pan.value !== Math.fround(pan)) voice.pan.pan.value = pan;
-      if (fresh) voice.node.start();
+      if (!held) room.route(context, output, voice, id);
+      if (fresh) voice.node.start(0, offset);
     }
+    refreshResume();
   }
   return { sync, destroy };
 }

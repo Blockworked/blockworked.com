@@ -292,7 +292,7 @@ export async function mountDevices(container, { getDraft, startPreview }) {
     canvas.focus();
     pictures = projectPictures(project);
     try {
-      const preview = await startPreview(copyProject(project), views.tracing);
+      const preview = await startPreview(copyProject(project), views.tracing, scene);
       if (generation !== current) return preview.destroy();
       runtime = preview;
       controls();

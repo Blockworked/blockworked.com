@@ -1,3 +1,4 @@
+import { validRoom } from "../public/audio-room.js";
 import { validateSceneBodies, physicsMaterials } from "../public/body-data.js";
 import { validateJoints } from "./validate-joints.js";
 import { validateController } from "./validate-controller.js";
@@ -927,6 +928,8 @@ allow("SetGiSamples", "samples");
 allow("PlaySound", "sound volume pitch ?loop $bus");
 allow("PlaySoundAt", "sound volume pitch ?loop $bus target");
 allow("StopSound", "sound");
+allow("StopEmitterSound", "sound target");
+allow("RetuneEmitterSound", "sound volume pitch target");
 allow("SetSoundVolume", "sound volume");
 allow("SetSoundPitch", "sound pitch");
 allow("SetBusVolume", "$bus volume");
@@ -1068,6 +1071,11 @@ function stack(items) {
       check(typeof k.event === "string" && /^[a-z_]{1,64}$/.test(k.event));
       for (const arg of list(k.args, 128)) check(typeof arg === "string" && arg.length <= 150);
       continue;
+    }
+    if (k.type === "SetReverb") {
+      check(typeof k.preset === "string" &&
+        ["off", "none", "", "small room", "room", "hall", "cave", "cathedral", "tunnel", "underwater"]
+          .includes(k.preset.trim().toLowerCase()), "Unknown reverb: choose a room preset or Off");
     }
     const fields = commands.get(k.type);
     check(fields, "Unsupported block: remove plugin and non-browser blocks before uploading");
@@ -1492,6 +1500,54 @@ function navigation(settings) {
   }
 }
 
+function hearingRules(rows) {
+  const seen = new Set();
+  const bytes = new TextEncoder();
+  const line = (s) => typeof s === "string" && bytes.encode(s).length <= 128 && !/\p{Cc}/u.test(s);
+  let listeners = 0;
+  for (const cue of list(rows, 128)) {
+    object(cue, "sound", "player listeners message radius path caption directional priority coalesce");
+    const { sound, player = "", message = "", caption = "", radius = 0, path = "Opening",
+      directional = false, priority = 0, coalesce = false } = cue;
+    check(typeof sound === "string" && sound && sound.trim() === sound && sound.length <= 64 &&
+      !/\p{Cc}/u.test(sound) && !seen.has(sound));
+    seen.add(sound);
+    const names = list(cue.listeners === undefined ? [] : cue.listeners, 512);
+    listeners += names.length;
+    check(listeners <= 2048 && names.every((s) => line(s) && s.trim()));
+    check(line(player) && line(message) && line(caption));
+    check((!names.length || message.trim()) && (!caption.trim() || player.trim()));
+    check(within(radius, 0, 45) && ["Direct", "Opening"].includes(path));
+    check(Number.isInteger(priority) && within(priority, 0, 255));
+    check(typeof directional === "boolean" && typeof coalesce === "boolean");
+  }
+  return rows;
+}
+
+function soundscape(value, threeD) {
+  const out = { ...starter.world.soundscape };
+  const spec = value?.reverb;
+  object(spec, "mix size decay damping excursion");
+  check(validRoom([spec.mix, spec.size, spec.decay, spec.damping, spec.excursion]),
+    "Invalid room: use 0 to 1 for each dial and 0.1 to 20 seconds for decay");
+  out.reverb = spec;
+  const buses = list(value.reverb_buses, 3);
+  check(new Set(buses).size === buses.length && buses.every((bus) => ["Master", "Sfx", "Music"].includes(bus)),
+    "Invalid reverb buses: choose each bus at most once");
+  out.reverb_buses = buses;
+  if (typeof value?.strict_emitters === "boolean") out.strict_emitters = value.strict_emitters;
+  if (threeD) {
+    const occlusion = value?.occlusion;
+    object(occlusion, "enabled wall_gain wall_muffle max_walls obstruction");
+    check(typeof occlusion.enabled === "boolean" &&
+      [occlusion.wall_gain, occlusion.wall_muffle, occlusion.obstruction].every((v) => within(v, 0, 1)) &&
+      Number.isInteger(occlusion.max_walls) && within(occlusion.max_walls, 1, 16));
+    out.occlusion = occlusion;
+    if (Object.hasOwn(value, "hearing")) out.hearing = hearingRules(value.hearing);
+  }
+  return out;
+}
+
 function sceneDocument(project, ids, materials) {
   check(project.world && typeof project.world === "object");
   const { background, gravity, fixed_rate } = project.world;
@@ -1516,6 +1572,7 @@ function sceneDocument(project, ids, materials) {
     ...(Object.hasOwn(project.world, "screens") && { screens: project.world.screens }),
     speech_bubble: project.world.speech_bubble,
     navigation: project.world.navigation,
+    soundscape: soundscape(project.world.soundscape, threeD),
   };
   // Current GPUI writes these fields even when the effects are disabled.
   const defaults = {

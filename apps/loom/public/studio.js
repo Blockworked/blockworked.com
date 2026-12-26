@@ -177,7 +177,7 @@ function getWasm() {
   });
   return modulePromise;
 }
-async function startPreview(project, tracing) {
+async function startPreview(project, tracing, host) {
   project=await withLegacySkin(project);
   const { Preview, addFile } = await getWasm();
   for (const [id, bytes] of assetFiles(project)) addFile(id, bytes);
@@ -185,7 +185,10 @@ async function startPreview(project, tracing) {
   vm.setTracingAvailable(!!tracing);
   vm.setUiTouch?.(touchScreen());
   const playback = playbackScenes(project);
-  const audio = gameAudio(project);
+  const audio = gameAudio(project, host);
+  const syncAudio = () => audio.sync(
+    vm.audioV2 ? vm.audioV2() : vm.audio?.(), vm.thunderSound?.(), vm.captions?.(), vm.audioRoom?.(),
+  );
   const count = playerLimit(project);
   const guestPlayer = Math.min(testGuest, count);
   const simulate = project.multiplayer?.enabled && guestPlayer && active !== "devices";
@@ -196,14 +199,14 @@ async function startPreview(project, tracing) {
     step(seconds, keys) {
       if (!simulate) {
         const frame = vm.step(seconds, JSON.stringify(keys));
-        audio.sync(vm.audio?.());
+        syncAudio();
         return playback.actors(vm.sceneIndex(), frame, vm.environment?.());
       }
       const guest = keys.map((key) => guestKeys[key]).filter(Boolean);
       const host = keys.filter((key) => !guestKeys[key]);
       const guests = Array.from({ length: count - 1 }, (_, i) => (i + 2 === guestPlayer ? guest : []));
       const frame = vm.stepRoom(seconds, JSON.stringify(host), JSON.stringify(guests));
-      audio.sync(vm.audio?.());
+      syncAudio();
       return playback.actors(vm.sceneIndex(), frame, vm.environment?.());
     },
     // The 2D view the player framed as desktop does, as [x, y, pixels per unit].

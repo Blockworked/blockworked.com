@@ -48,7 +48,7 @@ test("Devices previews the current unsaved scene at different sizes without edit
   const shape = async (w, h) => {
     await page.waitForFunction(
       ({ w, h }) => {
-        const canvas = document.querySelector("#devices canvas");
+        const canvas = document.querySelector('#devices canvas[aria-label="Device preview"]');
         return canvas?.clientWidth > 50 && Math.abs(canvas.clientWidth / canvas.clientHeight - w / h) < 0.015;
       },
       { w, h },
