@@ -49,7 +49,7 @@ test("shared project plays in an opaque worker without access to viewer data", a
   }, project);
   const target = page.locator("#shared-test");
   const gpu = await target
-    .locator("canvas")
+    .getByLabel("Playing project", { exact: true })
     .evaluate((c) => c.getContext("webgpu")?.getConfiguration().format);
   if (hardware) {
     assert.equal(gpu, await page.evaluate(() => navigator.gpu.getPreferredCanvasFormat()));
@@ -108,7 +108,7 @@ test("shared project plays in an opaque worker without access to viewer data", a
   const terminated = worker.waitForEvent("close", { timeout: 5000 });
   await page.evaluate(() => window.disposeShared());
   await terminated;
-  assert.equal(await target.locator("canvas,iframe").count(), 0);
+  assert.equal(await target.locator("canvas,iframe,.sound-controls,.sound-captions").count(), 0);
   assert.equal(await page.evaluate(() => localStorage.getItem("sentinel")), "viewer");
   const cancelled = await target.evaluate(async (el, project) => {
     const { playShared } = await import("/player.js");
@@ -121,7 +121,7 @@ test("shared project plays in an opaque worker without access to viewer data", a
     );
   }, project);
   assert.equal(cancelled, "AbortError");
-  assert.equal(await target.locator("canvas,iframe").count(), 0);
+  assert.equal(await target.locator("canvas,iframe,.sound-controls,.sound-captions").count(), 0);
   // Stop a real worker from replying. One missing frame must tear down the sandbox.
   await target.evaluate(async (el, project) => {
     const { playShared } = await import("/player.js");
@@ -133,6 +133,6 @@ test("shared project plays in an opaque worker without access to viewer data", a
     MessagePort.prototype.postMessage = () => {};
   });
   await target.getByText(/Playback stopped/).waitFor({ timeout: 6000 });
-  assert.equal(await target.locator("canvas,iframe").count(), 0);
+  assert.equal(await target.locator("canvas,iframe,.sound-controls,.sound-captions").count(), 0);
   assert.deepEqual(errors, []);
 });

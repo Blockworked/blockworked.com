@@ -1,4 +1,5 @@
 import { copyProject } from "./media.js";
+import { reconcileActorSounds } from "./audio.js";
 import { prepareViews, sceneBounds } from "./playback.js";
 import { mountClouds } from "./clouds.js";
 import { mountPrefabs } from "./prefab.js";
@@ -79,6 +80,7 @@ function editProperty(draft, key, value) {
       if (!value || draft.project.actors.some((a) => a !== actor && a.name === value)) {
         throw new Error("Choose a unique actor name.");
       }
+      if (value !== actor.name) reconcileActorSounds(draft.project, actor, value);
       actor.name = value;
       break;
     case "x":
@@ -720,7 +722,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       }
       playCenter = center;
       playZoom = zoom;
-      const player = await startPreview(copyProject(draft.project), views.tracing);
+      const player = await startPreview(copyProject(draft.project), views.tracing, stage);
       if (generation !== id) return player.destroy();
       runtime = player;
       previous = 0;
@@ -767,6 +769,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       case "trash-2":
         if (!confirm("Delete " + selected(draft).name + " and its scripts?")) return;
         return change((next) => {
+          reconcileActorSounds(next.project, selected(next));
           next.project.actors = next.project.actors.filter((a) => a.id !== next.selected_actor);
           next.selected_actor = next.project.actors[0].id;
         });

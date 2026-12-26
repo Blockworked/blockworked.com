@@ -59,8 +59,9 @@ test("Devices and the isolated player switch dimension both ways without losing 
     if (key) await page.keyboard.down(key);
     await root.getByText(title, { exact: true }).waitFor();
     if (key) await page.keyboard.up(key);
-    const canvas = root.locator("canvas");
+    const canvas = root.locator("canvas[tabindex='0']");
     assert.equal(await canvas.count(), 1);
+    assert.equal(await root.locator(".sound-controls").count(), 1);
     assert.ok(await canvas.evaluate((c) => c === document.activeElement));
     return canvas.screenshot();
   };
@@ -76,6 +77,7 @@ test("Devices and the isolated player switch dimension both ways without losing 
   await check(devices, "Town", "Space");
   await check(devices, "Scene 1", "a");
   await devices.getByRole("button", { name: "Stop", exact: true }).click();
+  assert.equal(await devices.locator(".sound-controls").count(), 0);
   assert.ok(await frame.isHidden());
   assert.equal(await devices.locator(".game-error").textContent(), "");
 
@@ -95,5 +97,5 @@ test("Devices and the isolated player switch dimension both ways without losing 
   const again = await check(player, "Scene 1", "a");
   assert.ok(boot.equals(again));
   await page.evaluate(() => window.stopShared());
-  assert.equal(await player.locator("canvas,iframe").count(), 0);
+  assert.equal(await player.locator("canvas,iframe,.sound-controls,.sound-captions").count(), 0);
 });

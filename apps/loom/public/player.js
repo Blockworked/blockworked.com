@@ -401,7 +401,8 @@ export async function playShared(container, project, signal, online, onFailure, 
   signal?.throwIfAborted();
   // Studio runs the scene being edited. Published and private play pages
   // start at the boot scene, even when another scene was last edited.
-  project=await withLegacySkin(project);
+  project = await withLegacySkin(project);
+  signal?.throwIfAborted();
   const pack = measure(project);
   withinBudget(pack);
   const source = JSON.stringify({ ...pack.manifest, active_scene: project.default_scene });
@@ -414,10 +415,8 @@ export async function playShared(container, project, signal, online, onFailure, 
   sandbox.setAttribute("credentialless", "");
   const { port1: port, port2 } = new MessageChannel();
   const lifecycle = new AbortController();
-  const audio = gameAudio(project);
   // Online play keeps saves for the run only, as the desktop server does.
   const saves = gameSaves(online ? null : saveKey);
-  lifecycle.signal.addEventListener("abort", audio.destroy);
   const keys = new Set();
   // The game asks for the pointer; a browser grants it only inside a click.
   let wantLock = false;
@@ -471,6 +470,8 @@ export async function playShared(container, project, signal, online, onFailure, 
     clicked = id;
   });
   const { root, init, draw, sample } = view;
+  const audio = gameAudio(project, root);
+  lifecycle.signal.addEventListener("abort", audio.destroy);
   const mouse = online ? null : mouseButtons(root, lifecycle.signal);
   function input(seconds) {
     const actor = clicked;
@@ -535,7 +536,7 @@ export async function playShared(container, project, signal, online, onFailure, 
       wantLock = !online && data.pointerLock === true;
       if (!wantLock || (document.pointerLockElement && !held())) release();
       const actors = playback.actors(data.scene, data.frame, data.environment);
-      audio.sync(data.audio, data.thunder);
+      audio.sync(data.audio, data.thunder, data.captions, data.audioRoom);
       const world = playback.scenes[data.scene].world;
       draw(
         actors,
@@ -622,7 +623,7 @@ export async function playShared(container, project, signal, online, onFailure, 
         sandbox.contentWindow.postMessage({ glue, workerCode, bytes }, "*", [port2, bytes]);
         const files = assetFiles(project);
         port.postMessage(
-          { project: source, files, tracing, saves: saves.read(), ...input(1 / 60) },
+          { project: source, files, tracing, audioVersion: 2, roomVersion: 1, saves: saves.read(), ...input(1 / 60) },
           files.map(([, bytes]) => bytes.buffer),
         );
       },

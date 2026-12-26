@@ -84,6 +84,23 @@ meshes in the tray.
   Devices or a shared game. Import up to 10 seconds and 4 MiB of WAV, MP3,
   OGG or FLAC supported by the browser. Clips are stored as 22,050 Hz mono.
   Remote guests do not receive an audio stream.
+- Use **Resume audio** if the browser pauses playback. A running game can
+  resume a loop at its current position and skip expired one-shots. This
+  needs the matching Preview and host builds. Older combinations use the
+  six-field audio snapshot without a playhead.
+- In 3D, fixed solid walls affect positional volume and pan when occlusion
+  is enabled. Hearing rules can send a message to a guard and show a
+  caption. **Hide captions** changes only this browser's preference.
+  Captions and gameplay hearing still work at zero volume.
+- Stop or retune sounds on one emitter without changing global copies.
+  With strict emitters enabled, deleting the actor stops its sounds.
+  With the setting off, Loom keeps playing the copies at global volume.
+- In 2D or 3D, **set reverb to** applies a room preset to running sounds.
+  The effects bus receives reverb by default. Imported scenes can pick
+  which buses feed the room and adjust its mix, size, decay, damping and
+  excursion. **Off** clears the tail. Changing scenes restores the next
+  scene's settings. Use desktop Play for recorded room responses, sound
+  zones, automatic underwater muffling and adaptive scores.
 - **Rust script** opens a local text editor for .rs files with find, replace
   and line navigation. Save a file separately. Scripts stay out of project
   uploads and never compile or run on the site.
@@ -472,6 +489,14 @@ request alongside the download because a cold probe can return null.
 GPUI retains control of backend selection.
 
 The build stages a self-hosted 3D renderer, generated glue and a gzipped module.
+For audio changes, stage the matching browser VM. Run
+`node --test test/audio*.test.js` for voice and room data, then
+`node --test --test-concurrency=1 test-browser/audio*.test.js` for
+Chromium playback. The worker negotiates `audioVersion: 2` for source
+time and `roomVersion: 1` for per-voice room sends independently.
+`node --test test-browser/audio-profile.js` measures the 32-loop
+workshop's Preview and snapshot cost.
+
 Use `npm run build:3d` after editing the renderer alone. Run
 `LOOM_3D_WEBGPU=1 node --test test-browser/{assets,library,rig,bodies,tilemap,tilemap3d,scene3d,scenes,models,graph,navigation,terrain,starters,controller,joints,plugins,tracing}.test.js` for Chromium's
 software Vulkan WebGPU path in addition to the WebGL2 browser suite. The loader

@@ -103,6 +103,8 @@ export function inventory(project) {
   const materials = new Map();
   for (const scene of project.scenes) {
     reference(scene.world.environment?.source?.path, { scene: scene.id, label: scene.name });
+    for (const cue of scene.world.soundscape?.hearing ?? [])
+      reference(sounds.get(cue.sound), { scene: scene.id, label: scene.name + " / Hearing" });
     for (const [i, layer] of (scene.world.cloud_layers ?? []).entries()) {
       const ref = { scene: scene.id, label: scene.name + " / Cloud layer " + (i + 1) };
       reference(layer.coverage_texture, ref);
