@@ -276,12 +276,25 @@ export function gameAudio(project, stage) {
     buffers = new Map(),
     waiting = new Set();
   let context, output, thunder;
-  let unavailable = false, destroyed = false;
+  let unavailable = false, destroyed = false, paused = false, quiet = false;
   const interrupted = () => context?.state === "suspended" || context?.state === "interrupted";
   const room = roomOutput();
-  const controls = stage && soundControls(stage, project, () => context?.resume());
+  const controls = stage && soundControls(stage, project, () => paused ? undefined : context?.resume());
+  // A paused game is silent on purpose, so it never offers to resume audio.
   function refreshResume() {
-    controls?.resume(interrupted() && (active.size > 0 || waiting.size > 0));
+    controls?.resume(!quiet && interrupted() && (active.size > 0 || waiting.size > 0));
+  }
+  function pause(value) {
+    paused = value;
+    if (paused || !context) quiet = paused;
+    refreshResume();
+    if (!context) return;
+    if (paused) return void context.suspend().catch(() => {});
+    context.resume().catch(() => {}).finally(() => {
+      if (paused) return;
+      quiet = false;
+      refreshResume();
+    });
   }
   function close() {
     room.close(active);
@@ -330,6 +343,7 @@ export function gameAudio(project, stage) {
       try {
         context = new AudioContext();
         context.onstatechange = refreshResume;
+        if (paused) pause(true);
         output = context.createDynamicsCompressor();
         output.connect(context.destination);
       } catch {
@@ -378,5 +392,5 @@ export function gameAudio(project, stage) {
     }
     refreshResume();
   }
-  return { sync, destroy };
+  return { sync, pause, destroy };
 }

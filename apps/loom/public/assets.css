@@ -1,14 +1,6 @@
-#workspace-tabs #assets-toggle {
-  gap: 6px;
-  padding-inline: 7px;
-  font-size: 12px;
-}
 #assets-toggle[aria-expanded="true"] {
   background: var(--raised);
   color: var(--accent);
-}
-.studio:has(.asset-tray:not([hidden])) {
-  grid-template-rows: 52px 40px minmax(0, 1fr) clamp(138px, var(--tray-height, min(21vh, 236px)), 60vh);
 }
 .asset-tray {
   position: relative;
@@ -182,10 +174,6 @@
   box-shadow: 0 0 0 1px #222;
 }
 @media (max-width: 800px) {
-  #workspace-tabs #assets-toggle {
-    font-size: 0;
-    gap: 0;
-  }
   .asset-size {
     font-size: 0;
   }
@@ -414,4 +402,102 @@
 .import-rows label > .dim {
   text-align: right;
   font-size: 13px;
+}
+
+.asset-bar [data-drawing],
+.asset-bar [data-model] {
+  color: var(--accent);
+}
+.asset-bar {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.asset-bar strong {
+  min-width: 44px;
+}
+.asset-bar input[type="search"] {
+  min-width: 72px;
+}
+.asset-size {
+  white-space: nowrap;
+}
+.asset-layout {
+  overflow: hidden;
+}
+.asset-info [data-edit-art] {
+  color: var(--accent);
+}
+@media (max-width: 1200px) {
+  .asset-bar [data-folder] span,
+  .asset-bar [data-scene] span,
+  .asset-size {
+    display: none;
+  }
+}
+@media (min-width: 730px) {
+  .asset-bar [data-drawing] span,
+  .asset-bar [data-model] span {
+    display: inline;
+  }
+}
+@media (max-width: 610px) {
+  .asset-bar {
+    flex-wrap: nowrap;
+  }
+}
+.asset-info .art-actions {
+  flex-wrap: wrap;
+}
+.asset-info .art-actions button {
+  flex: 1;
+}
+.asset-tray:has(.asset-create:not([hidden])) {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+@media (max-width: 730px) {
+  .asset-bar {
+    gap: 3px;
+    padding-inline: 4px;
+  }
+  .asset-bar [data-close] {
+    position: sticky;
+    right: 0;
+    background: var(--panel);
+    box-shadow: -4px 0 var(--panel);
+  }
+  .asset-bar [data-drawing] span,
+  .asset-bar [data-model] span {
+    display: none;
+  }
+  .asset-bar strong {
+    min-width: 0;
+    margin-right: 0;
+  }
+  .asset-bar button {
+    min-width: 28px;
+  }
+}
+@media (max-width: 519px) {
+  .asset-bar {
+    flex-wrap: wrap;
+  }
+  .asset-bar strong {
+    display: none;
+  }
+  .asset-bar [data-close] {
+    order: -1;
+  }
+  .asset-bar input[type="search"] {
+    flex: 1 0 96px;
+  }
+  .asset-bar select {
+    max-width: 100px;
+  }
+  .studio > .asset-tray {
+    min-height: min(205px, 42dvh);
+  }
+  .asset-info {
+    width: min(186px, 50vw);
+  }
 }

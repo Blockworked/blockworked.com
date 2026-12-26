@@ -177,20 +177,25 @@ function shapes(scene, known) {
 }
 
 export function pickActor(scene, x, y) {
-  const items = shapes(scene);
+  return hit(shapes(scene), x, y);
+}
+
+function hit(items, x, y) {
   for (let i = items.length - 1; i >= 0; i--) {
     const a = items[i];
     if (a.ghost || a.smoke !== undefined) continue;
-    const dx = x - a.x,
-      dy = y - a.y;
-    const u = (a.c * dx + a.s * dy) / a.w;
-    const v = (a.c * dy - a.s * dx) / a.h;
-    if (a.map) {
-      const cell = tileCell(a.map, a.placement, x, y);
-      if (cell && a.map.tiles[cell[1] * a.map.width + cell[0]] >= 0) return a.actor;
-      continue;
+    for (const [wx, wy] of a.copies ?? [[a.x, a.y]]) {
+      const dx = x - wx,
+        dy = y - wy;
+      const u = (a.c * dx + a.s * dy) / a.w;
+      const v = (a.c * dy - a.s * dx) / a.h;
+      if (a.map) {
+        const cell = tileCell(a.map, a.placement, a.x + dx, a.y + dy);
+        if (cell && a.map.tiles[cell[1] * a.map.width + cell[0]] >= 0) return a.actor;
+        continue;
+      }
+      if (a.circle ? u * u + v * v <= 1 : Math.max(Math.abs(u), Math.abs(v)) <= 1) return a.actor;
     }
-    if (a.circle ? u * u + v * v <= 1 : Math.max(Math.abs(u), Math.abs(v)) <= 1) return a.actor;
   }
   return null;
 }
@@ -410,6 +415,14 @@ export class Batch {
     this.smokeDirty = true;
   }
 
+  // Pick the last rendered frame, including moving actors and wrapped scenery.
+  pick(u, v) {
+    if (!this.items || !(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return;
+    const x = this.center[0] + ((u - 0.5) * this.width) / this.zoom;
+    const y = this.center[1] - ((v - 0.5) * this.height) / this.zoom;
+    return hit(this.items, x, y)?.id;
+  }
+
   fill(scene, { center = [0, 0], zoom = 1, grid, selected, painting, editing }, width, height) {
     if (!(Number.isFinite(zoom) && zoom > 0)) throw new Error("Invalid zoom: reset the view");
     if (!this.atlas || this.resources !== scene.plugin_resources || this.actors !== scene.actors) {
@@ -428,11 +441,15 @@ export class Batch {
     for (const [of] of scene.ghosts ?? []) if (!known.has(of) && this.seen?.has(of)) known.set(of, this.seen.get(of));
     this.seen = known;
     this.smoke(scene.smoke);
-    for (const a of shapes(scene, known)) {
+    this.center = center;
+    this.zoom = zoom;
+    this.items = shapes(scene, known);
+    for (const a of this.items) {
       // Desktop's editor shows parallax layers where they stand.
       const layer = a.parallax && !editing ? parallaxLayer(a, center) : undefined;
       const dim = layer?.dim ?? 0;
-      for (const [index, [wx, wy]] of (layer?.copies ?? [[a.x, a.y]]).entries()) {
+      a.copies = layer?.copies ?? [[a.x, a.y]];
+      for (const [index, [wx, wy]] of a.copies.entries()) {
         const x = (wx - center[0]) * zoom,
           y = (wy - center[1]) * zoom;
         const w = a.w * zoom,
@@ -841,6 +858,10 @@ export async function createRenderer(canvas, world) {
   renderer ??= webGL(canvas, fail);
   return {
     backend: renderer.backend,
+    pick(event) {
+      const rect = canvas.getBoundingClientRect();
+      return batch.pick((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+    },
     draw(scene, options = {}) {
       if (destroyed) return;
       if (failure) throw failure;

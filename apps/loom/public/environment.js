@@ -76,12 +76,22 @@ export function validSetting(value, field) {
 export function installEnvironment(fields, change, tracing, getWasm) {
   const controls = document.createElement("fieldset");
   fields.after(controls);
-  const title = document.createElement("strong");
-  title.className = "game-wide game-background";
-  title.textContent = "Environment";
-  controls.append(title);
+  function heading(text) {
+    const title = document.createElement("h3");
+    title.className = "game-wide game-section";
+    title.textContent = text;
+    controls.append(title);
+  }
+  heading("Environment");
   const director = installDirector(controls, change, getWasm);
+  const sections = new Map([
+    ["sky.kind", "Sky and lighting"],
+    ["wind.speed", "Wind"],
+    ["post.exposure_ev", "Color grading"],
+    ["post.vignette_strength", "Effects"],
+  ]);
   const rows = environmentFields.map(([path, text, type, max]) => {
+    if (sections.has(path)) heading(sections.get(path));
     const label = document.createElement("label");
     const input = document.createElement(Array.isArray(type) ? "select" : "input");
     if (Array.isArray(type)) {

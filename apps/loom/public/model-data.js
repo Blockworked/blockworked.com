@@ -1,3 +1,4 @@
+import { validateDrawing, validateModelSource } from "./art-source.js";
 import { reference } from "./media.js";
 import { pluginRecord } from "./plugin-data.js";
 import { imageArea, imageEdge, totalArea } from "./limits.js";
@@ -308,7 +309,9 @@ export function library(project, create = false) {
   let record = records?.find((r) => r.type_id === libraryRecord.type_id);
   if (!record && create) {
     record = { ...libraryRecord, payload: {} };
-    (project.plugin_resources ??= []).push(record);
+    const all = (project.plugin_resources ??= []);
+    const external = all.findIndex((entry) => entry.plugin !== meshRecord.plugin);
+    all.splice(external < 0 ? all.length : external, 0, record);
   }
   return record?.payload ?? {};
 }
@@ -358,6 +361,10 @@ export function validateLibrary(project, detached = false) {
       );
       names.add(key);
     } else if (/^mesh-[a-f0-9]{32}$/.test(id)) {
+      if (Object.hasOwn(item, "builder")) {
+        validateModelSource(item.builder);
+        base.push("builder");
+      }
       checkKeys(item, [...base, "scale"]);
       requireValue(mesh.type_id === meshRecord.type_id && Object.hasOwn(mesh.payload, id));
       requireValue(
@@ -410,6 +417,10 @@ export function validateLibrary(project, detached = false) {
       );
     } else {
       requireValue(/^image-[a-f0-9]{32}$/.test(id));
+      if (Object.hasOwn(item, "drawing")) {
+        validateDrawing(item);
+        base.push("drawing");
+      }
       checkKeys(item, [...base, "width", "height", "pixels"]);
       const area = item.width * item.height;
       pixels += area;

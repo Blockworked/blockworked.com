@@ -6,6 +6,7 @@ import { validateProject } from "../src/validate.js";
 import { spriteCover } from "../src/sprite-cover.js";
 import { validTransformTail } from "../public/scene-frame.js";
 import { library } from "../public/model-data.js";
+import { reimport } from "../public/asset-folders.js";
 import starter from "../src/starter.json" with { type: "json" };
 
 const path = "image-" + "b".repeat(32);
@@ -60,6 +61,34 @@ test("tray validates referenced pixels, sheet cells, marker bounds and room indi
     assert.equal(validTransformTail([...row, invalid], false), false);
   assert.ok(validTransformTail([...row, 1], false));
 });
+test("resizing a drawing keeps sprite sheets and individual sizes linked across scenes", () => {
+  const { project, visual, sheet } = sample();
+  const other = structuredClone(project.scenes[0]);
+  other.id += "2";
+  other.actors.forEach((actor) => (actor.id += "2"));
+  other.name = "Night";
+  other.path = "assets/scenes/Night.blockscene";
+  project.scenes.push(other);
+  const components = other.actors[0].components;
+  const second = components.find((c) => c.component === "Look").visual;
+  second.size = [20, 30];
+  const replacement = "image-" + "c".repeat(32);
+  const data = {
+    drawing: { version: 1, width: 4, height: 1, shapes: [] },
+    width: 4, height: 1, pixels: ["00".repeat(16)],
+  };
+  reimport(project, { ...library(project)[path], id: path }, { id: replacement, data });
+  assert.equal(library(project)[path], undefined);
+  assert.equal(visual.path, replacement);
+  assert.equal(sheet.image, replacement);
+  assert.equal(second.path, replacement);
+  const animation = components.find((c) => c.component === "Animation").animation;
+  assert.equal(animation.clips[0].sheet.image, replacement);
+  assert.deepEqual(visual.size, [100, 50]);
+  assert.deepEqual(second.size, [40, 30]);
+  validateProject(project, { publish: true });
+});
+
 test("preview artwork samples the first visible sheet cell", () => {
   const { project, visual, actor, sheet } = sample();
   const cover = spriteCover(project);

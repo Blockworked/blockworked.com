@@ -3,6 +3,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 import { local } from "../scripts/local.js";
 import { validateProject } from "../src/validate.js";
+import { launch } from "./studio-session.js";
 
 test("Code and Game share native panels, history and scene interface without a frame reload", async (t) => {
   const site = await local();
@@ -89,7 +90,7 @@ test("Code and Game share native panels, history and scene interface without a f
     draft.project.actors[0].id,
   );
   await paint();
-  await page.mouse.click(1221, top + 284);
+  await page.mouse.click(1221, top + 314);
   await page.waitForFunction(
     () =>
       JSON.parse(window.loomWorkspace.read()).project.actors[0].components.find(
@@ -134,4 +135,15 @@ test("Code and Game share native panels, history and scene interface without a f
     lower = await game.boundingBox();
   assert.ok(upper.y + upper.height <= lower.y && lower.height > 100);
   assert.deepEqual(errors, []);
+});
+
+test("A direct Code link opens all Studio tools for a new project", async (t) => {
+  const { origin, page, ready, read } = await launch(t);
+  await page.goto(origin + "/code?mode=3d");
+  await page.waitForURL(origin + "/studio?mode=3d&view=code");
+  await ready();
+  assert.equal((await read()).world.mode, "ThreeD");
+  assert.ok(await page.getByRole("button", { name: "Create menu" }).isVisible());
+  assert.ok(await page.getByRole("button", { name: "Build model", exact: true }).isVisible());
+  assert.ok(await page.getByRole("button", { name: "Draw", exact: true }).isVisible());
 });

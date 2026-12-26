@@ -65,7 +65,7 @@ function byte(v) {
   return Math.round(Math.max(0, Math.min(1, v)) * 255);
 }
 
-function encode(positions, indices, colors, normals, texture, metalness, roughness) {
+export function encode(positions, indices, colors, normals, texture, metalness, roughness) {
   requireModel(positions.length >= 9 && indices.length >= 3, "Give the model at least one triangle.");
   requireModel(indices.length % 3 === 0, "Use whole triangles for every face.");
   requireModel(positions.every(Number.isFinite), "Remove broken vertex positions (not a number or infinite).");

@@ -34,6 +34,7 @@ export function mountSurfaces(options) {
   })) {
     const key=type.toLowerCase();
     const group=document.createElement("fieldset");
+    group.dataset.sceneSection=type;
     group.innerHTML=`<label class="game-wide game-visible game-background"><input type="checkbox" name="enabled">${type}</label>${controls}`;
     panel.append(group);
     groups[type]=group;

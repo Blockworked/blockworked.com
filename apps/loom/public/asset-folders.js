@@ -53,7 +53,7 @@ export function reimport(project, item, { id, data, model }) {
     if (action.touch_image === item.id) action.touch_image = id;
   if (model) {
     project.plugin_resources.find((r) => r.type_id === meshRecord.type_id).payload[id] = model;
-    data.scale = item.scale;
+    if (!data.builder) data.scale = item.scale;
   }
   data.name = item.name;
   if (item.folder) data.folder = item.folder;
@@ -78,13 +78,17 @@ export function reimport(project, item, { id, data, model }) {
     for (const actor of actors) {
       remapMaterial(actor.components.find((c) => c.component === "Material"));
       const v = actor.components.find((c) => c.component === "Look").visual;
+      const animation = actor.components.find((c) => c.component === "Animation")?.animation;
+      for (const clip of animation?.clips ?? []) if (clip.sheet?.image === item.id) clip.sheet.image = id;
       if (v.tilemap?.tileset === item.id) v.tilemap.tileset = id;
       if (v.path !== item.id) continue;
       v.path = id;
-      const animation = actor.components.find((c) => c.component === "Animation")?.animation;
+      // Baked meshes are normalized by axis. Preserve each instance's own stretch.
+      if (data.builder) v.scale = v.scale.map((n, i) => n * (data.scale[i] / item.scale[i]));
+      if (data.drawing && v.shape === "Image")
+        v.size = [v.size[0] * (data.width / item.width), v.size[1] * (data.height / item.height)];
       if (model && v.animation && !model.clips.some((c) => c.name === v.animation))
         throw Error("The new model is missing an animation used by " + actor.name + ".");
-      for (const clip of animation?.clips ?? []) if (clip.sheet?.image === item.id) clip.sheet.image = id;
     }
     scene.actors = actors;
   }

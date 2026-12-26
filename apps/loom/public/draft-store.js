@@ -32,6 +32,29 @@ function load(db, key) {
   });
 }
 
+// Erase the revision and its media together. Open tabs will reject stale writes.
+export async function removeDraft(key) {
+  const slot = localStorage.getItem(key);
+  if (isStoredDraft(slot)) {
+    const db = await database();
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(bucket, "readwrite");
+        const store = tx.objectStore(bucket);
+        if (slot !== localStorage.getItem(key)) return reject(Error(changed));
+        store.delete(key);
+        store.delete(key + "#media");
+        tx.oncomplete = resolve;
+        tx.onabort = () => reject(Error("Cannot remove this draft: reload Studio and try again."));
+      });
+    } finally {
+      db.close();
+    }
+  }
+  if (slot !== localStorage.getItem(key)) throw Error(changed);
+  localStorage.removeItem(key);
+}
+
 export async function openDraft(key, report) {
   const db = await database().catch(() => null);
   let slot = localStorage.getItem(key);

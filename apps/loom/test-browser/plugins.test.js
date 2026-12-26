@@ -57,7 +57,7 @@ test("Generate, edit and share a Voxel mesh with the linked palette importer", a
   await ready();
   await click("Game");
 
-  await page.getByText("Voxel plugin", { exact: true }).click();
+  await page.locator("summary").getByText("Voxel plugin", { exact: true }).click();
   const panel = page.getByRole("group", { name: "Voxel plugin" });
   await panel.getByLabel("World").selectOption("flat");
   await click("Generate world");
@@ -116,7 +116,7 @@ test("Generate, edit and share a Voxel mesh with the linked palette importer", a
   assert.deepEqual(await read(), before);
   await click("Redo");
   assert.deepEqual(await read(), edited);
-  await page.getByText("Palette plugin", { exact: true }).click();
+  await page.locator("summary").getByText("Palette plugin", { exact: true }).click();
   await page.getByLabel("Palette file").setInputFiles({
     name: "test.gpl",
     mimeType: "text/plain",
@@ -165,7 +165,7 @@ test("Generate, edit and share a Voxel mesh with the linked palette importer", a
   await ready();
   const actor = (await read()).actors[0];
   const color = actor.components.find((c) => c.component === "Look").visual.color;
-  await page.getByText("Palette plugin", { exact: true }).click();
+  await page.locator("summary").getByText("Palette plugin", { exact: true }).click();
   await page.getByLabel("Palette file").setInputFiles({
     name: "tiny.gpl",
     mimeType: "text/plain",

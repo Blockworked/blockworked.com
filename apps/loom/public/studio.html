@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="/devices.css" />
   <link rel="stylesheet" href="/studio.css" />
   <link rel="stylesheet" href="/assets.css" />
+  <link rel="stylesheet" href="/drawing.css" />
+  <link rel="stylesheet" href="/model-builder.css" />
   <link rel="stylesheet" href="/states.css" />
   <link rel="stylesheet" href="/tilemap.css" />
   <link rel="stylesheet" href="/normals.css" />
@@ -21,22 +23,36 @@
   <link rel="stylesheet" href="/cloud.css" />
   <link rel="stylesheet" href="/script-draft.css" />
   <body class="studio">
-    <header>
-      <a href="/" title="Blockloom Community"
-        ><img width="28" height="28" alt="Blockloom" src="/logo.png"
-      /></a>
-      <i></i><a id="back" href="/" title="All projects" aria-label="All projects"></a>
-      <strong id="title">Opening project…</strong>
-      <span id="saved" class="dim" role="status"></span>
+    <header id="studio-header">
+      <a href="/" title="Blockloom Community" class="studio-logo">
+        <img width="26" height="26" alt="Blockloom" src="/logo.png" />
+      </a>
+      <a id="back" href="/" title="All projects" aria-label="All projects"></a>
+      <button id="project-menu" class="project-title" type="button" aria-haspopup="dialog"
+        aria-label="Project menu" title="Open, name or download a project" disabled>
+        <span>
+          <strong id="title">Opening project…</strong>
+          <span id="saved" class="dim" role="status"></span>
+        </span>
+      </button>
+      <button id="create-menu" aria-haspopup="dialog" disabled>Create</button>
+      <button id="command-menu" aria-haspopup="dialog" aria-label="Search commands" disabled>
+        <span>Search commands</span><kbd></kbd>
+      </button>
       <div id="actions"></div>
-      <i></i>
-      <button id="run" type="button" disabled>Play</button>
+      <div id="playback">
+        <button id="step" hidden title="Advance one frame" aria-label="Step"></button>
+        <button id="pause" hidden></button>
+        <button id="run" type="button" disabled>Play</button>
+      </div>
     </header>
     <nav id="workspace-tabs" aria-label="Workspace">
-      <button id="code-tab">Code</button>
-      <button id="game-tab">Game</button>
-      <button id="interface-tab">Interface</button>
-      <button id="devices-tab">Devices</button>
+      <div id="views">
+        <button id="code-tab" title="Edit blocks for the selected actor">Code</button>
+        <button id="game-tab" title="Arrange actors and edit the scene">Game</button>
+        <button id="interface-tab" title="Design menus and game screens">Interface</button>
+        <button id="devices-tab" title="Preview your game on different screens">Devices</button>
+      </div>
       <div id="pane-tools"></div>
       <button id="scene" disabled></button>
       <div id="panel-tools"></div>
@@ -48,8 +64,22 @@
       <div id="palette-divider" class="divider" hidden></div>
       <div id="split-divider" class="divider" hidden></div>
       <section id="devices" hidden></section>
-      <div id="loading">Opening project…</div>
+      <div id="loading" role="status">Opening project…</div>
     </main>
+    <div id="tray-tabs" role="group" aria-label="Project tools">
+      <button id="log-toggle" aria-expanded="false" aria-controls="run-log">Run log</button>
+      <div id="quick-assets"></div>
+      <span id="selection"></span>
+      <button id="reset-layout" title="Reset layout" aria-label="Reset layout"></button>
+    </div>
+    <section id="run-log" hidden aria-label="Run log">
+      <div class="log-bar">
+        <strong>Run log</strong>
+        <button id="clear-log">Clear</button>
+        <button id="close-log" title="Close run log" aria-label="Close run log"></button>
+      </div>
+      <div id="log-lines" role="log" tabindex="0" aria-label="Preview messages"></div>
+    </section>
     <dialog id="scenes" aria-labelledby="scenes-heading"></dialog>
     <dialog id="multiplayer-settings" aria-labelledby="multiplayer-heading">
       <form>

@@ -9,6 +9,7 @@ import { modelGeometry, animateModel } from "./model-geometry.js";
 import { particles } from "./particles3d.js";
 import { pluginMeshes } from "./plugin-meshes3d.js";
 export { importGeometry } from "./model-import.js";
+export { createBuilderView, bakeModel } from "./model-builder-scene.js";
 // Loaded only for a 3D scene. The VM supplies data, never shader or asset URLs.
 import {
   AmbientLight,

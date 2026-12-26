@@ -27,11 +27,34 @@ to editable projects.
   draft and explicitly choose Save to account. Account drafts use Save.
   A newer server revision prevents stale writes. Download before reloading
   if a conflict occurs.
-- Code and Game open side by side. Drag the divider to resize either view.
-  Click a tab to expand it and Split to bring both back. Pick an actor in
-  the tree or on the game canvas and edit its blocks and properties.
-  Play starts a disposable in-memory VM. Stop restores
-  the scene. Use the scene menu to add, copy, rename, open or delete scenes
+- Click the project title to make a new browser project, rename a local
+  draft or open a recent copy. **Open from device** (Ctrl+O or Cmd+O)
+  checks a downloaded `.blockloom` project on this device and opens a
+  separate browser copy. **Download project** writes the current version
+  to a file. Clearing site data removes browser copies.
+- Choose **Try Lily Pad Launch** in the project menu to open an editable
+  example in its own browser copy. Press **Play**, then Space to launch
+  and R to return. You can also click the frog and the rocket. Stop the
+  game and open either actor's artwork from the inspector.
+- In Studio, **Create** adds drawings, models, actors and scenes. Use
+  **Search commands** (Ctrl+K or Cmd+K) to find tools, including project
+  actions that move out of the toolbar on smaller screens. Alt+1 through
+  Alt+4 switch between Code, Game, Interface and Devices.
+- Code and Game open side by side, or stacked on small screens. Click
+  either tab to expand it and **Split** to bring both back. Drag the panel
+  dividers or focus one and press the arrow keys. **Actors**, **Blocks**,
+  **Inspector** and **Appearance** toggle panels. On phones, tap **Blocks**
+  to open the palette and tap it again to see the full script. Studio remembers panel
+  sizes and visibility in this browser. **Reset layout** restores defaults.
+- Pick an actor in the tree or on the game canvas to edit its blocks and
+  properties. Double-click an actor with an image or model in the tree
+  or choose **Show in Assets** from its menu to find the file.
+  Use **Add start block** on an empty canvas to begin a script.
+  **Play** runs a temporary copy. Game expands the preview while Split
+  keeps Code visible. **Pause** to step one frame at a time, **Resume**
+  to continue and **Stop** to restore the scene and panels.
+  Open **Run log** in the bottom bar to see messages and scene changes.
+- Use the scene menu to add, copy, rename, open or delete scenes
   and set the starting scene. Each of the 16 possible scenes can independently
   be 2D or 3D. Choose **Scene type** under **Manage scenes** > **New scene**
   or create one in Assets. Copies keep their original dimension. Use **Switch
@@ -55,7 +78,39 @@ to editable projects.
 
 ## Assets and flipbooks
 
-Open **Assets** beside Split. Drag the upper divider to resize the tray.
+Choose **New drawing** or **New model** from Create or Assets. Draw a
+sprite with the brush, lines and shapes, then select a shape to move it,
+change its style or reorder it. Use **Polygon** (P) to place corners and
+click the first corner or press Enter to close the shape. **Reshape** (A)
+lets you drag points, add corners by clicking a polygon edge or remove
+points with Alt-click. On touch screens, use **Finish** to close a polygon
+and **Remove point** to drop a corner. Dragging a rectangle corner in
+Reshape turns the rectangle into a polygon. **Draw on image** adds editable strokes
+over an imported image. **Export SVG** downloads a vector copy and keeps
+the drawing open. Imported backgrounds stay bitmaps in the SVG.
+For 3D, combine up to 32 boxes, cylinders, spheres and cones in the model
+builder. Use Orbit to check the shape from different angles and Move to
+arrange the parts. Front, Side and Top let you align parts in one plane.
+The builder edits parts saved by Blockloom. Other GLB and OBJ models
+can still be imported and assigned to actors.
+
+To design for a specific actor, open its inspector and choose **Draw for
+actor** in 2D or **Build model for actor** in 3D. **Save and use** adds
+the asset and puts it on that actor in one undo step.
+If the actor's look changes during the edit, Studio saves your artwork
+to Assets and leaves the newer look in place.
+
+When starting from the toolbar, save to add the result to Assets.
+Select it to edit it again, apply it to the selected actor or download
+an editable PNG or GLB for the desktop
+editor. You can also open the drawing or model from the actor's inspector.
+Reopening and saving updates references across scenes. Undo in
+Studio restores the previous asset and its references. Keep the original
+file if you use another program that may strip embedded data. Images
+resized on import and drawings with a background data URL over 3 MiB
+import as flattened images.
+
+Open **Assets** in the bottom bar. Drag the upper divider to resize the tray.
 Drop files into it or use **Import**. Double-click a thumbnail, use
 **Apply to actor** or drag it onto an actor in Game. Search matches names
 and types. Reuse models and palettes across scenes. Actor materials copy
@@ -228,6 +283,21 @@ return the crate and W to retract the violet paddle. Press 1 for the
 overview.
 
 ### Game controls
+
+Open **Game** to arrange actors. On small screens the current tool opens
+the tool list. **Controls** below the scene shows shortcuts for the current
+dimension. **Appearance** opens the selected actor's properties. Use
+**Jump to section** to reach physics, world settings and plugin tools.
+**Pause** freezes a running preview, **Step** advances one simulation tick
+and **Resume** continues. **Stop** returns to editing.
+
+In 2D, drag an actor to move it or use the arrow keys to nudge it.
+Hold Shift to nudge by 10 pixels. Choose **Rotate** and drag the ring,
+or choose **Scale** and drag up to grow or down to shrink. **Snap**
+uses 10 pixels, 15 degrees or 0.1 scale. Hold Ctrl to reverse snapping
+for one drag. Drag the background to pan.
+
+In 3D, use the handles on the selected actor or navigate with the mouse.
 
 - Drag a solid along the ground. Shift-drag a solid to lift it. Ctrl-drag
   moves the ground. W, E and R select Move, Rotate and Scale. X toggles
@@ -455,6 +525,10 @@ wrangler deploy --dry-run -c wrangler.community.toml
 npm run dev
 ```
 
+For a second checkout, set `BLOCKLOOM_DIR` to the matching Blockloom
+checkout before running `npm run build`. The build writes the editor
+and its WebAssembly module into this checkout's `public` directory.
+
 The default dev server opens the split studio on port 8796. The Community
 tests start both Workers in temporary Miniflare instances with independent
 databases and generated creator and reviewer sessions. They never need live
@@ -512,7 +586,9 @@ mixed versions of the module and glue before adding long-lived caching.
 ## Access and storage
 
 The site Worker serves the gallery at `/`, the studio at `/studio`, and
-the GPUI frame at `/code`. The studio keeps account edits in memory.
+the GPUI frame at `/code`. Opening a direct link to `/code` opens Studio
+in Code view. Use `/code?standalone=1` to test the GPUI frame on its own.
+The studio keeps account edits in memory.
 The shared browser adapter loads and saves the selected actor and project.
 The frame owns the shared Rust undo history. The Game surface commits edits
 to that session without reloading Code. Interface changes update the scene

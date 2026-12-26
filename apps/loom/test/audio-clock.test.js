@@ -3,7 +3,7 @@ import test from "node:test";
 import { gameAudio } from "../public/audio.js";
 import { library, pack } from "../public/model-data.js";
 
-function output(t, initial = "running") {
+function output(t, initial = "running", stage) {
   const project = {};
   library(project, true)["audio-" + "1".repeat(32)] = {
     name: "Pump",
@@ -39,11 +39,19 @@ function output(t, initial = "running") {
         },
       };
     }
+    async suspend() {
+      this.state = "suspended";
+      this.onstatechange?.();
+    }
+    async resume() {
+      this.state = "running";
+      this.onstatechange?.();
+    }
     async close() {
       this.state = "closed";
     }
   };
-  const mixer = gameAudio(project);
+  const mixer = gameAudio(project, stage);
   t.after(() => {
     mixer.destroy();
     if (previous === undefined) delete globalThis.AudioContext;
@@ -101,6 +109,33 @@ test("Output and simulation held together leave the original voice alone", (t) =
   frame(loop(0.25));
   assert.equal(starts.length, 1);
   assert.ok(!starts[0].node.stopped);
+});
+
+test("Pausing silences the game without asking to resume audio, and a step rejoins at its new time", async (t) => {
+  const made = [];
+  const element = () => {
+    const el = { addEventListener() {}, append() {}, remove() {} };
+    made.push(el);
+    return el;
+  };
+  globalThis.document = { createElement: element };
+  t.after(() => delete globalThis.document);
+  const { mixer, starts, frame, change } = output(t, "running", element());
+  const prompt = made.find((el) => el.textContent === "Resume audio");
+  frame(loop(0));
+  mixer.pause(true);
+  assert.equal(prompt.hidden, true);
+  frame(loop(0.5));
+  assert.equal(prompt.hidden, true);
+  assert.ok(starts[0].node.stopped);
+  mixer.pause(false);
+  assert.equal(prompt.hidden, true);
+  await new Promise(setImmediate);
+  frame(loop(0.6));
+  assert.deepEqual(starts.map((s) => s.offset), [0, 0.6]);
+  // A browser interruption still offers the prompt.
+  change("interrupted");
+  assert.equal(prompt.hidden, false);
 });
 
 test("Autoplay, late one-shots, stop and teardown use only fresh snapshots", (t) => {

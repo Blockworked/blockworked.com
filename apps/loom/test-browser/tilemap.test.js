@@ -90,6 +90,7 @@ test("Paint a map, undo whole strokes, save to account and play as a guest", asy
   await page.context().clearCookies();
   await page.goto(origin + href);
   const game = new URL(page.url()).searchParams.get("game");
+  assert.ok(game);
   const cover = await page.request.get(origin + "/preview/game/" + game + ".png");
   assert.equal(cover.status(), 200);
   assert.ok(decode(await cover.body()).width === 960);

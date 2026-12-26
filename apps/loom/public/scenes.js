@@ -11,8 +11,7 @@ export function modePicker() {
   return field;
 }
 
-export function sceneLabel(project) {
-  const scene = project.scenes.find((s) => s.id === project.active_scene);
+export function sceneLabel(scene) {
   const button = $("#scene");
   if (button.dataset.name !== scene.name || button.dataset.mode !== scene.world.mode) {
     button.dataset.mode = scene.world.mode;
@@ -23,7 +22,7 @@ export function sceneLabel(project) {
   }
 }
 
-export function openScenes(read, change) {
+export function openScenes(read, change, createMode) {
   const dialog = $("#scenes");
   const form = el("form");
   const title = el("h2", "", "Scenes");
@@ -132,4 +131,8 @@ export function openScenes(read, change) {
   cancel.onclick = () => (action === "open" ? dialog.close() : list());
   list();
   dialog.showModal();
+  if (createMode && !add.disabled) {
+    edit("create");
+    mode.value = createMode;
+  }
 }

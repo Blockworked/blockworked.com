@@ -85,6 +85,10 @@ test("Import, preview, rename, replace and play a sound in Studio and the isolat
   await click("Assets");
   await click("Play");
   await played(2);
+  await click("Pause");
+  await page.waitForFunction(() => window.voices.at(-1).source.context.state === "suspended");
+  await click("Resume");
+  await played(2);
   await click("Stop");
   await stopped();
   await page.evaluate(async (project) => {

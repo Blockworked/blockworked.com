@@ -80,13 +80,18 @@ test("create, edit, publish, and join a 3D project", async (t) => {
   await host.getByText(process.env.LOOM_3D_WEBGPU ? "WebGPU" : "WebGL2", { exact: true }).waitFor();
   const start = await waitForBlue(game, () => true);
   const box = await game.boundingBox();
-  await host.mouse.move(box.x + start.x, box.y + start.y);
-  await host.mouse.down();
-  await host.mouse.move(box.x + start.x + 55, box.y + start.y + 10, { steps: 4 });
-  await host.mouse.up();
-  assert.ok(Number(await field("x").inputValue()) > 0.3);
-  await click(host, "Undo");
-  assert.equal(await field("x").inputValue(), "0");
+  // A free move from the center and a drag on the X arrow should both move right.
+  for (const offset of [0, 48]) {
+    const x = box.x + start.x + offset;
+    await host.mouse.move(x, box.y + start.y);
+    await host.mouse.down();
+    await host.mouse.move(x + 55, box.y + start.y + 10, { steps: 4 });
+    await host.mouse.up();
+    assert.ok(Number(await field("x").inputValue()) > 0.3);
+    assert.equal(Number(await field("z").inputValue()) === 0, offset !== 0);
+    await click(host, "Undo");
+    assert.equal(await field("x").inputValue(), "0");
+  }
   await field("shape").selectOption("Capsule");
   await field("height").fill("1.25");
   await field("height").press("Enter");

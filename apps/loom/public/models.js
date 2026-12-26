@@ -1,7 +1,7 @@
 import { measure } from "./media.js";
 import { projectBytes } from "./limits.js";
 import { animationOf, mountStates } from "./states.js";
-import { meshRecord, validateModels, pruneModels, unpack } from "./model-data.js";
+import { library, meshRecord, validateModels, pruneModels, unpack } from "./model-data.js";
 export { pruneModels } from "./model-data.js";
 
 function look(draft) {
@@ -10,13 +10,14 @@ function look(draft) {
     ?.components.find((c) => c.component === "Look");
 }
 
-export function applyModel(draft, { model, scale }) {
+export function applyModel(draft, { model, scale, builder, name }) {
   const { project } = draft;
   project.plugin_resources ??= [];
   if (project.plugin_resources[0]?.type_id !== meshRecord.type_id)
     project.plugin_resources.unshift({ ...meshRecord, payload: {} });
   const path = "mesh-" + crypto.randomUUID().replaceAll("-", "");
   project.plugin_resources[0].payload[path] = model;
+  if (builder) library(project, true)[path] = { name, scale: [...scale], builder };
   const actor = project.actors.find((a) => a.id === draft.selected_actor);
   actor.components = actor.components.filter((c) => !["Terrain", "Animation"].includes(c.component));
   look(draft).visual = {
@@ -37,6 +38,7 @@ export function applyModel(draft, { model, scale }) {
 
 export function installModels({ fields, change, getDraft, report, selected, schedule, getWasm }) {
   const controls = document.createElement("fieldset");
+  controls.setAttribute("aria-label", "Model and animation");
   controls.innerHTML = `
     <input type="file" accept=".obj,.glb" aria-label="Model file" hidden>
     <button type="button" class="game-wide" title="Replace the selected actor’s shape with an OBJ or GLB file">Import model</button>
@@ -76,8 +78,9 @@ export function installModels({ fields, change, getDraft, report, selected, sche
     const before = getDraft();
     try {
       if (file.size > 8 * 1024 * 1024) throw new Error("Choose an OBJ or GLB file under 8 MiB.");
-      const { importGeometry } = await import("./renderer3d.js");
-      const result = await importGeometry(file.name, await file.arrayBuffer());
+      const { readModelFile } = await import("./art-file.js");
+      const result = await readModelFile(file);
+      result.name = file.name.replace(/\.[^.]+$/, "").replace(/[\x00-\x1f\\/]/g, " ").trim().slice(0, 64) || "Model";
       const current = getDraft();
       if (
         !controls.isConnected ||

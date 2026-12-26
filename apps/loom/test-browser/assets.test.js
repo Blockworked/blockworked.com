@@ -70,6 +70,7 @@ test("Asset tray saves a sprite sheet, scrubs markers and plays both cells after
   await page.context().clearCookies();
   await page.goto(origin + href);
   const game = new URL(page.url()).searchParams.get("game");
+  assert.ok(game);
   const cover = await page.request.get(origin + "/preview/game/" + game + ".png");
   assert.equal(cover.status(), 200);
   assert.ok(decode(await cover.body()).width === 960);
