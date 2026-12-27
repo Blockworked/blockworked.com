@@ -76,6 +76,9 @@ test(
     const back = host.received.findLast((m) => m.type === "state").seats[1];
     assert.ok(back.connection && back.connection !== seats[1].connection);
 
+    // Release the first-person game's mouse before using the page controls.
+    await host.page.evaluate(() => document.exitPointerLock());
+    await host.page.waitForFunction(() => !document.pointerLockElement);
     await host.page.getByRole("button", { name: "End room" }).click();
     await again.page.getByText("This room has ended.").waitFor();
     const solo = host.page.getByRole("button", { name: "Play solo", exact: true });

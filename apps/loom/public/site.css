@@ -829,10 +829,15 @@ dialog .consent input {
   pointer-events: none;
   transition: opacity 140ms;
 }
-.play-stage.playing:is(:fullscreen, .filled):is(.show-tools, :has(> .tools :focus-visible)) > .tools,
-.play-stage.playing:is(:fullscreen, .filled) > .tools:hover {
+.play-stage.playing:is(:fullscreen, .filled):is(.show-tools, :has(> .tools :focus-visible)) > .tools {
   opacity: 1;
   pointer-events: auto;
+}
+@media (hover: hover) {
+  .play-stage.playing:is(:fullscreen, .filled) > .tools:hover {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 .play-stage.playing:is(:fullscreen, .filled) > .tools button:disabled,
 .play-stage.playing:is(:fullscreen, .filled) > .tools span:empty,
