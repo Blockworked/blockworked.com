@@ -51,12 +51,23 @@ usage anywhere.
 The Blockwork browser extension (Chrome, Edge and Firefox) lets your macros
 click, type and read on web pages. It talks only to the Blockwork app on your
 own computer, over a loopback connection paired with a key you copy from
-Blockwork's Settings. It reads or changes a page only when one of your macros
-asks it to, or when you use its element picker, and it sends what it reads (an
-element's text, the page's address and title, a script's result) only to that
-local app. The pairing key and port are kept in the browser's extension
-storage. The extension has no servers, accounts, analytics or advertising, and
-it does not collect, sell or share your browsing data.
+Blockwork's Settings.
+
+- **What it reads.** It reads or changes a page only when one of your macros
+  asks it to, or when you use its popup, element picker or right-click menu
+  item. It sends what a macro asks for (an element's text, the page's address
+  and title, a script's result) only to that local app. It also tells the app
+  which browser it is in, and when that browser gains or loses focus, so
+  macros use the browser you used last.
+- **What it keeps.** Your pairing key and port, the last selector you picked
+  (not from private windows) and, in Firefox, the scripts you allowed are kept
+  in the browser's extension storage. A selector can include words from the
+  page, such as a button's name. You can remove allowed scripts from the popup.
+
+Firefox lists browsing activity and website content as data the extension
+needs, because it counts what goes to the app on your computer. None of it
+reaches us. The extension has no servers, accounts, analytics or advertising,
+and we don't sell or share your browsing data.
 
 ## Blockloom crash reports
 
