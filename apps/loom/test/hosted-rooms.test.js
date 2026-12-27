@@ -91,7 +91,7 @@ test("players in a published build share data and chat", { timeout: 30000 }, asy
     const { upload } = await api("builds", build);
     await api("builds/" + upload + "/" + opening.file, Buffer.from(game), 200, "PUT");
     const saved = await api("projects", { title: game, kind: "game", requestId: randomUUID(), upload, build });
-    const { id } = await api("projects/" + saved.id + "/publish", { revision: 1, shareBuild: true }, 200);
+    const { id } = await api("projects/" + saved.id + "/publish", { revision: 1, shareBuild: true });
     return { share: id, game: saved.id };
   }
   const solo = await publish("solo");
@@ -163,6 +163,7 @@ test("players in a published build share data and chat", { timeout: 30000 }, asy
   const back = await again.next("state");
   assert.equal(back.player, 2);
   assert.notEqual(back.seats[1].connection, seats[1].connection);
+  assert.equal((await host.next("state")).seats[1].connection, back.seats[1].connection);
 
   // Forging a sender ends that player's connection only.
   again.send({ type: "data", data: "move", from: 0 });
