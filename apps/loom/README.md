@@ -498,6 +498,9 @@ the game. The host can modify the state, so avoid using this for ranked scores.
 Invites work only for the published revision. Edits and local previews never
 open a room. To remove online access to an older release, withdraw it.
 
+A playable Web build can be online too, with its own rules and longer rooms.
+See [Hosted games](docs/hosted-games.md#online-rooms).
+
 ## Edit together
 
 Sign in and choose **Share** in Studio. Studio copies a link. Anyone signed in
@@ -527,7 +530,9 @@ npm run dev
 
 For a second checkout, set `BLOCKLOOM_DIR` to the matching Blockloom
 checkout before running `npm run build`. The build writes the editor
-and its WebAssembly module into this checkout's `public` directory.
+and its WebAssembly module into this checkout's `public` directory. The
+hosted player's launcher also comes from there, for `stage-engine.mjs` and
+the browser tests.
 
 The default dev server opens the split studio on port 8796. The Community
 tests start both Workers in temporary Miniflare instances with independent

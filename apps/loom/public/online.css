@@ -17,7 +17,7 @@
   flex-wrap: wrap;
   margin-bottom: 10px;
 }
-.online .play-stage:fullscreen .online-bar {
+.online .play-stage:is(:fullscreen, .filled) .online-bar {
   margin: 0;
   padding: 8px 12px;
 }

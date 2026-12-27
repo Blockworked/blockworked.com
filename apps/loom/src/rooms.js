@@ -1,4 +1,5 @@
 import { validTransformTail, validEnvironmentRow } from "../public/scene-frame.js";
+import { relayPacket, CHAT_GAP, RELAY_LIFETIME } from "./relay.js";
 
 const IDLE = 180_000;
 const LIFETIME = 15 * 60_000;
@@ -12,8 +13,8 @@ export function publishedGame(db, share) {
     .first();
 }
 
-function peer(socket, name) {
-  return { socket, name, window: Date.now(), messages: 0 };
+function peer(socket, name, connection) {
+  return { socket, name, connection, window: Date.now(), messages: 0, spoke: 0 };
 }
 
 // Actor order comes from the published scene. Only transforms, visibility,
@@ -75,6 +76,7 @@ function relayInput(message, game, seat) {
 }
 
 function input(data, game, seat) {
+  if (game.relay) return relayPacket(data, seat);
   const limit = seat === 0 ? 32 * 1024 : 128;
   if (typeof data !== "string" || data.length > limit) return null;
   try {
@@ -99,11 +101,13 @@ export class GameRoom {
     if (!this.room) return;
     for (const socket of ctx.getWebSockets()) {
       const saved = socket.deserializeAttachment();
-      if (saved && socket.readyState === 1) this.peers[saved.seat] = peer(socket, saved.name);
+      if (saved && socket.readyState === 1) this.peers[saved.seat] = peer(socket, saved.name, saved.connection);
     }
   }
 
   deadline() {
+    // A build's room lasts while its host is here, even with the game paused.
+    if (this.room.game.relay && this.peers[0]) return this.room.expires;
     return Math.min(this.room.idle, this.room.expires);
   }
 
@@ -147,7 +151,7 @@ export class GameRoom {
         users: [id, ...this.peers.slice(1)],
         game,
         idle: Date.now() + IDLE,
-        expires: Date.now() + LIFETIME,
+        expires: Date.now() + (game.relay ? RELAY_LIFETIME : LIFETIME),
       };
       this.save();
       await this.setAlarm();
@@ -183,9 +187,10 @@ export class GameRoom {
       room.users[seat] = id;
       const previous = this.peers[seat];
       const display = decodeURIComponent(name);
+      const connection = crypto.randomUUID();
       this.ctx.acceptWebSocket(server);
-      server.serializeAttachment({ seat, name: display });
-      this.peers[seat] = peer(server, display);
+      server.serializeAttachment({ seat, name: display, connection });
+      this.peers[seat] = peer(server, display, connection);
       if (previous?.socket.readyState === 1) {
         // A hibernating socket can defer its close handshake until the next event.
         previous.socket.send(JSON.stringify({ type: "closed", code: 4001 }));
@@ -214,13 +219,15 @@ export class GameRoom {
         JSON.stringify({
           type: "state",
           role: i === 0 ? "host" : "guest",
-          ...(this.peers.length === 2
+          ...(this.peers.length === 2 && !this.room.game.relay
             ? { players: { host: this.peers[0]?.name ?? null, guest: this.peers[1]?.name ?? null } }
             : {
                 player: i + 1,
                 seats: this.peers.map((peer, seat) => ({
                   name: peer?.name ?? null,
                   reserved: !!this.room.users[seat],
+                  // Tells a game when a player in the same seat starts over.
+                  ...(this.room.game.relay ? { connection: peer?.connection ?? null } : {}),
                 })),
               }),
         }),
@@ -245,13 +252,22 @@ export class GameRoom {
       return this.disconnect(socket);
     }
     if (message.type === "leave") {
-      if (!i || this.peers.length === 2) return this.end();
+      if (!i || (this.peers.length === 2 && !room.game.relay)) return this.end();
       // Explicit departure opens this seat. Network loss keeps it reserved.
       room.users[i] = null;
       socket.send(JSON.stringify({ type: "closed", code: 4000 }));
       socket.close(4000, "Left room");
       return this.disconnect(socket);
     }
+    if (message.type === "chat") {
+      if (now - p.spoke < CHAT_GAP) return;
+      p.spoke = now;
+      // Everyone reads the same order and the same filtered text.
+      const line = JSON.stringify({ ...message, from: i });
+      for (const other of this.peers) if (other?.socket.readyState === 1) other.socket.send(line);
+      return;
+    }
+    if (room.game.relay) message.from = i;
     if (i === 0) {
       const guests = this.peers.slice(1).filter((p) => p?.socket.readyState === 1);
       if (!guests.length) return;
@@ -261,7 +277,7 @@ export class GameRoom {
       const host = this.peers[0]?.socket;
       if (host?.readyState !== 1) return;
       // The server assigns player numbers. Never trust a number sent by a guest.
-      if (this.peers.length > 2) message.player = i + 1;
+      if (this.peers.length > 2 && !room.game.relay) message.player = i + 1;
       host.send(JSON.stringify(message));
     }
     room.idle = now + IDLE;
@@ -273,6 +289,7 @@ export class GameRoom {
     const i = this.peers.findIndex((p) => p?.socket === socket);
     if (i < 0) return;
     this.peers[i] = null;
+    if (i === 0 && this.room.game.relay) this.room.idle = Date.now() + IDLE;
     this.save();
     this.send();
   }

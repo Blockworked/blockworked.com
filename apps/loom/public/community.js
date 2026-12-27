@@ -1,7 +1,20 @@
 import { projectBytes } from "./limits.js";
 import { deviceRequirement, graphicsSettings } from "./requirements.js";
 import { playerLimit } from "./multiplayer.js";
-import { $, addFullscreen, api, button, element as el, exportFile, link, localKey, notice } from "./ui.js";
+import {
+  $,
+  addFullscreen,
+  api,
+  button,
+  element as el,
+  enterFullscreen,
+  exitFullscreen,
+  exportFile,
+  link,
+  localKey,
+  notice,
+  touchFirst,
+} from "./ui.js";
 import { icon } from "./icons.js";
 
 const params = new URLSearchParams(location.search);
@@ -430,18 +443,30 @@ function onlinePlay(item, play, stage, starter) {
     /^#room=([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/,
   )?.[1];
   const label = invite ? "Join room" : "Play online";
+  const build = item.build?.online;
   const details =
     (invite
       ? "Join the room or return to your seat. "
-      : "Play online with up to " + playerLimit(item.project) + " players. ") +
-    "Players sign in and share their display names. The host runs the game and receives guests’ arrow key and Space inputs.";
+      : "Play online with up to " + (build?.players ?? playerLimit(item.project)) + " players. ") +
+    (build
+      ? "Players sign in and share their display names, what they do in the game and room chat. The host’s browser runs and saves the room, separate from solo saves."
+      : "Players sign in and share their display names. The host runs the game and receives guests’ arrow key and Space inputs.");
   const enter = async () => {
     const { openGameRoom } = await import("./game-room.js");
     const query = (starter ? "?example=" : "?share=") + encodeURIComponent(item.id);
     const room = invite || (await api("rooms" + query, "POST", {})).room;
-    if (document.fullscreenElement === stage) await document.exitFullscreen();
+    await exitFullscreen(stage);
     history.replaceState(null, "", "/" + query + "#room=" + room);
-    await openGameRoom({ main, item, room, csrf: session.csrf, query, tracing: stage.dataset.tracing });
+    await openGameRoom({
+      main,
+      item,
+      room,
+      csrf: session.csrf,
+      query,
+      tracing: stage.dataset.tracing,
+      profile: session.saveProfile,
+      invited: !!invite,
+    });
   };
   const online = button(
     label,
@@ -497,9 +522,11 @@ async function projectPage(source, id) {
   saveInfo.role = "status";
   const hosted = starter || !!item.build;
   const graphics = hosted ? graphicsSettings(item) : null;
-  const saves = hosted
-    ? (await import("./hosted-saves.js")).gameStorage(item, draft, session.saveProfile)
-    : null;
+  const { gameStorage, roomStorage } = hosted ? await import("./hosted-saves.js") : {};
+  const saves = hosted ? gameStorage(item, draft, session.saveProfile) : null;
+  const kept = hosted ? [saves] : [];
+  if (item.build?.online && !draft && session.user)
+    for (const role of ["host", "guest"]) kept.push(roomStorage(item, session.saveProfile, role));
   const report = (message) => {
     saveInfo.textContent = message;
   };
@@ -512,11 +539,11 @@ async function projectPage(source, id) {
   const clear = button("Clear saves", "trash-2", () => {
     modal(
       "Clear saves for this game?",
-      [el("p", "", "This deletes all save slots for this game in this browser. You cannot undo this.")],
+      [el("p", "", "This deletes every save for this game in this browser, online rooms included. You cannot undo this.")],
       "Clear saves",
       "trash-2",
       async () => {
-        await saves.clear();
+        await Promise.all(kept.map((storage) => storage.clear()));
         clear.hidden = true;
         report("Saves cleared.");
       },
@@ -526,8 +553,9 @@ async function projectPage(source, id) {
   clear.hidden = true;
   async function showSaves() {
     if (!saves) return;
-    const entries = await saves.read().catch(() => null);
-    clear.hidden = !!controller || !entries?.size;
+    const found = await Promise.all(kept.map((storage) => storage.read().catch(() => null)));
+    // A room's save is text. A solo game's is a map of its slots.
+    clear.hidden = !!controller || !found.some((save) => save?.size || save?.length);
   }
   let controller, dispose, capture;
   const thumbnail = button("Set thumbnail", "monitor", async () => {
@@ -554,6 +582,7 @@ async function projectPage(source, id) {
   status.role = "status";
   const reset = (message = "") => {
     thumbnail.hidden = true;
+    if (hosted && touchFirst()) exitFullscreen(stage);
     graphics?.lock(false);
     controller?.abort();
     dispose?.();
@@ -569,6 +598,8 @@ async function projectPage(source, id) {
     "play",
     async () => {
       if (controller) return reset();
+      // The page leaves a phone too little room for a game and its touch controls.
+      if (hosted && touchFirst()) enterFullscreen(stage, true).catch(() => {});
       if (multiplayer) multiplayer.online.disabled = true;
       controller = new AbortController();
       const { signal } = controller;
@@ -631,7 +662,8 @@ async function projectPage(source, id) {
   const controls = el("div", "tools", play);
   if (hosted) controls.append(status);
   const stage = el("div", "play-stage", scene, controls);
-  const enabled = !draft && item.kind === "game" && item.project?.multiplayer?.enabled;
+  const enabled =
+    !draft && item.kind === "game" && (item.build ? item.build.online : item.project?.multiplayer?.enabled);
   const multiplayer = enabled ? onlinePlay(item, play, stage, starter) : null;
   if (multiplayer) {
     controls.replaceChildren(el("div", "buttons", play, multiplayer.online), status);

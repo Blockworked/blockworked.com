@@ -133,6 +133,27 @@ test("A hosted game draws its own touch controls on a phone", { skip: !shell, ti
   const send = (type, ...touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
   await moves(() => send("touchStart", { x: box.x + 20 + 110, y: jump[1] - 20 }), [10, 1010]);
   await send("touchEnd");
-  await page.getByRole("button", { name: "Stop", exact: true }).tap();
-  assert.equal(await page.locator("iframe").count(), 0);
+  // The game fills a phone's screen. A tap at the top shows the way out.
+  const full = () => page.evaluate(() => !!document.querySelector(".play-stage:is(:fullscreen, .filled)"));
+  const stop = page.getByRole("button", { name: "Stop", exact: true });
+  async function leave() {
+    assert.ok(await full());
+    await page.locator(".show-tools").waitFor({ state: "detached" });
+    await page.touchscreen.tap(400, 15);
+    await page.locator(".show-tools").waitFor();
+    await stop.tap();
+    assert.equal(await page.locator("iframe").count(), 0);
+    await page.waitForFunction(() => !document.querySelector(":fullscreen, .filled"));
+  }
+  await leave();
+
+  // An iPhone offers a page no fullscreen of its own.
+  await page.addInitScript(() => Object.defineProperty(document, "fullscreenEnabled", { value: false }));
+  await page.reload();
+  await page.getByRole("button", { name: "Play", exact: true }).tap();
+  await stop.waitFor();
+  await find(green);
+  const filled = await page.locator(".play-stage.filled").boundingBox();
+  assert.deepEqual(filled, { x: 0, y: 0, width: 800, height: 700 });
+  await leave();
 });

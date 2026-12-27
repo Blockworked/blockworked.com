@@ -3,7 +3,7 @@ import test from "node:test";
 import { hostedInput } from "../public/hosted-input.js";
 
 test("only a fullscreen lock lost with window focus is restored", (t) => {
-  const stage = Object.assign(new EventTarget(), { classList: { add() {}, remove() {} } });
+  const stage = Object.assign(new EventTarget(), { classList: { add() {}, remove() {}, contains: () => false } });
   let active = true,
     locks = 0;
   globalThis.window = new EventTarget();
@@ -71,7 +71,7 @@ test("only a fullscreen lock lost with window focus is restored", (t) => {
 });
 
 test("capture upgrades to raw movement and closing asks only while the game has the mouse", async (t) => {
-  const stage = Object.assign(new EventTarget(), { classList: { add() {}, remove() {} } });
+  const stage = Object.assign(new EventTarget(), { classList: { add() {}, remove() {}, contains: () => false } });
   globalThis.window = new EventTarget();
   globalThis.document = Object.assign(new EventTarget(), { hasFocus: () => true, exitPointerLock() {} });
   const controller = new AbortController();
@@ -122,7 +122,7 @@ test("capture upgrades to raw movement and closing asks only while the game has 
 });
 
 test("mouse events sent to the game keep the held modifier keys", (t) => {
-  const stage = Object.assign(new EventTarget(), { classList: { add() {}, remove() {} } });
+  const stage = Object.assign(new EventTarget(), { classList: { add() {}, remove() {}, contains: () => false } });
   globalThis.window = new EventTarget();
   globalThis.document = Object.assign(new EventTarget(), { hasFocus: () => true, exitPointerLock() {} });
   const controller = new AbortController();

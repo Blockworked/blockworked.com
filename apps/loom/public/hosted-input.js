@@ -1,8 +1,10 @@
+import { touchFirst } from "./ui.js";
+
 // Only the page receives the Play and Fullscreen gestures. Canvas clicks lock inside the frame.
 export function hostedInput(scene, frame, channel, signal) {
   const stage = scene.closest(".play-stage");
   const locked = () => document.pointerLockElement === frame;
-  const full = () => document.fullscreenElement === stage;
+  const full = () => document.fullscreenElement === stage || stage.classList.contains("filled");
   let wanted = false,
     native = false,
     resume = false,
@@ -66,6 +68,8 @@ export function hostedInput(scene, frame, channel, signal) {
       resume = false;
       hide();
       focus();
+      // A finger can't hover over the edge to find the way out, so show it once.
+      if (touchFirst()) reveal();
     },
     { signal },
   );

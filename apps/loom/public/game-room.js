@@ -1,4 +1,5 @@
 import { usesTracing } from "./requirements.js";
+import { playHostedRoom } from "./hosted-room.js";
 import {
   mapFrame,
   readMapFrame,
@@ -10,7 +11,7 @@ import {
 import { icon } from "./icons.js";
 import { withLegacySkin } from "./playback.js";
 import { playShared, playerView } from "./player.js";
-import { addFullscreen, button, element as el, notice } from "./ui.js";
+import { addFullscreen, button, element as el, enterFullscreen, notice, touchFirst } from "./ui.js";
 
 const controls = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"];
 const component = (actor, type) => actor.components.find((part) => part.component === type);
@@ -276,7 +277,9 @@ function gamepad(pad, scene, signal, send) {
   return () => current;
 }
 
-export function openGameRoom({ main, item, room, csrf, query, tracing }) {
+export function openGameRoom({ main, item, room, csrf, query, tracing, profile, invited }) {
+  // A playable build runs whole in every seat. An editable project runs on the host.
+  const hosted = !!item.build?.online;
   const game = "/" + query;
   const inviteUrl = location.origin + game + "#room=" + room;
   const url = new URL("/api/rooms/" + room + "/socket" + query, location.origin);
@@ -289,7 +292,7 @@ export function openGameRoom({ main, item, room, csrf, query, tracing }) {
   const toolbar = el("div", "tools", pad, retry);
   const stage = el("div", "play-stage", el("div", "online-bar", status), scene, toolbar);
   if (tracing) stage.dataset.tracing = tracing;
-  addFullscreen(stage, toolbar);
+  addFullscreen(stage, toolbar, hosted);
   const roster = el("dl", "online-seats");
   const hint = el("p");
   const manual = Object.assign(el("input"), { readOnly: true, value: inviteUrl, hidden: true });
@@ -304,7 +307,14 @@ export function openGameRoom({ main, item, room, csrf, query, tracing }) {
       manual.select();
     }
   });
-  const leave = button("Leave room", "log-out", () => {
+  let flush;
+  const leave = button("Leave room", "log-out", async () => {
+    if (flush) {
+      leave.disabled = true;
+      const saved = await flush();
+      leave.disabled = false;
+      if (!saved && !confirm("The latest changes could not be saved. Leave anyway?")) return;
+    }
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "leave" }));
     stop();
     location.replace(game);
@@ -321,8 +331,23 @@ export function openGameRoom({ main, item, room, csrf, query, tracing }) {
   main.setAttribute("aria-live", "off");
   main.replaceChildren(el("div", "details online", stage, info));
   document.title = item.title + " online - Blockloom";
+  // A host still has an invite to send, so only guests go straight in.
+  if (hosted && invited && touchFirst()) enterFullscreen(stage, true).catch(() => {});
   let socket, stop;
   window.addEventListener("pagehide", () => stop(), { once: true });
+
+  function showSeats(seats, player) {
+    roster.replaceChildren();
+    for (const [index, { name, reserved }] of seats.entries()) {
+      const number = index + 1;
+      const display = name
+        ? name + (number === player ? " (you)" : "")
+        : reserved
+          ? "Disconnected"
+          : "Waiting…";
+      roster.append(el("dt", "", "Player " + number), el("dd", "online-person", display));
+    }
+  }
 
   function connect() {
     const lifecycle = new AbortController();
@@ -343,6 +368,26 @@ export function openGameRoom({ main, item, room, csrf, query, tracing }) {
       retry.hidden = !reconnect;
       invite.hidden = manual.hidden = true;
       hint.textContent = reconnect ? "Check your connection and try again." : "";
+    }
+    if (hosted) {
+      socket.onclose = ended;
+      pad.hidden = true;
+      flush = playHostedRoom({
+        item,
+        profile,
+        scene,
+        signal,
+        socket,
+        status,
+        invite,
+        manual,
+        hint,
+        leave,
+        showSeats,
+        disconnect,
+        ended,
+      });
+      return;
     }
     let role,
       player,
@@ -505,17 +550,8 @@ export function openGameRoom({ main, item, room, csrf, query, tracing }) {
         player = message.player ?? (role === "host" ? 1 : 2);
         seats = message.seats ?? [{ name: message.players.host }, { name: message.players.guest }];
         active = !!seats[0].name && seats.slice(1).some((seat) => seat.name);
-        roster.replaceChildren();
-        for (const [index, { name, reserved }] of seats.entries()) {
-          const number = index + 1;
-          if (!name) inputs.delete(number);
-          const display = name
-            ? name + (number === player ? " (you)" : "")
-            : reserved
-              ? "Disconnected"
-              : "Waiting…";
-          roster.append(el("dt", "", "Player " + number), el("dd", "online-person", display));
-        }
+        showSeats(seats, player);
+        for (const [index, { name }] of seats.entries()) if (!name) inputs.delete(index + 1);
         lastFrame = null;
         if (first) start().catch(() => disconnect("Game unavailable. Reload to try again."));
         else update();

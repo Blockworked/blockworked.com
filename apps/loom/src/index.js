@@ -320,6 +320,13 @@ function roomGame(origin, project) {
   };
 }
 
+async function releaseRoom(env, share, key) {
+  if (!built(key)) return roomGame({ share }, await read(env, key));
+  const { online } = await stored(env, key);
+  if (!online) fail(422, "This Web build has no online play. Choose Play instead.");
+  return { share, relay: true, capacity: online.players };
+}
+
 async function roomRequest(req, env, url, user, csrf, id, action) {
   const create = req.method === "POST" && id === undefined;
   const connect = req.method === "GET" && action === "socket" && roomId.test(id);
@@ -355,7 +362,7 @@ async function roomRequest(req, env, url, user, csrf, id, action) {
     if (!release) missing();
     // A submission ID always points to the same immutable project. Recheck
     // publication on every upgrade, but only load the source at creation.
-    if (create) game = roomGame({ share: value }, await read(env, release.object_key));
+    if (create) game = await releaseRoom(env, value, release.object_key);
   }
   const room = create ? uuid() : id;
   const stub = env.ROOMS.get(env.ROOMS.idFromName(room));

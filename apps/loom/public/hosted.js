@@ -75,7 +75,8 @@ async function gamePart(item, draft, part, path, options) {
 }
 
 // The frame can ask only for files in the revision that opened it.
-export function playHosted(scene, item, draft, signal, ready, failed, retrying, saves, report) {
+// `room` has the player's seat and takes the game's message port.
+export function playHosted(scene, item, draft, signal, ready, failed, retrying, saves, report, room) {
   const build = item.rayPlayer ? { ...item.build, player: item.rayPlayer } : item.build;
   const engine = build.player.file;
   if (!/^player-[a-f0-9]{64}\.pack$/.test(engine)) throw Error("Unknown player. Rebuild the game.");
@@ -107,17 +108,19 @@ export function playHosted(scene, item, draft, signal, ready, failed, retrying, 
     { once: true },
   );
   frame.onload = () => {
-    if (!signal.aborted) frame.contentWindow.postMessage({ ...build, graphics: item.graphics }, "*", [port2]);
+    if (!signal.aborted)
+      frame.contentWindow.postMessage({ ...build, graphics: item.graphics, seat: room?.seat }, "*", [port2]);
     frame.onload = null;
   };
   port1.onmessage = async ({ data, ports }) => {
     if (signal.aborted) return;
     if (typeof data === "string") input(data);
+    if (room && data === "room" && ports.length === 1) return room.connect(ports[0]);
     if (data === "started") {
-      if (!connected) report("This player only keeps saves until you stop the game.");
+      if (!connected && !room) report("This player only keeps saves until you stop the game.");
       return ready();
     }
-    if (data === "saves" && ports.length === 1 && !connected) {
+    if (!room && data === "saves" && ports.length === 1 && !connected) {
       connected = true;
       const port = ports[0];
       signal.addEventListener("abort", () => port.close(), { once: true });

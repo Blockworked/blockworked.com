@@ -6,7 +6,10 @@ import { createHash } from "node:crypto";
 
 export function engineFiles(
   dir,
-  core = fileURLToPath(new URL("../../../../Blockloom/blockloom-core/src/", import.meta.url)),
+  core = join(
+    process.env.BLOCKLOOM_DIR || fileURLToPath(new URL("../../../../Blockloom/", import.meta.url)),
+    "blockloom-core/src",
+  ),
 ) {
   const { player } = JSON.parse(readFileSync(join(dir, "scenes.json")));
   if (!/^player-[a-f0-9]{64}\.pack$/.test(player.file)) throw Error("Invalid engine filename");

@@ -287,27 +287,32 @@ a.button.primary:hover {
   margin-top: 10px;
   justify-content: space-between;
 }
-:root:has(.play-stage:fullscreen) {
+:root:has(.play-stage:is(:fullscreen, .filled)) {
   scrollbar-gutter: auto;
   overflow: hidden;
 }
-.play-stage:fullscreen {
+.play-stage.filled {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+.play-stage:is(:fullscreen, .filled) {
   display: flex;
   flex-direction: column;
   background: var(--bg);
 }
-.play-stage:fullscreen .player {
+.play-stage:is(:fullscreen, .filled) .player {
   flex: 1;
   min-height: 0;
   aspect-ratio: auto;
   border-radius: 0;
 }
-.play-stage:fullscreen .cover {
+.play-stage:is(:fullscreen, .filled) .cover {
   height: 100%;
   border: 0;
   border-radius: 0;
 }
-.play-stage:fullscreen .tools {
+.play-stage:is(:fullscreen, .filled) .tools {
   flex: none;
   padding: 8px 12px;
   margin: 0;
@@ -807,7 +812,7 @@ dialog .consent input {
 .device-requirement span { color: var(--dim); }
 
 .device-requirement select { width: auto; margin-left: auto; }
-.play-stage.playing:fullscreen > .tools {
+.play-stage.playing:is(:fullscreen, .filled) > .tools {
   position: absolute;
   top: max(10px, env(safe-area-inset-top));
   left: 50%;
@@ -824,14 +829,14 @@ dialog .consent input {
   pointer-events: none;
   transition: opacity 140ms;
 }
-.play-stage.playing:fullscreen:is(.show-tools, :has(> .tools :focus-visible)) > .tools,
-.play-stage.playing:fullscreen > .tools:hover {
+.play-stage.playing:is(:fullscreen, .filled):is(.show-tools, :has(> .tools :focus-visible)) > .tools,
+.play-stage.playing:is(:fullscreen, .filled) > .tools:hover {
   opacity: 1;
   pointer-events: auto;
 }
-.play-stage.playing:fullscreen > .tools button:disabled,
-.play-stage.playing:fullscreen > .tools span:empty,
-.play-stage.playing:fullscreen > .online-bar { display: none; }
+.play-stage.playing:is(:fullscreen, .filled) > .tools button:disabled,
+.play-stage.playing:is(:fullscreen, .filled) > .tools span:empty,
+.play-stage.playing:is(:fullscreen, .filled) > .online-bar { display: none; }
 
 .sound-controls {
   position: absolute;

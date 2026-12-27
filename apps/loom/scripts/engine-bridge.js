@@ -31,13 +31,28 @@ window.addEventListener("message", function open(event) {
   launch(request, event.data.graphics, channel)
     .then(async () => {
       if (!window.blockloomReady) return error();
-      if (window.blockloom.connect_saves) {
+      const player = window.blockloom;
+      if (event.data.seat !== undefined) {
+        // Room progress goes through the room, never the solo saves.
+        if (player.room_open) {
+          const { port1, port2 } = new MessageChannel();
+          const initial = new Promise((resolve) => {
+            port1.onmessage = ({ data }) => resolve(data);
+          });
+          channel.postMessage("room", [port2]);
+          player.room_open(event.data.seat, await initial);
+          port1.onmessage = ({ data }) => {
+            if (data !== "poll") return player.room_receive(data);
+            port1.postMessage({ sent: player.room_send(), saved: player.room_save() });
+          };
+        }
+      } else if (player.connect_saves) {
         const { port1, port2 } = new MessageChannel();
         const initial = new Promise((resolve) => {
           port1.onmessage = ({ data }) => resolve(data);
         });
         channel.postMessage("saves", [port2]);
-        window.blockloom.connect_saves(await initial, (key, value) => port1.postMessage({ key, value }));
+        player.connect_saves(await initial, (key, value) => port1.postMessage({ key, value }));
       }
       document.getElementById("play").click();
       await window.blockloomStarted;

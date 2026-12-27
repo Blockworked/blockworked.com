@@ -84,24 +84,33 @@ export function exportFile(project) {
   setTimeout(() => URL.revokeObjectURL(el.href), 1000);
 }
 
+export const touchFirst = () => !!globalThis.matchMedia?.("(pointer: coarse)").matches;
+const full = (stage) => document.fullscreenElement === stage || stage.classList.contains("filled");
+// iPhones only put videos in fullscreen. There the stage covers the page instead.
+function fill(stage, on) {
+  stage.classList.toggle("filled", on);
+  stage.dispatchEvent(new Event("fullscreenchange"));
+}
+export async function enterFullscreen(stage, landscape = false) {
+  if (full(stage)) return;
+  stage.dispatchEvent(new Event("gamefullscreen"));
+  if (!document.fullscreenEnabled) return fill(stage, true);
+  await stage.requestFullscreen();
+  // Browsers release the orientation lock when fullscreen ends.
+  if (landscape && touchFirst()) await screen.orientation?.lock?.("landscape").catch(() => {});
+}
+export async function exitFullscreen(stage) {
+  if (document.fullscreenElement === stage) await document.exitFullscreen();
+  else if (full(stage)) fill(stage, false);
+}
 export function addFullscreen(stage, controls, landscape = false) {
-  if (document.fullscreenEnabled) {
-    const fullscreen = button("Fullscreen", "maximize", async () => {
-      if (document.fullscreenElement === stage) await document.exitFullscreen();
-      else {
-        stage.dispatchEvent(new Event("gamefullscreen"));
-        await stage.requestFullscreen();
-        if (landscape && matchMedia("(pointer: coarse)").matches) {
-          // Browsers release the orientation lock when fullscreen ends.
-          await screen.orientation?.lock?.("landscape").catch(() => {});
-        }
-      }
-    });
-    stage.addEventListener("fullscreenchange", () => {
-      const active = document.fullscreenElement === stage;
-      fullscreen.replaceChildren(icon(active ? "x" : "maximize"), active ? "Exit fullscreen" : "Fullscreen");
-      stage.querySelector("canvas")?.focus({ preventScroll: true });
-    });
-    controls.append(fullscreen);
-  }
+  const fullscreen = button("Fullscreen", "maximize", () =>
+    full(stage) ? exitFullscreen(stage) : enterFullscreen(stage, landscape),
+  );
+  stage.addEventListener("fullscreenchange", () => {
+    const active = full(stage);
+    fullscreen.replaceChildren(icon(active ? "x" : "maximize"), active ? "Exit fullscreen" : "Fullscreen");
+    stage.querySelector("canvas")?.focus({ preventScroll: true });
+  });
+  controls.append(fullscreen);
 }

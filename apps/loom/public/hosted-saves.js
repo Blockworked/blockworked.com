@@ -39,9 +39,9 @@ function bounded(entries) {
   return true;
 }
 
-export function gameStorage(item, draft, profile) {
+export function gameStorage(item, draft, profile, kind = draft ? "draft" : "release") {
   const id = draft ? item.id : item.gameId;
-  const scope = [profile, draft ? "draft" : "release", id];
+  const scope = [profile, kind, id];
   async function change(edit) {
     if (!profile || !id) throw Error("Missing save identity. Reload the game.");
     const db = await open();
@@ -79,5 +79,16 @@ export function gameStorage(item, draft, profile) {
         else entries.set(key, value);
       });
     },
+  };
+}
+
+// One save per game, account and role, apart from solo progress.
+const roomKey = "blockloom-save:room";
+export function roomStorage(item, profile, role) {
+  const storage = gameStorage(item, false, profile, "room-" + role);
+  return {
+    read: async () => (await storage.read()).get(roomKey) ?? "",
+    write: (value) => storage.write(roomKey, value),
+    clear: storage.clear,
   };
 }

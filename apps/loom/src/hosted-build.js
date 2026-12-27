@@ -1,4 +1,5 @@
 import { beginUpload, pending } from "./media-store.js";
+import { maxPlayers } from "../public/multiplayer.js";
 
 const object = (value) => value && typeof value === "object" && !Array.isArray(value);
 const validText = (value) =>
@@ -33,12 +34,17 @@ export function validateBuild(build, fail) {
     if (kind !== "player") bytes += value.bytes;
   }
   if (
-    !clean(build, ["version", "boot", "opening", "player", "scenes"]) ||
+    !clean(build, ["version", "boot", "opening", "player", "scenes", "online"]) ||
     build.version !== 1 ||
     !validText(build.boot) ||
     !object(build.scenes) ||
     Object.keys(build.scenes).length > 128 ||
-    Object.hasOwn(build.scenes, build.boot)
+    Object.hasOwn(build.scenes, build.boot) ||
+    (build.online !== undefined &&
+      (!clean(build.online, ["players"]) ||
+        !Number.isInteger(build.online.players) ||
+        build.online.players < 2 ||
+        build.online.players > maxPlayers))
   )
     invalid();
   part(build.player, "player");

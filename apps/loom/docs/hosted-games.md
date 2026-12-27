@@ -19,10 +19,9 @@ Switching formats for an existing link requires publishing as a new game.
    withdraw a revision. Withdrawal requires the signed-in browser. A game link
    follows the newest remaining public release.
 
-The website runs one game per sandboxed frame. Browser editing, source
-download and Loom multiplayer rooms
-are available only for compatible editable projects. Hosted games use the
-registered player's Web capabilities. A project-specific engine plugin needs
+The website runs one game per sandboxed frame. Browser editing and source
+download are available only for compatible editable projects. Hosted games use
+the registered player's Web capabilities. A project-specific engine plugin needs
 a separately reviewed and registered player.
 
 ## Controls and replay
@@ -67,15 +66,48 @@ game holds the mouse. In Chromium browsers, Loom's **Fullscreen** passes those
 keys to the game. F11 and Firefox do not. Avoid Ctrl as a default key in a
 game meant for the Web.
 
-On a phone, **Fullscreen** requests landscape when supported. The player draws
-the touch controls itself: the game's own, plus a stick and buttons for the
-other keys and actions its blocks read. A player built before Blockloom had
-touch controls shows none, so those games need a new player release.
+On a phone, **Play** and **Join room** also fill the screen and request
+landscape when the browser supports it. iPhones only allow that for video,
+so there the game covers the page instead. Tap the top edge to see **Exit
+fullscreen** and **Stop**. A room's host chooses **Fullscreen** after
+sharing the invite link. The player draws the touch controls itself: the
+game's own, plus a stick and buttons for the other keys and actions its
+blocks read. A player built before Blockloom had touch controls shows none,
+so those games need a new player release.
 
 Public game packs can stay in this browser across visits. Private preview
 packs stay in memory for the current page only. Each reuse needs an online
 access check for the requested revision and file. Retry downloads a fresh
 copy. Blocking cache storage still allows play.
+
+## Online rooms
+
+A playable build can offer **Play online** when its project allows multiplayer
+and one of its engine plugins calls `export_room!`. The export then lists
+`online.players` in its manifest, from 2 to 8 seats. Nothing on Loom is written
+for one game. The plugin's side is under **Engine plugins** in Blockloom's
+`docs/architecture/plugins.md`.
+
+Every seat runs the whole game. The host's messages reach every guest and a
+guest's reach only the host, both as text Loom passes on unread. Loom owns the
+rest: sign-in, invites, seats, disconnects, chat and limits. A game must check
+everything it receives, because a guest can send anything.
+
+| Limit | Value |
+| --- | --- |
+| Host message | 64 KiB |
+| Guest message | 4 KiB |
+| Messages per player | 30 a second |
+| Chat line | 200 characters, one every half second |
+| Room | 12 hours, or 3 minutes after the host leaves |
+
+Chat goes through the same filter as the rest of the site and reaches everyone
+in the same order, the sender included.
+
+The host's browser keeps the room's save and each guest's keeps their own
+progress, one per game and account. The page asks for a last save before
+**End room** or **Leave room**. Reloading the host restarts from that save, and
+guests start over with it. Solo saves stay separate.
 
 ## Browser saves
 
