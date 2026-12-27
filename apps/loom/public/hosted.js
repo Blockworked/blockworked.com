@@ -91,7 +91,7 @@ export function playHosted(scene, item, draft, signal, ready, failed, retrying, 
   const frame = document.createElement("iframe");
   frame.title = item.title;
   frame.sandbox = "allow-scripts allow-pointer-lock";
-  frame.allow = "autoplay; gamepad; focus-without-user-activation *";
+  frame.allow = "autoplay; gamepad; xr-spatial-tracking; focus-without-user-activation *";
   frame.src = player + "/frame";
   const { port1, port2 } = new MessageChannel();
   const input = hostedInput(scene, frame, port1, signal);
