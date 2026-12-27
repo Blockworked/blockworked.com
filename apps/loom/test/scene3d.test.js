@@ -17,6 +17,25 @@ function project3D() {
   return start3D(result);
 }
 
+test("web imports accept legacy and current headset defaults and reject custom build settings", () => {
+  const p = project3D();
+  validateProject(p, { publish: true });
+  p.android.headset = false;
+  Object.assign(p.settings.quality, { vr_edges: "Full", vr_mode: "Default", vr_refresh_hz: 0 });
+  validateProject(p, { publish: true });
+  for (const change of [
+    (q) => (q.android.headset = true),
+    (q) => (q.android.keystore = "private"),
+    (q) => (q.settings.quality.vr_refresh_hz = 120),
+    (q) => (q.settings.quality.vr_mode = "unexpected"),
+    (q) => (q.settings.quality.vr_edges = "unexpected"),
+  ]) {
+    const edited = structuredClone(p);
+    change(edited);
+    assert.throws(() => validateProject(edited, { publish: true }), /Unsupported/);
+  }
+});
+
 test("3D imports preserve native primitives, reject mixed dimensions and restrict resources", () => {
   for (const shape of solids) {
     const p = project3D();

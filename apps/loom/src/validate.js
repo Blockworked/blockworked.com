@@ -1275,13 +1275,18 @@ function processor(p) {
   return false;
 }
 
+// New editor exports include the headset defaults. Older projects omit them.
+const nativeAndroid = { ...starter.android, headset: false };
+const nativeQuality = { ...starter.settings.quality, vr_edges: "Full", vr_mode: "Default", vr_refresh_hz: 0 };
+
 // Custom actions, sounds and the rest the browser plays; it picks its own quality and display.
 function validateSettings(settings) {
   object(settings, "quality input sound display", "style screens");
   if (Object.hasOwn(settings, "style")) interfaceFile(settings.style, "blockstyle");
   if (Object.hasOwn(settings, "screens")) interfaceLayers(settings.screens);
   check(
-    same(settings.quality, starter.settings.quality) && same(settings.display, starter.settings.display),
+    (same(settings.quality, starter.settings.quality) || same(settings.quality, nativeQuality)) &&
+      same(settings.display, starter.settings.display),
     "Unsupported render settings: export a fresh copy from the editor",
   );
   const { sound } = settings;
@@ -1434,7 +1439,7 @@ export function validateProject(project, { publish = false, description = "", de
   }
   id(project.id);
   name(project.name);
-  check(project.icon === "" && same(project.android, starter.android));
+  check(project.icon === "" && (same(project.android, starter.android) || same(project.android, nativeAndroid)));
   validateSettings(project.settings);
   const scenes = list(project.scenes, 16);
   const names = new Set();
