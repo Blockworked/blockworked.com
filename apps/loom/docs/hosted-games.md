@@ -160,7 +160,7 @@ catalog without republishing each starter.
 
 The browser builds the opening pack in memory from the single-scene starter.
 The editable project and download retain their original components and meshes.
-Desk fan and Henhouse use glTF copies of their embedded meshes. The shared
+The opening pack includes a glTF file for each mesh and tint pair. The shared
 Web player enables ray tracing for Air hockey and Newton's cradle by default.
 A catalog entry can set `player_world` to adjust its world for this player.
 Touch controls come from the player, so the page adds none.

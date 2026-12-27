@@ -236,7 +236,7 @@ test("chat previews show only public listings and their PNGs, without cookies or
     assert.equal(item.tracing, ["air-hockey", "cradle"].includes(item.id));
     const cover = JSON.parse(item.cover);
     if (item.dimension === "3D") assert.ok(cover.polygons.length > 0);
-    else assert.equal(cover.shapes.length, project.actors.length);
+    else assert.ok(cover.shapes.length > project.actors.length && cover.shapes.length <= 4096);
     const uploaded = await request("projects", owner, "POST", { ...item, project }, 201);
     assert.equal((await request("projects/" + uploaded.id, owner)).cover, item.cover);
     assert.ok(
@@ -249,7 +249,11 @@ test("chat previews show only public listings and their PNGs, without cookies or
   assert.ok(starter.includes('property="og:url" content="' + origin + '/?example=sunset-hop"'));
   assert.ok(starter.includes('property="og:title" content="Sunset Hop"'));
   const sunset = await png("/preview/example/sunset-hop.png");
-  assert.deepEqual(sunset.palette[sunset.data[365 * 960 + 135]], [255, 252, 223]);
+  const ball = 365 * 960 + 135;
+  const pixel = sunset.palette
+    ? sunset.palette[sunset.data[ball]]
+    : Array.from(sunset.data.slice(ball * 3, ball * 3 + 3));
+  assert.deepEqual(pixel, [255, 76, 97]);
 });
 
 test("private matches require an authenticated same-origin handshake and limit room creation", async (t) => {

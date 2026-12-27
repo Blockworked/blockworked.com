@@ -270,7 +270,7 @@ Choose **Edit** on any starter to open a separate copy with its blocks.
 Try [Air hockey](https://loom.blockworked.com/?example=air-hockey)
 or [Newton’s cradle](https://loom.blockworked.com/?example=cradle)
 to see traced reflections. [Henhouse](https://loom.blockworked.com/?example=henhouse)
-uses a voxel world and a character motor. Press L for headlights in
+uses imported models and a character motor. Press L for headlights in
 [Crossing](https://loom.blockworked.com/?example=crossing).
 [Desk fan](https://loom.blockworked.com/?example=workshop) uses a
 motorized hinge. [Marble run](https://loom.blockworked.com/?example=marble-run)
@@ -278,8 +278,8 @@ uses physics and gate triggers.
 
 In [Doorways](https://loom.blockworked.com/?example=doorways&play=1),
 press 2 to look from the hall into the shaft. Press D to send the crate
-through and A to retract the teal paddle. Press 3 to look back, S to
-return the crate and W to retract the violet paddle. Press 1 for the
+through and A to retract the hall paddle. Press 3 to look back, S to
+return the crate and W to retract the shaft paddle. Press 1 for the
 overview.
 
 ### Game controls

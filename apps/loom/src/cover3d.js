@@ -112,7 +112,13 @@ export function cover3D({ actors, world, plugin_resources }, media) {
   const focal = (270 * camera.zoom) / Math.tan(Math.PI / 8);
   const faces = [];
   const sampleTiles = spriteCover({ actors, plugin_resources }, undefined, media?.samples);
-  let triangleBudget = 192;
+  // Layered models can paint floors first. Keep silhouettes for large uploads.
+  const detailed =
+    actors.some((a) => a.components.some((c) => c.component === "Render" && c.layer !== 0)) &&
+    actors.every((a) =>
+      a.components.some((c) => c.visual?.shape === "Model" || (c.component === "Render" && !c.visible)),
+    );
+  let triangleBudget = detailed ? 12000 : 192;
   let glossBudget = 16;
   for (const a of actors) {
     const get = (key) => a.components.find((c) => c.component === key);
@@ -147,6 +153,7 @@ export function cover3D({ actors, world, plugin_resources }, media) {
       const xs = corners.map((p) => p[0]),
         ys = corners.map((p) => p[1]);
       faces.push({
+        layer: get("Render")?.layer ?? 0,
         depth,
         corners,
         fill,
@@ -225,7 +232,10 @@ export function cover3D({ actors, world, plugin_resources }, media) {
         for (let i = 0; i < indices.length; i += 3) {
           const [a, b, c] = indices.subarray(i, i + 3);
           const normal = points[b].clone().sub(points[a]).cross(points[c].clone().sub(points[a])).normalize();
-          if (normal.dot(points[a]) > 0) normal.negate();
+          if (normal.dot(points[a]) >= 0) {
+            if (detailed) continue;
+            normal.negate();
+          }
           face([points[a], points[b], points[c]], normal, sample(a, b, c));
         }
       }
@@ -306,6 +316,25 @@ export function cover3D({ actors, world, plugin_resources }, media) {
       }
     }
   }
-  const polygons = paintOrder(faces);
+  const polygons = detailed
+    ? [...Map.groupBy(faces, (f) => f.layer)]
+        .sort(([a], [b]) => a - b)
+        .flatMap(([, group]) => paintOrder(group))
+    : paintOrder(faces);
+  if (detailed) {
+    // Overlap adjacent SVG triangles slightly to hide antialiasing seams.
+    for (const [points] of polygons) {
+      if (points.length !== 3) continue;
+      const x = (points[0][0] + points[1][0] + points[2][0]) / 3;
+      const y = (points[0][1] + points[1][1] + points[2][1]) / 3;
+      for (const p of points) {
+        const dx = p[0] - x,
+          dy = p[1] - y;
+        const amount = Math.min(0.25, 1.6 / Math.hypot(dx, dy));
+        p[0] = round(p[0] + dx * amount);
+        p[1] = round(p[1] + dy * amount);
+      }
+    }
+  }
   return JSON.stringify({ background, shapes: [], polygons });
 }

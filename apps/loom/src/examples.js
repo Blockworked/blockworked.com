@@ -1,3 +1,6 @@
+import art from "./starter-sprites.json" with { type: "json" };
+import { library } from "../public/model-data.js";
+import { colliderGeometry, convertBody } from "../public/body-data.js";
 import { henhouse } from "./starter-henhouse.js";
 import { hockey } from "./starter-hockey.js";
 import { cradle } from "./starter-cradle.js";
@@ -36,7 +39,7 @@ export const examples = [
     kind: "game",
     dimension: "3D",
     description:
-      "Get the turtle across both streets. Tap the arrow keys to move one tile. L switches day and night. R restarts.",
+      "Get the rabbit across both streets. Tap the arrow keys to move one tile. L switches day and night. R restarts.",
   },
   {
     id: "marble-run",
@@ -76,7 +79,7 @@ export const examples = [
     kind: "app",
     dimension: "3D",
     description:
-      "Click an end ball or press Left or Right to set it swinging.",
+      "Click an end ball or press Left or Right to set it swinging. Adapted from Desk Toy by dook (CC BY 3.0, poly.pizza/m/EIxCyw3bcz).",
     // Match Studio's linear output and ambient light in the player's exposure units.
     player_world: {
       post: { tonemapping: "None", exposure_ev: 11 },
@@ -89,7 +92,7 @@ export const examples = [
     kind: "game",
     dimension: "3D",
     description:
-      "Find three eggs in a voxel chicken run. Move with WASD or the arrows. Hold Space to jump onto a nest. R starts over.",
+      "Find three eggs in the chicken run. Move with WASD or the arrows. Hold Space to jump onto a nest. R starts over.",
   },
 ];
 
@@ -107,7 +110,7 @@ const previous = [
     title: "Orbit Dial",
     kind: "game",
     description:
-      "Press Space when either end of the spinning hand touches the mint target. A green flash means you locked on. Try several in a row!",
+      "Press Space when either end of the spinning hand touches the green star. A green flash means you locked on. Try several in a row!",
   },
   {
     id: "bloom-keys",
@@ -190,14 +193,27 @@ export function buildExample(id, blankProject) {
     build(project, { box, sphere, script, key, say, num, text, op, block, when, everyFrame, vec, surface });
     return project;
   }
-  const scene = { project, rect, circle, player, ground };
+  const images = library(project, true);
+  const paths = new Map();
+  function sprite(name, source, x, y, w, h, layer, body, angle = 0) {
+    if (!paths.has(source)) {
+      const path = "image-" + uid();
+      images[path] = { name: source, ...structuredClone(art[source]) };
+      paths.set(source, path);
+    }
+    return shape(name, x, y, layer, { shape: "Image", path: paths.get(source), size: [w, h] }, angle, body);
+  }
+  const scene = { project, rect, circle, sprite, player, ground };
   if (id === "platformer") platformer(scene);
   if (id === "penalty-kicks") penalties(scene);
   if (id === "pixel-art") pixelArt(scene);
 
   if (id === "sunset-hop") {
-    project.world.background = "#F59C85";
-    const ball = circle("Jumper", -345, -95, 24, "#FFFCDF", 8, player);
+    project.world.background = "#945478";
+    const ball = sprite("Jumper", "ball_red_small", -345, -95, 48, 48, 8, player);
+    convertBody(ball, false);
+    const body = ball.components.find((c) => c.collider).collider;
+    body.geometry = colliderGeometry({ radius: 24 }, false, "Circle");
     const reset = () => [block("GoTo", point(-345, -95)), block("SetVelocity", point(0, 0)), say("")];
     script(ball, 36, key("space"), when(op("IsGrounded", text("")), block("SetVelocity", point(0, 515))));
     script(
@@ -217,31 +233,21 @@ export function buildExample(id, blankProject) {
       ),
     );
     script(ball, 960, key("r"), ...reset());
-    circle("Sun glow", -162, 88, 125, "#FFB57F", 0);
-    circle("Sun", -162, 88, 100, "#FFE498", 1);
-    for (const [i, x] of [-375, 45].entries()) {
-      rect("Cloud " + (i + 1), x, 153 + i * 40, 118, 11, "#FFD4AD", 2);
-      rect("Wisp " + (i + 1), x + 42, 132 + i * 40, 65, 7, "#FFD4AD", 2);
-    }
-    for (const [i, x] of [-369, -61, 237, 411].entries()) {
-      rect("Peak " + (i + 1), x, [-111, -157, -124, -136][i], 220, 220, "#D57580", 2, 45);
-    }
+    sprite("Mountains", "Dusk", 0, 0, 960, 540, 0);
     for (const [i, x] of [-345, -115, 115, 345].entries()) {
       const y = -129 + i * 63;
-      rect("Island " + (i + 1), x, y - 70, 108, 108, "#503358", 3, 45);
-      rect("Ledge " + (i + 1), x, y, 162, 20, "#452F52", 4, 0, ground);
-      rect("Grass " + (i + 1), x, y + 6, 162, 8, "#78E8BA", 5);
+      const ledge = sprite("Ledge " + (i + 1), "Cloud", x, y - 10, 162, 40, 4, ground);
+      convertBody(ledge, false);
+      const collider = ledge.components.find((c) => c.collider).collider;
+      collider.geometry = colliderGeometry({ size: [162, 20] }, false, "Rect");
+      collider.center[1] = 10;
     }
-    for (const [i, x] of [-230, 0, 230].entries()) {
-      rect("Spark " + (i + 1), x, 20 + i * 63, 15, 15, "#FFFAC0", 6, 45);
-    }
-    circle("Star halo", 345, 141, 41, "#E97157", 6);
-    for (const angle of [0, 45]) rect("Star " + angle, 345, 141, 42, 42, "#FFF383", 7, angle);
+    sprite("Star 0", "star", 345, 141, 64, 64, 7);
   }
 
   if (id === "orbit-dial") {
-    project.world.background = "#12132F";
-    const hand = rect("Hand", 0, 0, 366, 14, "#FFE6B8", 7, 36);
+    project.world.background = "#392E40";
+    const hand = rect("Hand", 0, 0, 346, 10, "#FFE6B8", 7, 36);
     const angle = () => op("Mod", op("MyRotation", text("Z")), num(180));
     script(hand, 36, ...everyFrame(turn(2)));
     script(
@@ -257,59 +263,36 @@ export function buildExample(id, blankProject) {
       tint("#FFE6B8"),
       say(""),
     );
-    circle("Outer ring", 0, 0, 227, "#5556AB", 0);
-    circle("Dial", 0, 0, 220, "#242451", 1);
-    circle("Inner ring", 0, 0, 136, "#393879", 2);
-    circle("Center", 0, 0, 131, "#1B1D46", 3);
-    for (let i = 0; i < 12; i++) {
-      const theta = (i * Math.PI) / 6;
-      rect("Tick " + (i + 1), 192 * Math.cos(theta), 192 * Math.sin(theta), 20, 6, "#9C9DE2", 4, i * 30);
-    }
-    circle("Target", 0, 179, 34, "#57F9CB", 5);
-    circle("Bullseye", 0, 179, 17, "#203866", 6);
-    circle("Pivot", 0, 0, 25, "#FF806B", 8);
-    circle("Pin", 0, 0, 11, "#FFF0D7", 9);
-    for (const side of [-1, 1]) {
-      for (const [i, y] of [134, -86, 4, -176].entries()) {
-        const size = [17, 8, 10, 21][i];
-        rect(
-          "Starlight " + side + " " + i,
-          side * [309, 380, 337, 293][i],
-          y * side,
-          size,
-          size,
-          i % 2 ? "#FF977B" : "#A3AEFF",
-          0,
-          45,
-        );
-      }
-    }
+    sprite("Space", "Space", 0, 0, 960, 540, 0);
+    sprite("Dial", "Saucer", 0, 0, 470, 470, 1);
+    sprite("Target", "Target", 0, 179, 76, 76, 5);
+    const ships = sprite("Ships", "Ships", 0, 0, 388, 58, 8, undefined, 36);
+    script(ships, 36, ...everyFrame(turn(2)));
   }
 
   if (id === "bloom-keys") {
-    project.world.background = "#F9EDCD";
+    project.world.background = "#DFF6F5";
     for (const [i, k] of ["a", "s", "d", "f"].entries()) {
       const name = k.toUpperCase();
       const x = -303 + i * 202,
         y = [62, 126, 36, 100][i];
-      const color = ["#EF584E", "#FFAE19", "#8563DB", "#EC7197"][i];
-      for (const tilt of [0, 45, 90, 135]) {
-        const petal = rect(name + " petal " + tilt, x, y, 148, 47, color, 4, tilt + 12);
-        script(
-          petal,
-          36,
-          key(k),
-          scale(1.29),
-          block("Repeat", { count: num(12), body: [turn(10)] }),
-          scale(1),
-        );
-      }
-      const center = circle(name + " heart", x, y, 32, "#452C43", 5);
-      script(center, 36, key(k), tint("#FFEB84"), wait(0.21), tint("#452C43"));
-      rect(name + " stem", x, (y - 270) / 2, 12, y + 270, "#1F7462", 1);
-      rect(name + " leaf", x + (i % 2 ? 33 : -33), -123 + i * 10, 70, 70, "#57AA6A", 2, 45);
+      const red = i % 2 === 0;
+      const petal = sprite(name + " petal 0", red ? "Red" : "Blue", x, y, 152, 152, 4);
+      script(
+        petal,
+        36,
+        key(k),
+        scale(1.29),
+        block("Repeat", { count: num(12), body: [turn(10)] }),
+        scale(1),
+      );
+      const idle = red ? "#FFCC00" : "#FFFFFF";
+      const center = circle(name + " heart", x, y, 27, idle, 5);
+      script(center, 36, key(k), tint("#452C43"), wait(0.21), tint(idle));
+      sprite(name + " stem", "Stem", x, (y - 270) / 2, 24, y + 270, 1);
+      sprite(name + " leaf", "Leaves", x, -123 + i * 10, 164, 67, 2);
     }
-    rect("Meadow", 0, -237, 960, 68, "#1F7462", 3);
+    sprite("Meadow", "Meadow", 0, -208, 960, 124, 3);
   }
   // Put the actors with editable scripts above the scenery in Studio.
   if (examples.includes(example))
@@ -341,10 +324,10 @@ function follow(actor, target, dx, dy) {
   );
 }
 
-function platformer({ project, rect, circle, player, ground }) {
-  project.world.background = "#182443";
+function platformer({ project, sprite, player, ground }) {
+  project.world.background = "#DFF6F5";
   project.globals.push({ name: "coins", value: num(0) });
-  const runner = rect("Player", -395, -82, 42, 44, "#F6FAEF", 10, 0, player);
+  const runner = sprite("Player", "Pilot", -395, -82, 42, 44, 10, player);
   script(runner, 36, key("space"), when(op("IsGrounded", text("")), block("SetVelocity", point(0, 510))));
   script(
     runner,
@@ -371,31 +354,7 @@ function platformer({ project, rect, circle, player, ground }) {
     set("coins", num(0)),
     say(""),
   );
-  for (const dx of [-3, 10]) {
-    follow(rect(dx < 0 ? "Left eye" : "Right eye", -395 + dx, -79, 6, 11, "#192042", 11), "Player", dx, 3);
-  }
-
-  circle("Moon", -235, 147, 55, "#FFF1BA", 0);
-  circle("Moon shadow", -211, 164, 50, project.world.background, 1);
-  for (const [i, [x, y]] of [
-    [-422, 126],
-    [-336, 205],
-    [-124, 96],
-    [-75, 181],
-    [28, 121],
-    [122, 200],
-    [303, 217],
-    [258, 138],
-    [64, 53],
-  ].entries()) {
-    rect("Star " + (i + 1), x, y, i % 3 ? 4 : 7, i % 3 ? 4 : 7, "#97B8DC", 0);
-  }
-  const skyline = [-28, -60, -105, -60, -110, -35, 27, -51, 22, 58, 10, -55, 28, 51, -65];
-  for (const [i, top] of skyline.entries()) {
-    const x = -448 + i * 64;
-    rect("Distant building " + (i + 1), x, (top - 270) / 2, 64, 270 + top, "#2D4062", 2);
-    if (i % 3 === 0) rect("Antenna " + (i + 1), x, top + 24, 5, 48, "#2D4062", 2);
-  }
+  sprite("Sky", "Sky", 0, 0, 960, 540, 0);
   const roofs = [
     [-395, -104, 170],
     [-195, -26, 126],
@@ -405,26 +364,12 @@ function platformer({ project, rect, circle, player, ground }) {
   ];
   for (const [i, [x, top, width]] of roofs.entries()) {
     const n = i + 1;
-    rect("Roof " + n, x, top - 8, width, 16, "#92B7CC", 5, 0, ground);
-    rect("Building " + n, x, (top - 270) / 2, width - 16, top + 270, "#0E142B", 4);
-    for (let row = 0; row < 4; row++) {
-      const y = top - 49 - row * 52;
-      if (y < -250) break;
-      for (const col of [-1, 1]) {
-        const lit = (n * 3 + row * 7 + col) % 5 < 2;
-        rect(
-          "Window " + n + "." + row + (col < 0 ? "L" : "R"),
-          x + col * 22,
-          y,
-          22,
-          30,
-          lit ? "#FFBA62" : "#293854",
-          5,
-        );
-      }
-    }
+    const tiles = [5, 4, 4, 3, 5][i];
+    sprite("Roof " + n, "Grass" + tiles, x, top - 8, width, 16, 5, ground);
+    const height = top + 270 - 16;
+    sprite("Cliff " + n, "Cliff" + n, x, top - 16 - height / 2, width, height, 4);
     if (i === 0 || i === roofs.length - 1) continue;
-    const coin = circle("Coin " + i, x, top + 44, 15, "#FFD84A", 7);
+    const coin = sprite("Coin " + i, "Coin", x, top + 44, 30, 30, 7);
     coin.variables.push({ name: "collected", value: num(0) });
     script(
       coin,
@@ -440,16 +385,12 @@ function platformer({ project, rect, circle, player, ground }) {
     );
     script(coin, 460, receive("Restart"), set("collected", num(0)), visible(true));
   }
-  rect("Flagpole", 384, 142, 6, 86, "#E4EAF1", 6);
-  rect("Flag", 411, 171, 48, 30, "#FF5157", 7);
-  rect("Flag fold", 442, 164, 14, 30, "#CF334A", 6);
+  sprite("Flagpole", "Staff", 384, 142, 14, 86, 6);
+  sprite("Flag", "Cloth", 406, 166, 32, 39, 7);
 }
 
-function penalties({ project, rect, circle }) {
-  const turf = "#28895E",
-    chalk = "#FCFFF0",
-    navy = "#142440";
-  project.world.background = turf;
+function penalties({ project, sprite, circle }) {
+  project.world.background = "#2ECC71";
   project.multiplayer = { enabled: true, max_guests: 1, port: 7777, announce: false };
   const globals = { shots: 0, goals: 0, kicking: 0, saved: 0, shooter: 1, "space held": 0, target: 0, sweep: 4 };
   for (const [name, value] of Object.entries(globals)) project.globals.push({ name, value: num(value) });
@@ -458,7 +399,7 @@ function penalties({ project, rect, circle }) {
   const keeperPlayer = () => op("Sub", num(3), shooter());
   const pressed = (player, name) => op("PlayerKeyDown", player, text(name));
   const announce = () => sayValue(op("Join", op("Join", text("Player "), shooter()), text(" shoots")));
-  const ball = circle("Ball", 0, -130, 20, chalk, 12);
+  const ball = sprite("Ball", "Football", 0, -130, 40, 40, 12);
   const glide = (x, y, seconds) =>
     block("Glide", { x, y: num(y), z: num(0), seconds: num(seconds), easing: "Linear" });
   const newRound = () => [set("shots", num(0)), set("goals", num(0)), broadcast("Clear score")];
@@ -531,9 +472,7 @@ function penalties({ project, rect, circle }) {
     when(equals("kicking", 0), ...newRound(), announce()),
   );
   script(ball, 1760, block("WhenPlayerLeaves", { player: "2" }), set("shooter", num(1)), say(""));
-  follow(circle("Ball shadow", 5, -136, 21, "#1B633F", 10), "Ball", 5, -6);
-  follow(circle("Ball patch", 0, -130, 7, navy, 13), "Ball", 0, 0);
-  const aim = circle("Aim", -125, 155, 21, "#FFCF28", 8);
+  const aim = sprite("Aim", "Ring", -125, 155, 50, 50, 10);
   script(
     aim,
     36,
@@ -552,10 +491,10 @@ function penalties({ project, rect, circle }) {
       ),
     ),
   );
-  const center = circle("Aim center", -125, 155, 13, "#184F43", 9);
+  const center = sprite("Aim center", "Cross", -125, 155, 18, 18, 11);
   follow(center, "Aim", 0, 0);
   script(center, 260, ...everyFrame(either(online(), [visible(false)], [visible(true)])));
-  const keeper = rect("Keeper", 30, 119, 112, 24, "#F57517", 7);
+  const keeper = sprite("Keeper", "Keeper", 30, 119, 78, 53, 7);
   script(
     keeper,
     36,
@@ -576,27 +515,13 @@ function penalties({ project, rect, circle }) {
   );
   for (const sign of [-1, 1]) {
     const side = sign < 0 ? "Left" : "Right";
-    follow(rect(side + " glove", 30 + sign * 56, 116, 21, 32, chalk, 8), "Keeper", sign * 56, -3);
-    follow(rect(side + " cuff", 30 + sign * 43, 119, 7, 24, navy, 8), "Keeper", sign * 43, 0);
-    follow(rect(side + " boot", 30 + sign * 17, 142, 16, 30, navy, 6), "Keeper", sign * 17, 23);
+    const angle = sign < 0 ? 180 : 0;
+    const glove = sprite(side + " glove", "Glove", 30 + sign * 44, 119, 28, 20, 6, undefined, angle);
+    follow(glove, "Keeper", sign * 44, 0);
   }
-  follow(rect("Keeper shadow", 36, 110, 130, 30, "#1B633F", 5), "Keeper", 6, -9);
-  follow(circle("Head", 30, 116, 21, "#C97948", 9), "Keeper", 0, -3);
-  follow(circle("Hair", 30, 122, 20, navy, 10), "Keeper", 0, 3);
-  follow(rect("Shirt", 30, 112, 52, 49, "#FFB829", 8), "Keeper", 0, -7);
-
-  for (let i = 0; i < 6; i++) rect("Mown strip " + (i + 1), -440 + i * 160, 0, 80, 540, "#2F9667", 0);
-  rect("Goal line", 0, 125, 960, 6, chalk, 1);
-  for (const sign of [-1, 1]) rect(sign < 0 ? "Left line" : "Right line", sign * 320, 30, 6, 190, chalk, 1);
-  rect("Goal area", 0, -66, 646, 6, chalk, 1);
-  rect("Post shadow", 9, 175, 400, 110, "#1B633F", 1);
-  rect("Net shadow", 0, 177, 388, 102, "#174E43", 2);
-  for (let x = -180; x <= 180; x += 20) rect("Net column " + (x / 20 + 10), x, 177, 2, 100, "#468573", 3);
-  for (let i = 1; i < 5; i++) rect("Net row " + i, 0, 125 + i * 20, 380, 2, "#468573", 3);
-  rect("Crossbar", 0, 228, 400, 12, chalk, 4);
-  for (const sign of [-1, 1]) rect(sign < 0 ? "Left post" : "Right post", sign * 194, 175, 12, 108, chalk, 4);
-  rect("Penalty mark", 0, -130, 42, 7, chalk, 1);
-  rect("Scoreboard", 0, -220, 234, 46, navy, 3);
+  sprite("Pitch", "Pitch", 0, 0, 960, 540, 0);
+  sprite("Goal", "Goal", 0, 175, 400, 104, 3);
+  sprite("Scoreboard", "Score", 0, -220, 236, 62, 3);
   for (let i = 1; i <= 5; i++) {
     const light = circle("Shot " + i, (i - 3) * 42, -220, 12, "#52657A", 4);
     script(
@@ -616,22 +541,11 @@ function penalties({ project, rect, circle }) {
   }
 }
 
-function pixelArt({ project, rect }) {
-  project.world.background = "#E1DDD2";
-  const palette = ["#FFCB32", "#F47229", "#302E33", "#FFFBEE", "#4088CF", "#5D9D5A"];
-  const duck = [
-    "...YYY..",
-    "..YYYK..",
-    "..YYYYOO",
-    "Y..YY...",
-    "YYYYYY..",
-    ".YOOYY..",
-    "..YYY...",
-    "..O.O...",
-  ];
-  const colors = { Y: palette[0], O: palette[1], K: palette[2], ".": palette[3] };
+function pixelArt({ project, rect, sprite }) {
+  project.world.background = "#606070";
+  const palette = ["#5DDE87", "#3CA370", "#FFFFEB", "#222323", "#6476E8", "#EB564B"];
   project.globals.push({ name: "ink", value: text(palette[0]) });
-  const cursor = rect("Cursor", -230, 175, 54, 54, "#C94350", 2);
+  const cursor = rect("Cursor", -230, 175, 54, 54, "#FFE478", 2);
   for (const [i, [k, axis, by, edge]] of [
     ["left arrow", "X", -50, -230],
     ["right arrow", "X", 50, 120],
@@ -640,23 +554,24 @@ function pixelArt({ project, rect }) {
   ].entries()) {
     script(cursor, 36 + i * 250, key(k), when(op("Neq", position(axis), num(edge)), move(axis, by)));
   }
-  rect("Paint box", 227, 0, 82, 418, "#39393B", 0);
-  const marker = rect("Selected color", 227, 165, 68, 64, "#FFFBEE", 1);
+  rect("Paint box", 227, 0, 82, 418, "#7E7E8F", 0);
+  const marker = rect("Selected color", 227, 165, 68, 64, "#FFE478", 1);
   for (const [i, color] of palette.entries()) {
     const y = 165 - i * 66;
     rect("Color " + (i + 1), 227, y, 54, 50, color, 2);
+    sprite("Key " + (i + 1), "Digit" + (i + 1), 297, y, 25, 32, 2);
     script(marker, 36 + i * 200, key(String(i + 1)), set("ink", text(color)), go(num(227), num(y)));
   }
-  rect("Drawing board", -55, 0, 418, 418, "#39393B", 0);
-  for (const [j, row] of duck.entries()) {
-    for (const [i, pixel] of [...row].entries()) {
+  rect("Drawing board", -55, 0, 418, 418, "#7E7E8F", 0);
+  for (let j = 0; j < 8; j++) {
+    for (let i = 0; i < 8; i++) {
       const cell = rect(
         "Pixel " + (i + 1) + ", " + (j + 1),
         -230 + i * 50,
         175 - j * 50,
         46,
         46,
-        colors[pixel],
+        art.snake[j * 8 + i],
         3,
       );
       script(

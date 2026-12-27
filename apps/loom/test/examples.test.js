@@ -4,7 +4,6 @@ import test from "node:test";
 import { gunzipSync } from "node:zlib";
 import { buildExample, examples } from "../src/examples.js";
 import starter from "../src/starter.json" with { type: "json" };
-import { voxelModel } from "../public/voxel.js";
 import { usesTracing } from "../public/requirements.js";
 import { validateProject } from "../src/validate.js";
 
@@ -32,6 +31,25 @@ test("examples make independent, editable projects with complete public covers",
   assert.equal(ids.size, 10);
   assert.equal(buildExample("missing", starter), null);
   assert.deepEqual(starter, before);
+});
+
+test("Crossing, Henhouse and Doorways share imported models and keep detailed covers on save", async () => {
+  const { cover3D } = await import("../src/cover3d.js");
+  for (const id of ["crossing", "henhouse", "doorways"]) {
+    const project = buildExample(id, starter);
+    const models = project.plugin_resources[0].payload;
+    const visible = project.actors.filter((a) => a.components.some((c) => c.component === "Render" && c.visible));
+    assert.ok(Object.keys(models).length < visible.length);
+    for (const actor of visible) {
+      const visual = actor.components.find((c) => c.component === "Look").visual;
+      assert.equal(visual.shape, "Model", actor.name);
+      assert.ok(models[visual.path]?.normals);
+      assert.equal(models[visual.path].voxel, undefined);
+    }
+    const cover = cover3D(project);
+    assert.equal(cover3D(JSON.parse(JSON.stringify(project))), cover);
+    assert.ok(new Set(JSON.parse(cover).polygons.map(([, fill]) => fill)).size > 30);
+  }
 });
 
 // The generated Wasm bundle is local to a built checkout. Exercise the actual
@@ -121,8 +139,6 @@ test(
       checkPeak(swing(93), first);
     }
 
-    const yard = Object.values(buildExample("henhouse", starter).plugin_resources[0].payload)[0];
-    assert.deepEqual(voxelModel(await import("../public/blockloom_web.js"), yard.voxel), yard);
     const farm = play("henhouse");
     const eggs = (actors) =>
       actors.filter(
@@ -134,7 +150,7 @@ test(
     farm(51, "KeyA", "Space");
     const first = farm(12);
     assert.equal(eggs(first), 2);
-    assert.ok(place(first[0]).position[1] > 1.5, "The motor landed on the raised voxel nest");
+    assert.ok(place(first[0]).position[1] > 1.5, "The motor landed on the raised nest");
     farm(52, "KeyW", "KeyD", "Space");
     farm(24);
     farm(29, "KeyD");
@@ -234,9 +250,9 @@ test(
     paint(1, "Digit5");
     paint(2, "Space");
     const edited = pixels(paint(2, "ArrowRight", "Space"));
-    assert.deepEqual(edited.slice(0, 2), ["#4088CF", "#4088CF"]);
+    assert.deepEqual(edited.slice(0, 2), ["#6476E8", "#6476E8"]);
     assert.deepEqual(edited.slice(2), startPixels.slice(2));
-    assert.deepEqual(pixels(paint(2, "KeyC")), Array(64).fill("#FFFBEE"));
+    assert.deepEqual(pixels(paint(2, "KeyC")), Array(64).fill("#222323"));
 
     // Old share links still run their original games.
     const hop = play("sunset-hop");
@@ -283,7 +299,7 @@ test("the table does not cover any of the three gates in a shared Marble run pre
       const [r, g, b] = png.palette ? png.palette[png.data[offset]] : png.data.subarray(offset, offset + 3);
       if (r > 160 && g < 130 && b < 100) red++;
     }
-    // Each red bar has a thin ivory highlight.
+    // A gate can include alternating red and white sections.
     if (red > 80) {
       if (y - lastRedRow > 6) gates++;
       lastRedRow = y;

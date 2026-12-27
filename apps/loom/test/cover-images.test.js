@@ -79,3 +79,21 @@ test("3D map covers read both cells of a large compressed tileset", () => {
   assert.ok(polygons.some(([, color]) => /^#..0000$/i.test(color)));
   assert.ok(polygons.some(([, color]) => /^#00..00$/i.test(color)));
 });
+
+test("static sprite covers merge solid runs without joining across transparency", () => {
+  const p = structuredClone(starter);
+  const [actor] = p.actors;
+  const visual = { shape: "Image", path, size: [50, 10] };
+  part(actor, "Look").visual = visual;
+  const placement = { position: [0, 0], rotation: [0, 0, 90], scale: 1 };
+  library(p, true)[path] = {
+    name: "Stripes",
+    width: 5,
+    height: 1,
+    pixels: ["ff0000ffff0000ff00000000ff0000ffff0000ff"],
+  };
+  const shapes = [];
+  spriteCover(p)(shapes, visual, placement, undefined, 0);
+  assert.deepEqual(shapes.map((shape) => shape[1]), [-15, 15]);
+  assert.ok(shapes.every((shape) => shape[2] >= 20 && shape[6] === "#ff0000"));
+});

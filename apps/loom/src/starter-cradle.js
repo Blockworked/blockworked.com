@@ -1,31 +1,30 @@
+import parts from "./starter-objects/cradle.json" with { type: "json" };
+import desk from "./starter-objects/desk.json" with { type: "json" };
+import { objects, roundBody } from "./starter-objects.js";
 import { constraint } from "../public/joints.js";
 
-export function cradle(
-  project,
-  { box, sphere, script, key, num, text, op, block, everyFrame, vec, surface },
-) {
+export function cradle(project, { box, script, key, num, text, op, block, everyFrame, vec, surface }) {
+  const model = objects(project, box, { ...parts, ...desk });
   const { world } = project;
   // Keep travel at 3.8 m/s below the 20 mm gap so impacts resolve one pair at a time.
   world.fixed_rate = 240;
   const radius = 0.4;
   const spacing = 2 * radius + 0.02;
-  world.camera = { position: [1.3, 3.1, 8.3], look_at: [0, 1.62, 0], zoom: 1.28 };
+  world.camera = { position: [0.5, 3.8, 8.7], look_at: [0, 1.41, 0], zoom: 1.28 };
   world.background = "#8A513E";
-  Object.assign(world.lighting, { light_direction: [-3, 6, 4], illuminance: 7600, ambient_brightness: 68 });
+  Object.assign(world.lighting, { light_direction: [-3, 6, 4], illuminance: 9400, ambient_brightness: 86 });
   Object.assign(world.lighting.ray_tracing, { enabled: true, bounces: 2, samples: 1 });
-  const ink = "#183234",
-    brass = "#CB8D40",
-    steel = "#E0E7F0";
   for (let i = -2; i <= 2; i++) {
     const name = "Ball " + (i + 3);
     const x = i * spacing;
-    const ball = sphere(name, [x, 0.73, 0], radius, steel, "Dynamic");
-    surface(ball, { metallic: 0.81, roughness: 0.065 });
+    const ball = model("ball", name, [x, 0.73, 0], [0.8, 0.8, 0.8], "#FFFFFF", "Dynamic");
+    surface(ball, { metallic: 0.72, roughness: 0.065 });
     Object.assign(ball.components.find((c) => c.component === "Body").physics, {
       lock_rotation: false,
       friction: 0,
       restitution: 1,
     });
+    roundBody(ball, radius);
     const hinge = constraint("Hinge");
     hinge.constraint.anchor = [0, 2.1, 0];
     hinge.constraint.limit = { enabled: true, min: -65, max: 65 };
@@ -36,8 +35,9 @@ export function cradle(
       script(ball, 200, block("WhenClicked"), pull());
     }
     script(ball, 360, key("space"), block("SetVelocity", vec(0, 0, 0)));
-    // The rod ends inside the polished ball, just below the surface.
-    const link = box("Rod " + (i + 3), [x, 1.95, 0], [0.03, 1.76, 0.03], ink);
+    // Give the base priority over the strings in the gallery triangle budget.
+    if (i === -2) model("base", "Foot", [0, 0.15, 0], [8.2, 0.3, 3.44]);
+    const link = model("link", "Rod " + (i + 3), [x, 1.95, 0], [0.12, 1.76, 2.42]);
     const at = (axis) => op("ActorPosition", text(name), text(axis));
     const middle = (axis, pivot) =>
       op("Add", num(pivot), op("Mul", num(0.88 / 2.1), op("Sub", at(axis), num(pivot))));
@@ -50,19 +50,16 @@ export function cradle(
         block("SetRotation", { axis: "Z", degrees: op("Math", text("Atan"), slope) }),
       ),
     );
-    box("Clamp " + (i + 3), [x, 2.83, 0], [0.12, 0.19, 0.19], brass);
   }
-  box("Cross bar", [0, 2.83, 0], [5.46, 0.145, 0.145], ink);
-  box("Foot", [0, 0.13, -0.3], [5.8, 0.26, 2.3], ink);
-  box("Plinth", [0, 0.27, -0.3], [5.67, 0.06, 2.18], brass);
   for (const sign of [-1, 1]) {
-    box("Post " + sign, [sign * 2.6, 1.57, -0.85], [0.14, 2.69, 0.14], ink);
-    box("Arm " + sign, [sign * 2.6, 2.83, -0.45], [0.16, 0.16, 1.16], brass);
-    box("Collar " + sign, [sign * 2.6, 0.43, -0.85], [0.21, 0.26, 0.21], brass);
+    const z = sign * 1.19;
+    model("beam", "Cross bar " + sign, [0, 2.83, z], [6.37, 0.156, 0.138]);
+    model("left", "Left post " + sign, [-3.531, 1.604, z], [0.693, 2.608, 0.138]);
+    model("right", "Right post " + sign, [3.531, 1.604, z], [0.693, 2.608, 0.138]);
   }
-  box("Desk", [0, -0.2, 1.55], [25, 0.4, 8.5], "#D19052");
-  box("Wall", [0, 3, -3], [22, 8, 0.2], "#8EBEB2");
-  box("Dado", [0, 0.6, -2.83], [22, 1.2, 0.12], "#28555C");
+  model("desk", "Desk", [0, 0, 0], [18, 0.1, 7.6]);
+  box("Wall", [0, 3, -3.9], [22, 8, 0.2], "#A6C3C4");
+  // Off-camera light panels give the steel a distinct reflection.
   for (let i = -1; i <= 1; i++) {
     const window = box("Window " + (i + 2), [-1 + i * 2.2, 3.2, 9], [2.04, 5.2, 0.11], "#FFEDD2");
     surface(window, { emissive: "#FFEDD2", emissive_energy: 3 });

@@ -52,6 +52,19 @@ export function spriteCover(project, plan, resolved) {
     a.components.some((c) => c.visual?.shape === "Image" || c.visual?.tilemap),
   ).length;
   const resolution = Math.floor(Math.sqrt(576 / Math.max(1, count)));
+  // Static sprites share a larger sample budget. Give the backdrop more samples
+  // than small icons, then merge runs of the same color to bound the SVG size.
+  const grids = new Map();
+  let samples = 0;
+  for (const actor of project.actors) {
+    const visual = actor.components.find((c) => c.visual)?.visual;
+    if (visual?.shape !== "Image" || actor.components.some((c) => c.animation)) continue;
+    const { width, height } = images[visual.path];
+    const grid = visual.size.map((n, i) => Math.min(i ? height : width, Math.max(12, Math.ceil(n / 6))));
+    grids.set(visual, grid);
+    samples += grid[0] * grid[1];
+  }
+  const reduction = Math.max(1, Math.sqrt(samples / 16384));
   let planning = true;
   function read(path, offset) {
     const image = images[path];
@@ -88,8 +101,10 @@ export function spriteCover(project, plan, resolved) {
     const rows = map?.sheet_rows ?? sheet?.rows ?? 1;
     const width = item.width / columns,
       height = item.height / rows;
-    const nx = Math.min(width * (map?.width ?? 1), resolution),
-      ny = Math.min(height * (map?.height ?? 1), resolution);
+    const grid = grids.get(visual);
+    const [nx, ny] = grid
+      ? grid.map((n) => Math.max(1, Math.floor(n / reduction)))
+      : [Math.min(width * (map?.width ?? 1), resolution), Math.min(height * (map?.height ?? 1), resolution)];
     const { position, rotation, scale, stretch = [1, 1] } = place;
     const dx = (size[0] * scale * stretch[0]) / nx,
       dy = (size[1] * scale * stretch[1]) / ny;
@@ -98,9 +113,13 @@ export function spriteCover(project, plan, resolved) {
     const angle = (rotation[2] * Math.PI) / 180,
       c = Math.cos(angle),
       s = Math.sin(angle);
-    for (let j = 0; j < ny; j++) {
+    const startIndex = shapes?.length;
+    let stride = 1;
+    const limit = 2048 / Math.max(count, 1) + (nx * ny) / 12;
+    for (let j = 0; j < ny; j += stride) {
+      let previous;
       const row = ((j + 0.5) * (map?.height ?? 1)) / ny;
-      for (let i = 0; i < nx; i++) {
+      for (let i = 0; i < nx; i += stride) {
         const col = ((i + 0.5) * (map?.width ?? 1)) / nx;
         const cell = map ? map.tiles[Math.floor(row) * map.width + Math.floor(col)] : (sheet?.first ?? 0);
         if (cell < 0) continue;
@@ -109,20 +128,48 @@ export function spriteCover(project, plan, resolved) {
         const x = (first % columns) * width + Math.floor((col % 1) * width);
         const start = (y * item.width + x) * 4;
         const pixel = data ? data.getUint32(start) : read(path, start);
-        if ((pixel & 255) < 128) continue;
+        if ((pixel & 255) < 128) {
+          previous = null;
+          continue;
+        }
         const color = "#" + (pixel >>> 8).toString(16).padStart(6, "0");
-        const u = pitchX * (i + 0.5 - nx / 2),
-          v = pitchY * (ny / 2 - j - 0.5);
-        shapes.push([
+        const w = Math.min(stride, nx - i),
+          h = Math.min(stride, ny - j);
+        if (grid && previous?.[6] === color) {
+          previous[0] += (c * pitchX * w) / 2;
+          previous[1] += (s * pitchX * w) / 2;
+          previous[2] += Math.abs(dx) * w;
+          continue;
+        }
+        const u = pitchX * (i + w / 2 - nx / 2),
+          v = pitchY * (ny / 2 - j - h / 2);
+        previous = [
           position[0] + c * u - s * v,
           position[1] + s * u + c * v,
-          Math.abs(dx),
-          Math.abs(dy),
+          Math.abs(dx) * w,
+          Math.abs(dy) * h,
           rotation[2],
           "Rect",
           color,
           layer,
-        ]);
+        ];
+        shapes.push(previous);
+      }
+      // Reuse a subset of the planned samples for noisy images.
+      if (grid && shapes && shapes.length - startIndex > limit) {
+        shapes.length = startIndex;
+        stride *= 2;
+        j = -stride;
+      }
+    }
+    // A small overlap closes SVG antialiasing gaps at card size.
+    if (grid && shapes) {
+      for (let i = startIndex; i < shapes.length; i++) {
+        const row = shapes[i];
+        for (let j = 0; j < 4; j++) {
+          if (j >= 2) row[j] += Math.min(2, row[j] / 3);
+          row[j] = Math.round(row[j] * 100) / 100;
+        }
       }
     }
   }

@@ -1,18 +1,21 @@
+import parts from "./starter-objects/hockey.json" with { type: "json" };
+import { objects } from "./starter-objects.js";
+
 // Strike near an end of the paddle to bank the puck off a side rail.
 export function hockey(
   project,
   { box, sphere, script, key, say, num, text, op, block, when, everyFrame, vec, surface },
 ) {
+  const model = objects(project, box, parts);
   const { world } = project;
-  world.camera = { position: [0, 10, 8.9], look_at: [0, 0, 0.46], zoom: 1.04 };
-  world.background = "#11172B";
+  world.camera = { position: [0, 12.8, 9.8], look_at: [0, 0, 1.05], zoom: 1.01 };
+  world.background = "#38383D";
   Object.assign(world.lighting, { light_direction: [-2, 6, 9], illuminance: 6400, ambient_brightness: 70 });
   Object.assign(world.lighting.ray_tracing, { enabled: true, bounces: 1, samples: 1 });
   Object.assign(world.post, { bloom_enabled: true, bloom_intensity: 0.35, vignette_strength: 0.18 });
-  const blue = "#36CFFF",
-    orange = "#FF5A23",
-    white = "#FFF7CC",
-    dark = "#1D2745";
+  const blue = "#6794D9",
+    orange = "#FF7E44",
+    white = "#FFFFFF";
   const light = (actor, emissive, emissive_energy) =>
     surface(actor, { emissive, emissive_energy, roughness: 0.25 });
   const variable = (name) => ({ kind: "Var", name });
@@ -22,9 +25,15 @@ export function hockey(
   const z = (name) => op("ActorPosition", text(name), text("Z"));
   const equals = (name, n) => op("Eq", variable(name), num(n));
   const ready = () => op("And", equals("speed", 0), equals("drift", 0));
-  const serve = [0, 0.32, 0];
-  const puck = sphere("Puck", serve, 0.32, white);
-  light(puck, white, 1.8);
+  const serve = [0, 0.11, 0];
+  const puck = model("puck", "Puck", serve, [0.64, 0.22, 0.64]);
+  light(puck, white, 1.2);
+  const ice = model("ice", "Ice", [0, 0, 0], [11.2, 0.1, 7]);
+  surface(ice, { metallic: 0.53, roughness: 0.17 });
+  model("front", "Front rail", [0, 0, 4.061], [14, 0.8, 1.678]);
+  model("back", "Back rail", [0, 0, -4.061], [14, 0.8, 1.678]);
+  model("left", "Blue end", [-6.161, 0, 0.205], [1.678, 0.8, 9.39]);
+  model("right", "Orange end", [6.161, 0, 0], [1.678, 0.8, 9.8]);
   for (const name of ["blue", "orange", "speed", "drift"]) project.globals.push({ name, value: num(0) });
   script(
     puck,
@@ -58,8 +67,8 @@ export function hockey(
     const player = sign < 0;
     const name = player ? "Blue paddle" : "Orange paddle";
     const color = player ? blue : orange;
-    const bat = box(name, [sign * 5, 0.33, 0], [0.42, 0.66, 2.06], color);
-    light(bat, color, 1.5);
+    const bat = model("mallet", name, [sign * 5, 0.33, 0], [0.42, 0.66, 2.06], color);
+    light(bat, color, 0.58);
     const step = (dir) => {
       const cmp = dir === 1 ? "Lt" : "Gt";
       const active = player
@@ -97,12 +106,10 @@ export function hockey(
       ),
     );
     for (let n = 1; n <= 3; n++) {
-      const lamp = box(
-        name + " score " + n,
-        [sign * (1.1 + n * 0.85), 0.31, -3.82],
-        [0.63, 0.09, 0.32],
-        player ? blue : orange,
-      );
+      const x = sign * (1.1 + n * 0.92);
+      model("puck", name + " socket " + n, [x, 0.47, -4.2], [0.76, 0.14, 0.76], color);
+      // Both players can change the glow of a light dome at runtime.
+      const lamp = sphere(name + " score " + n, [x, 0.54, -4.2], 0.295, color);
       light(lamp, color, 0);
       script(
         lamp,
@@ -114,20 +121,5 @@ export function hockey(
         ),
       );
     }
-    box(name + " end", [sign * 5.98, 0.04, 0], [0.36, 0.36, 7.2], dark);
-    for (const edge of [-1, 1]) {
-      light(
-        box(name + " post " + edge, [sign * 5.99, 0.47, edge * 2.58], [0.2, 0.6, 1.95], color),
-        color,
-        1.6,
-      );
-      light(box(name + " rail " + edge, [sign * 2.95, 0.26, edge * 3.56], [5.8, 0.14, 0.1], color), color, 1);
-    }
   }
-  const ice = box("Ice", [0, -0.12, 0], [11.8, 0.24, 7.15], "#89A4CA");
-  surface(ice, { metallic: 0.93, roughness: 0.08 });
-  box("Case", [0, -0.43, 0], [12.55, 0.55, 8.12], dark);
-  for (const sign of [-1, 1]) box("Bank " + sign, [0, 0.055, sign * 3.8], [12.36, 0.42, 0.5], "#394561");
-  for (let i = -5; i <= 5; i++)
-    box("Halfway " + (i + 6), [0, 0.005, i * 0.62], [0.046, 0.01, 0.32], "#A4C5E5");
 }

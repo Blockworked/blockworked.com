@@ -1,9 +1,9 @@
 import { colliderComponent, convertBody } from "./body-data.js";
-import { positionPrecision, unpack } from "./model-data.js";
+import { library, positionPrecision, unpack } from "./model-data.js";
 
 const encode = (text) => new TextEncoder().encode(text);
 
-// The fan and chicken run use Studio's embedded static meshes. The player reads glTF.
+// The player reads glTF instead of Studio mesh records.
 function modelFile(mesh, tint) {
   const positions = Float32Array.from(unpack(mesh.positions, Int16Array), (v) => v / positionPrecision);
   const indices = unpack(mesh.indices, Uint16Array);
@@ -67,7 +67,7 @@ function modelFile(mesh, tint) {
   );
 }
 
-// Henhouse has a flat five-cell base. Give the raised voxels their own collision shapes.
+// Keep the legacy five-cell voxel base and its raised collision shapes.
 function yardColliders(actor, visual, { side, edits }) {
   actor.components = actor.components.filter((c) => c.component !== "Body");
   const cell = visual.scale.map((v) => v / side);
@@ -85,6 +85,27 @@ function yardColliders(actor, visual, { side, edits }) {
     while (raised.delete([x + width, y, z].join())) width++;
     box([x, y, z], [width, 1, 1]);
   }
+}
+
+// The player bakes glTF colors at load time. Keep color blocks live on solid
+// balls whose mesh and explicit collider describe the same sphere.
+function tintableBall(actor, visual, mesh) {
+  const shape = actor.components.find((c) => c.collider)?.collider.geometry.shape;
+  if (shape?.kind !== "Sphere" || !visual.scale.every((n) => n === shape.radius * 2)) return false;
+  if (
+    mesh.texture ||
+    mesh.clips.length ||
+    !actor.strands.some((s) => s.instructions.some((i) => i.kind.type === "SetColor"))
+  )
+    return false;
+  const colors = unpack(mesh.colors, Uint8Array);
+  if (!colors.every((c, i) => c === colors[i % 3])) return false;
+  const points = unpack(mesh.positions, Int16Array);
+  for (let i = 0; i < points.length; i += 3) {
+    const r = Math.hypot(points[i], points[i + 1], points[i + 2]) / positionPrecision;
+    if (Math.abs(r - 0.5) > 0.01) return false;
+  }
+  return true;
 }
 
 // Only the built-in, single-scene examples use this path. Keep the editable source intact.
@@ -130,19 +151,45 @@ export async function exampleBuild(source, player, world = {}) {
       processors: [{ processor: "Normalize" }],
     });
   }
+  const images = library(project);
+  const written = new Set();
   for (const actor of project.actors) {
     const joint = actor.components.find((c) => c.component === "Constraint");
-    if (joint) {
+    if (joint && actor.components.some((c) => c.component === "Body")) {
       convertBody(actor, true);
       // The fastest fan setting is two turns per second.
       if (joint.constraint.motor.mode === "Velocity")
         actor.components.find((c) => c.rigidbody).rigidbody.max_angular_velocity = 4 * Math.PI;
     }
     const visual = actor.components.find((c) => c.component === "Look")?.visual;
+    if (visual?.shape === "Image") {
+      const id = visual.path;
+      visual.path = "assets/" + id + ".png";
+      if (!written.has(id)) {
+        const { encode: png } = await import("./image-png.js");
+        const { width, height, pixels } = images[id];
+        field(encode("game/" + visual.path));
+        field(png({ width, height, data: unpack(pixels, Uint8Array), channels: 4 }));
+        written.add(id);
+      }
+      continue;
+    }
     if (visual?.shape !== "Model") continue;
     const mesh = project.plugin_resources[0].payload[visual.path];
+    if (tintableBall(actor, visual, mesh)) {
+      actor.components.find((c) => c.component === "Look").visual = {
+        shape: "Sphere",
+        radius: visual.scale[0] / 2,
+        color: visual.tint,
+      };
+      continue;
+    }
     if (mesh.voxel) yardColliders(actor, visual, mesh.voxel);
-    visual.path = "assets/" + visual.path + ".gltf";
+    // A shared mesh can have multiple tints. Write each file just once.
+    const tint = visual.tint === "#FFFFFF" ? "" : "-" + visual.tint.slice(1);
+    visual.path = "assets/" + visual.path + tint + ".gltf";
+    if (written.has(visual.path)) continue;
+    written.add(visual.path);
     field(encode("game/" + visual.path));
     field(modelFile(mesh, visual.tint));
   }

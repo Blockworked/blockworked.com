@@ -1,12 +1,10 @@
+import { starterModels } from "./starter-models.js";
+import art from "./crossing.json" with { type: "json" };
 import { defaults } from "../public/surface-defaults.js";
 
-// The crosswalk takes one key press per tile. All car parts follow their
-// chassis using ordinary actor position reporters, including after a wrap.
-export function crossing(
-  p,
-  { box, sphere, script, key, num, text, op, block, when, everyFrame, vec, say, surface },
-) {
-  p.world.camera = { position: [4.4, 12, 11.5], look_at: [0, 0.1, 0.35], zoom: 1 };
+// Each key press moves the player one tile.
+export function crossing(p, { box, script, key, num, text, op, block, when, everyFrame, vec, say, surface }) {
+  p.world.camera = { position: [2.7, 12.5, 11.9], look_at: [0, 0.1, 0.35], zoom: 1 };
   p.world.background = "#A7D4E8";
   Object.assign(p.world.lighting, {
     light_direction: [-5, 12, 4],
@@ -16,21 +14,12 @@ export function crossing(
   const pos = (axis) => op("MyPosition", text(axis));
   const step = (axis, amount) => block("ChangePosition", { axis, by: num(amount) });
   const reset = () => block("GoTo", vec(0, 0.4, 4));
-  const runner = sphere("Player", [0, 0.4, 4], 0.39, "#9C552A");
-  surface(runner, { roughness: 0.35 });
-  runner.components[0].placement.stretch = [1, 0.78, 1.04];
-  function follow(name, dx, y, dz, size, color) {
-    const part = box(name, [dx, y, 4 + dz], size, color);
-    const track = (axis, d) => op("Add", op("ActorPosition", text("Player"), text(axis)), num(d));
-    script(part, 36, ...everyFrame(block("GoTo", { x: track("X", dx), y: num(y), z: track("Z", dz) })));
-  }
-  follow("Shell rim", 0, 0.24, 0, [0.76, 0.12, 0.78], "#FFE0A1");
-  follow("Head", 0, 0.38, -0.46, [0.48, 0.39, 0.37], "#50B567");
-  for (const side of [-1, 1]) {
-    follow("Eye " + side, side * 0.135, 0.59, -0.53, [0.084, 0.06, 0.09], "#182838");
-    for (const end of [-1, 1])
-      follow("Foot " + side + " " + end, side * 0.32, 0.11, end * 0.28, [0.24, 0.19, 0.27], "#298447");
-  }
+  const model = starterModels(p, box, art, {
+    cliff_block_rock: -2,
+    "road-straight": -1,
+    "road-crossing": -1,
+  });
+  const runner = model("Player", "animal-bunny", [0, 0.4, 4], [0.61, 0.8, 0.76], [0, -120, 0]);
   runner.variables.push({ name: "night", value: num(0) });
   function time(dark) {
     return [
@@ -78,63 +67,61 @@ export function crossing(
     ),
   );
   // Two one-way streets with a safe median.
-  box("Verge", [0, -0.48, 0], [13, 0.66, 10], "#378D62");
+  model("Verge", "cliff_block_rock", [0, -0.43, 0], [16.5, 0.7, 9.8]);
   for (const z of [-4, 0, 4]) {
-    box("Crosswalk " + z, [0, -0.085, z], [13, 0.18, 1.36], "#92CE68");
-    for (const x of [-5.7, 5.7]) {
-      box("Trunk " + x + " " + z, [x, 0.48, z], [0.28, 1, 0.28], "#80513A");
-      box("Leaves " + x + " " + z, [x, 1.32, z], [1.03, 1.3, 1.03], z ? "#26805B" : "#307953");
-      box("Crown " + x + " " + z, [x, 2, z], [0.65, 0.55, 0.65], "#53A550");
-    }
+    model("Crosswalk " + z, "cliff_block_rock", [0, -0.04, z * 1.0375], [16.5, 0.08, z ? 1.5 : 1.2]);
+    for (const x of [-6.75, 6.75]) model("Oak " + x + " " + z, "tree_oak", [x, 1.16, z], [1.32, 2.32, 1.48]);
   }
-  for (const z of [-2, 2]) {
-    box("Asphalt " + z, [0, -0.1, z], [13, 0.16, 2.7], "#40495A");
-    for (let x = -6; x <= 6; x += 1.5)
-      box("Stripe " + x + " " + z, [x, 0.002, z], [0.72, 0.022, 0.065], "#FFF7D9");
-    for (const side of [-1, 1])
-      box("Curb " + side + " " + z, [0, 0.045, z + side * 1.36], [13, 0.1, 0.12], "#E7DDC6");
-  }
-  for (const x of [-4.6, 4.6]) {
-    box("Post " + x, [x, 0.8, -4], [0.1, 1.6, 0.1], "#F6F4DE");
-    box("Flag " + x, [x + 0.34, 1.42, -4], [0.65, 0.43, 0.08], "#F75836");
-  }
-  for (const [i, x, z, speed, color] of [
-    [1, -3.8, 2.5, 0.04, "#FF573B"],
-    [2, 1.8, 1.5, -0.053, "#F5BE2C"],
-    [3, -1, -1.5, -0.065, "#469BED"],
-    [4, 3.6, -2.5, 0.048, "#FE7753"],
+  for (const z of [-2, 2])
+    for (let tile = -2; tile <= 2; tile++)
+      model(
+        "Road " + tile + " " + z,
+        tile ? "road-straight" : "road-crossing",
+        [tile * 3.3, 0, z],
+        [3.3, 0.08, 2.8],
+      );
+  for (const x of [-4.55, 4.55]) model("Flag " + x, "flagRed", [x, 0.88, -4], [0.5, 1.76, 0.07]);
+  for (const [i, x, z, speed, asset, height, lampY] of [
+    [1, -3.8, 2.5, 0.04, "sedan", 0.8, 0.4],
+    [2, 1.8, 1.5, -0.053, "taxi", 0.92, 0.46],
+    [3, -1, -1.5, -0.065, "van", 0.85, 0.42],
+    [4, 3.6, -2.5, 0.048, "suv", 0.81, 0.4],
   ]) {
     const id = "Car " + i;
-    const car = box(id, [x, 0.34, z], [1.76, 0.45, 0.84], color);
     const dir = Math.sign(speed);
+    const car = model(id, asset, [x, height / 2, z], [0.84, height, 1.76], [0, 90 * dir, 0]);
     script(
       car,
       40,
       ...everyFrame(
         step("X", speed),
-        when(op(dir > 0 ? "Gt" : "Lt", pos("X"), num(dir * 7.3)), block("GoTo", vec(-dir * 7.3, 0.34, z))),
+        when(
+          op(dir > 0 ? "Gt" : "Lt", pos("X"), num(dir * 7.3)),
+          block("GoTo", vec(-dir * 7.3, height / 2, z)),
+        ),
       ),
     );
-    function trim(label, dx, y, dz, size, tint) {
-      const part = box(id + " " + label, [x + dx, y, z + dz], size, tint);
+    for (const side of [-1, 1]) {
+      const dx = 0.85 * dir;
+      const lane = z + side * 0.24;
+      const headlight = model(
+        id + " lights " + side,
+        "lens",
+        [x + dx, lampY, lane],
+        [0.14, 0.1, 0.04],
+        [-90, -72 * dir, 0],
+      );
       script(
-        part,
+        headlight,
         40,
         ...everyFrame(
           block("GoTo", {
             x: op("Add", op("ActorPosition", text(id), text("X")), num(dx)),
-            y: num(y),
-            z: num(z + dz),
+            y: num(lampY),
+            z: num(lane),
           }),
         ),
       );
-      return part;
-    }
-    trim("windows", -0.1 * dir, 0.68, 0, [0.96, 0.32, 0.72], "#202F45");
-    trim("roof", -0.1 * dir, 0.88, 0, [0.95, 0.1, 0.74], color);
-    for (const side of [-1, 1]) {
-      const headlight = trim("lights " + side, 0.9 * dir, 0.38, side * 0.25, [0.18, 0.12, 0.06], "#FFF3A5");
-      headlight.components[0].placement.rotation = [-90, -72 * dir, 0];
       const lamp = structuredClone(defaults.Light);
       Object.assign(lamp.light, {
         kind: "Spot",
@@ -154,8 +141,6 @@ export function crossing(
           block("SetLightIntensity", { intensity: num(190 * i) }),
           block("SetEmissiveStrength", { strength: num(8 * i) }),
         );
-      for (const axle of [-0.54, 0.54])
-        trim("wheel " + side + " " + axle, axle, 0.18, side * 0.412, [0.33, 0.34, 0.1], "#20262E");
     }
     script(
       runner,
