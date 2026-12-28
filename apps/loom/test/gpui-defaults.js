@@ -1,4 +1,5 @@
 export function addGpuiDefaults(world) {
+  world.soundscape.reverb_buses = ["Sfx"];
   Object.assign(world.lighting2d, { bounce: 0, bounce_color: "#B4B4B4", bounce_cell: 8 });
   Object.assign(world.clouds, {
     blockiness: 0,

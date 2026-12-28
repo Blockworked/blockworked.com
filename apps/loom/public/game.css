@@ -73,23 +73,6 @@
 }
 .game-stage canvas:active { cursor: grabbing; }
 .game-stage canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.game-bubbles { position: absolute; inset: 0; pointer-events: none; }
-.game-bubbles span {
-  position: absolute;
-  transform: translate(-50%, calc(-100% - 10px));
-  width: max-content;
-  max-width: min(280px, 90%);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  max-height: 65%;
-  overflow: hidden;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel);
-  color: var(--text);
-  font-size: 15px;
-}
 .game-error {
   position: absolute;
   inset: auto 12px 12px;
@@ -248,3 +231,17 @@
   overflow-y: auto;
 }
 .palette-swatches button:hover { outline: 2px solid var(--text); outline-offset: -2px; }
+
+.draft-player {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  background: black;
+}
+.draft-player iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}

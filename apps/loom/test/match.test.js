@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+
 import test from "node:test";
-import { gunzipSync } from "node:zlib";
+
 import { buildExample } from "../src/examples.js";
 import { createMatch, matchView, stepMatch, TICK_MS } from "../src/match.js";
 import starter from "../src/starter.json" with { type: "json" };
@@ -96,40 +96,3 @@ test("a held kick plays one shot, a fifth result ends the round, and replay is i
 
 // The online host runs no uploaded code. Compare the trusted starter's
 // actual block logic with the server on each side of the catch boundary.
-const bundle = new URL("../public/blockloom_web.bin", import.meta.url);
-test(
-  "online catches agree with the solo Wasm VM at the edge of the glove",
-  { skip: !existsSync(bundle) && "Build the browser editor to compare the solo game" },
-  async (t) => {
-    const { default: init, Preview } = await import("../public/blockloom_web.js");
-    globalThis.document = { getElementById: () => null };
-    try {
-      await init({ module_or_path: gunzipSync(readFileSync(bundle)) });
-    } finally {
-      delete globalThis.document;
-    }
-    for (const offset of [73, 74]) {
-      const match = createMatch();
-      match.keeperX = match.aimX + offset;
-      stepMatch(match, { kick: true });
-      advance(match, 24);
-
-      const project = buildExample("penalty-kicks", starter);
-      const keeper = project.actors.find((actor) => actor.name === "Keeper");
-      keeper.strands = []; // Hold the keeper in the same spot for both shots.
-      keeper.components.find((c) => c.component === "Place").placement.position[0] = match.keeperX;
-      const vm = new Preview(JSON.stringify(project));
-      t.after(() => vm.free());
-      vm.step(1 / 60, '["Space"]');
-      let frame;
-      for (let i = 0; i < 48; i++) frame = vm.step(1 / 60, "[]");
-      const actors = JSON.parse(frame);
-      const ball = actors.find((actor) => actor.name === "Ball");
-      const lamp = actors.find((actor) => actor.name === "Shot 1");
-      const position = ball.components.find((c) => c.component === "Place").placement.position;
-      assert.deepEqual(position, [match.ballX, match.ballY, 0]);
-      const color = lamp.components.find((c) => c.component === "Look").visual.color;
-      assert.equal(color, match.phase === "save" ? "#FF6659" : "#73F8A0");
-    }
-  },
-);

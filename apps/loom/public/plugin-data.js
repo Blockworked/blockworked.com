@@ -1,6 +1,4 @@
-// The plugins Loom's player links into itself (Blockloom's blockloom-gpui/web/src/hosted.rs).
-// A game carries only their records, blocks and the files their records read;
-// their code is the player's own.
+// Validate portable plugin records when opening an editable project.
 const voxel = {
   blocks: {
     statement:
@@ -18,7 +16,7 @@ const voxel = {
 export const linkedPlugins = { "com.blockworked.voxel": voxel };
 
 const words = (s) => s.split(" ");
-const unsupported = "Unsupported plugin: Loom's player runs only the voxel plugin's blocks and settings";
+const unsupported = "Unsupported plugin: open the project in Blockloom desktop";
 function check(ok, message = unsupported) {
   if (!ok) throw new Error(message);
 }
@@ -53,34 +51,4 @@ export function pluginRecord(record, library) {
     check(typeof file === "string" && /^asset-[a-f0-9]{32}$/.test(file) && Object.hasOwn(library, file));
   }
   check(record.payload.gpu_meshing !== true, "Loom builds voxel meshes on the CPU: turn off GPU meshing");
-}
-
-// The mesh changes a linked plugin made, from the player's JSON, as typed
-// arrays the 3D renderer draws. Fills `buffers` for a worker to transfer.
-export function meshOps(json, buffers = []) {
-  if (!json) return [];
-  const typed = (Kind, values) => {
-    const array = Kind.from(values);
-    buffers.push(array.buffer);
-    return array;
-  };
-  return JSON.parse(json).map((op) => {
-    const key = op.plugin + "/" + (op.mesh?.name ?? op.name);
-    if (op.op === "put") {
-      const m = op.mesh;
-      return {
-        op: "put",
-        key,
-        positions: typed(Float32Array, m.positions),
-        normals: typed(Float32Array, m.normals),
-        colors: typed(Float32Array, m.colors),
-        indices: typed(Uint32Array, m.indices),
-        origin: m.origin,
-        emission: m.emission,
-        roughness: m.roughness,
-      };
-    }
-    if (op.op === "visibility") return { op: "visibility", key, visible: op.visible };
-    return op.op === "remove" ? { op: "remove", key } : { op: "clear" };
-  });
 }

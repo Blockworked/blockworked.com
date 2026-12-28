@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
-import { exampleBuild } from "../public/example-build.js";
+import { projectBuild } from "../public/project-build.js";
 import { buildExample, examples } from "../src/examples.js";
 import { validateBuild } from "../src/hosted-build.js";
 import starter from "../src/starter.json" with { type: "json" };
@@ -12,7 +12,7 @@ test("starter packs keep source projects editable and contain only game data", a
   for (const { id } of examples) {
     const source = buildExample(id, starter);
     const before = structuredClone(source);
-    const { data, build } = await exampleBuild(source, player, id);
+    const { data, build } = await projectBuild(source, player, id);
     assert.deepEqual(source, before);
     validateBuild(build, (_, error) => assert.fail(error));
     assert.equal(build.player, player);
@@ -48,7 +48,7 @@ test("starter packs keep source projects editable and contain only game data", a
       const visual = actor.components.find((c) => c.component === "Look")?.visual;
       if (visual?.shape === "Model") {
         const path = "game/" + visual.path;
-        assert.match(path, /^game\/assets\/mesh-[a-f0-9]+\.gltf$/);
+        assert.match(path, /^game\/assets\/mesh-[a-f0-9]{32}(?:-[a-fA-F0-9]{6})?\.gltf$/);
         assert.equal(files.get(path).asset.version, "2.0");
         files.delete(path);
       }

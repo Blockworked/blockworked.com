@@ -1,5 +1,5 @@
 import { reference } from "./media.js";
-import { library, pack, unpack } from "./model-data.js";
+import { pack, unpack } from "./model-data.js";
 import { prefabScenes } from "./prefab.js";
 
 // The decoder only sees files the author picks. Shared projects carry mono PCM.
@@ -129,13 +129,6 @@ function makeBuffer(context, item) {
   return buffer;
 }
 
-function pcmBuffer(context, samples) {
-  const buffer = context.createBuffer(1, samples.length, rate);
-  const channel = buffer.getChannelData(0);
-  for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
-  return { samples, buffer };
-}
-
 export function soundPreview(button) {
   let context, current;
   function stop() {
@@ -175,94 +168,24 @@ export function soundPreview(button) {
   };
 }
 
-function parseState(json) {
-  if (typeof json !== "string" || json.length > 16384) throw Error("Invalid audio frame.");
-  const state = JSON.parse(json);
-  if (!Array.isArray(state) || state.length > 32) throw Error("Invalid audio frame.");
-  for (const row of state) {
-    if (!Array.isArray(row) || row.length !== 6) throw Error("Invalid voice.");
-    const [id, name, gain, pitch, loop, pan] = row;
-    if (
-      !Number.isInteger(id) ||
-      typeof name !== "string" ||
-      name.length > 64 ||
-      !Number.isFinite(gain) ||
-      gain < 0 ||
-      gain > 8 ||
-      !Number.isFinite(pitch) ||
-      pitch < 0.125 ||
-      pitch > 4 ||
-      typeof loop !== "boolean" ||
-      !Number.isFinite(pan) ||
-      Math.abs(pan) > 1
-    )
-      throw Error("Invalid voice.");
-  }
-  return state;
-}
-
-// A snapshot can start only sounds in this project. No URLs or audio bytes cross the port.
-export function gameAudio(project) {
-  const assets = new Map(
-    Object.values(library(project))
-      .filter((v) => v.audio)
-      .map((v) => [v.name, v]),
-  );
-  const active = new Map(),
-    buffers = new Map();
-  let context,
-    output,
-    disabled = false;
-  function destroy() {
-    active.clear();
-    buffers.clear();
-    context?.close().catch(() => {});
-    context = null;
-    disabled = true;
-  }
-  // Blockloom's built-in thunder: its voices have an empty name, and the
-  // worker sends its samples once, before the first frame that plays it.
-  let thunder;
-  function sync(json, thunderSamples) {
-    if (thunderSamples) thunder = thunderSamples;
-    if (json == null || disabled) return;
-    const state = parseState(json);
-    const keep = new Set(state.map(([id]) => id));
-    for (const [id, voice] of active) {
-      if (keep.has(id)) continue;
-      voice.node.stop();
-      voice.pan.disconnect();
-      active.delete(id);
-    }
-    for (const [id, name, gain, pitch, loop, pan] of state) {
-      if (name === "" ? !thunder : !assets.has(name)) continue;
-      if (!context) {
-        try {
-          context = new AudioContext();
-          output = context.createDynamicsCompressor();
-          output.connect(context.destination);
-        } catch {
-          return destroy();
-        }
-      }
-      let voice = active.get(id);
-      const fresh = !voice;
-      if (fresh) {
-        if (name === "") {
-          if (buffers.get("")?.samples !== thunder) buffers.set("", pcmBuffer(context, thunder));
-        } else if (!buffers.has(name)) buffers.set(name, makeBuffer(context, assets.get(name)));
-        const node = context.createBufferSource();
-        voice = { node, gain: context.createGain(), pan: context.createStereoPanner() };
-        node.buffer = name === "" ? buffers.get("").buffer : buffers.get(name);
-        node.loop = loop;
-        node.connect(voice.gain).connect(voice.pan).connect(output);
-        active.set(id, voice);
-      }
-      if (voice.gain.gain.value !== Math.fround(gain)) voice.gain.gain.value = gain;
-      if (voice.node.playbackRate.value !== Math.fround(pitch)) voice.node.playbackRate.value = pitch;
-      if (voice.pan.pan.value !== Math.fround(pan)) voice.pan.pan.value = pan;
-      if (fresh) voice.node.start();
-    }
-  }
-  return { sync, destroy };
+// Studio stores 16-bit mono PCM at a fixed sample rate.
+export function waveFile(item) {
+  const pcm = unpack(item.audio, Uint8Array);
+  const bytes = new Uint8Array(44 + pcm.length);
+  const header = new DataView(bytes.buffer);
+  const text = (at, value) => bytes.set(new TextEncoder().encode(value), at);
+  text(0, "RIFF");
+  header.setUint32(4, bytes.length - 8, true);
+  text(8, "WAVEfmt ");
+  header.setUint32(16, 16, true);
+  header.setUint16(20, 1, true);
+  header.setUint16(22, 1, true);
+  header.setUint32(24, rate, true);
+  header.setUint32(28, rate * 2, true);
+  header.setUint16(32, 2, true);
+  header.setUint16(34, 16, true);
+  text(36, "data");
+  header.setUint32(40, pcm.length, true);
+  bytes.set(pcm, 44);
+  return bytes;
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Batch, flashed } from "../public/gpu.js";
-import { lightningFlash } from "../public/player.js";
+
 import starter from "../src/starter.json" with { type: "json" };
 import { validateProject } from "../src/validate.js";
 
@@ -44,20 +44,6 @@ test("a lightning flash washes the 2D background towards its color in linear lig
     600,
   );
   assert.deepEqual(batch.background, [0, 0, 0]);
-});
-
-test("the player takes only a well-formed lightning flash", () => {
-  assert.deepEqual(lightningFlash('[0.5,6,"#D8E4FF"]'), [0.5, 6, "#D8E4FF"]);
-  assert.equal(lightningFlash('[0,6,"#D8E4FF"]'), null);
-  for (const bad of [
-    '[1.5,6,"#D8E4FF"]',
-    '[1,-1,"#D8E4FF"]',
-    '[1,6,"red"]',
-    "[1,6]",
-    "{}",
-    7,
-  ])
-    assert.equal(lightningFlash(bad), undefined, String(bad));
 });
 
 function stormy(mode = "TwoD") {

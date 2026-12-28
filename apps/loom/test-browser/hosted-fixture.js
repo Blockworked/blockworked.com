@@ -5,19 +5,33 @@ import { randomUUID } from "node:crypto";
 import { local } from "../scripts/local.js";
 import { engineFiles } from "../scripts/stage-engine.mjs";
 
+// Set LOOM_SOFTWARE_GPU where headless Chromium leaves a WebGPU canvas blank.
 export const gpuOptions = {
   executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
   ignoreDefaultArgs: ["--enable-unsafe-swiftshader"],
-  args: ["--enable-gpu", "--enable-features=Vulkan", "--use-angle=vulkan"],
+  args: process.env.LOOM_SOFTWARE_GPU
+    ? [
+        "--enable-unsafe-webgpu",
+        "--enable-features=Vulkan",
+        "--use-vulkan=swiftshader",
+        "--use-webgpu-adapter=swiftshader",
+        "--use-angle=swiftshader",
+      ]
+    : ["--enable-gpu", "--enable-features=Vulkan", "--use-angle=vulkan"],
 };
 
-export async function hostedSite(t, build) {
-  const { origin, sessions, mf, close } = await local();
-  t.after(close);
+export async function stageEngine(mf, build) {
   const bucket = await mf.getR2Bucket("PROJECTS", "loom");
   for (const [key, data] of engineFiles(build)) await bucket.put(key, data);
   const { player } = JSON.parse(readFileSync(join(build, "scenes.json")));
   await bucket.put("engines/current.json", JSON.stringify(player));
+  return bucket;
+}
+
+export async function hostedSite(t, build) {
+  const { origin, sessions, mf, close } = await local();
+  t.after(close);
+  const bucket = await stageEngine(mf, build);
   const cookie = "session=" + sessions.creator;
   const { csrf } = await (await fetch(origin + "/api/session", { headers: { cookie } })).json();
   async function upload(path, body, method = "POST") {

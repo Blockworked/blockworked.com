@@ -29,6 +29,13 @@ export function writeDraft(saved, action, limit) {
   if (isStudio()) window.parent.loomWorkspace.writeEditor(saved, action, limit);
   else localStorage.setItem("blockloom.draft.v1", saved);
 }
+export function openInspector(section) {
+  // Let the GPUI click finish before updating the iframe layout.
+  if (isStudio()) queueMicrotask(() => window.parent.loomWorkspace.inspect(section));
+}
+export function revealAsset(id) {
+  if (isStudio()) queueMicrotask(() => window.parent.loomWorkspace.revealAsset(id));
+}
 export function openGame() {
   location.assign("/studio?view=game");
 }

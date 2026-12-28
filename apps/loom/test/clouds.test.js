@@ -6,7 +6,7 @@ import { cloudLayer, paintedClouds, pruneClouds, side, writeCloud } from "../pub
 import { coverage, flowMap } from "../public/cloud-image.js";
 import { library } from "../public/model-data.js";
 import { reimport } from "../public/asset-folders.js";
-import { playbackScenes } from "../public/playback.js";
+
 import { start3D } from "../public/scene.js";
 import { validateProject } from "../src/validate.js";
 import starter from "../src/starter.json" with { type: "json" };
@@ -114,30 +114,6 @@ test(
     wasm.paint_cloud(bytes, brush("Eraser"), -1, -1, 0, 0);
     assert.equal(bytes[0], 0);
     assert.throws(() => wasm.paint_cloud(bytes, brush("Cloud"), 0, 0, 1e20, 0));
-    const p = sample();
-    const num = (value) => ({ kind: "Number", value });
-    const action = { type: "SetCloudLayer", layer: num(2), property: "Coverage", value: num(3) };
-    p.actors[0].strands = [
-      {
-        id: "script",
-        x: 0,
-        y: 0,
-        instructions: [
-          { id: "a", kind: { type: "WhenStarted" } },
-          { id: "b", kind: action },
-        ],
-      },
-    ];
-    p.world.cloud_layers.push(cloudLayer(1));
-    writeCloud(p, p.world.cloud_layers[0], bytes);
-    validate(p);
-    const vm = new wasm.Preview(JSON.stringify(p));
-    t.after(() => vm.free());
-    const scene = playbackScenes(p);
-    scene.actors(0, vm.step(1 / 60, "[]"), vm.environment());
-    assert.equal(p.world.cloud_layers[1].coverage, 0.5);
-    assert.equal(scene.scenes[0].world.cloud_layers[0].coverage, 0.5);
-    assert.equal(scene.scenes[0].world.cloud_layers[1].coverage, 1);
   },
 );
 

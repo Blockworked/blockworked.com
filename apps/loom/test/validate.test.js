@@ -1,9 +1,9 @@
 import { addGpuiDefaults } from "./gpui-defaults.js";
 import { start3D } from "../public/scene.js";
 import { strict as assert } from "node:assert";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-import { gunzipSync } from "node:zlib";
+
 import { MAX_PROJECT_BYTES, validateProject } from "../src/validate.js";
 import starter from "../src/starter.json" with { type: "json" };
 
@@ -206,32 +206,6 @@ test("Interface screens in the tree format survive saving and sharing", () => {
     assert.equal(JSON.stringify(project), before);
   }
 });
-
-const bundle = new URL("../public/blockloom_web.bin", import.meta.url);
-test(
-  "the browser's Rust Project decoder accepts Interface and Inspector edits",
-  {
-    skip: !existsSync(bundle) && "Build the browser editor to test the Rust decoder",
-  },
-  async () => {
-    const project = interfaceDraft();
-    validateProject(project, publish);
-    const { default: init, Preview } = await import("../public/blockloom_web.js");
-    globalThis.document = { getElementById: () => null };
-    try {
-      await init({ module_or_path: gunzipSync(readFileSync(bundle)) });
-      const vm = new Preview(JSON.stringify(project));
-      try {
-        const actors = JSON.parse(vm.step(1 / 60, "[]"));
-        assert.deepEqual(actors[0].components[0].placement.stretch, [0.5, -2, 1]);
-      } finally {
-        vm.free();
-      }
-    } finally {
-      delete globalThis.document;
-    }
-  },
-);
 
 test("bad interface versions, file names, keys and sizes stay out of browser drafts", () => {
   const deep = (n) => (n ? node("n" + n, { kind: "Panel" }, { children: [deep(n - 1)] }) : node("leaf", { kind: "Label" }));

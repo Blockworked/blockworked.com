@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright";
-import { decode, encode } from "fast-png";
+import { encode } from "fast-png";
 import { triangleGLB } from "../test/model-fixture.js";
 import { library } from "../public/model-data.js";
 import { applyModel } from "../public/models.js";
@@ -34,13 +34,7 @@ function mirror() {
   return project;
 }
 
-async function reflected(canvas) {
-  const { data, width, height, channels } = decode(await canvas.screenshot());
-  const offset = (Math.floor(height / 2) * width + Math.floor(width / 2)) * channels;
-  return data[offset] > 170 && data[offset + 1] < 64;
-}
-
-test("WebGPU reflects a cube outside the view and reports requirements on the published page", async (t) => {
+test("Published projects expose ray tracing and lighting controls", async (t) => {
   const { origin, sessions, close } = await local();
   t.after(close);
   const gpu = !!process.env.LOOM_3D_WEBGPU;
@@ -95,27 +89,13 @@ test("WebGPU reflects a cube outside the view and reports requirements on the pu
   const guest = await open();
   await guest.goto(origin + url);
   const tracing = guest.getByRole("checkbox", { name: "Ray tracing" });
-  await guest
-    .locator(".device-requirement span")
-    .filter({ hasText: gpu ? /detected|available/ : /requires WebGPU/ })
-    .waitFor();
-  if (gpu) await tracing.check();
-  else assert.ok(await tracing.isDisabled());
-  const game = guest.getByLabel("Playing project");
-  await click("Play", guest);
-  await guest.getByRole("button", { name: "Stop" }).waitFor();
-  assert.equal(await reflected(game), gpu);
-  await click("Stop", guest);
-  if (gpu) {
-    await tracing.uncheck();
-    await click("Play", guest);
-    await guest.getByRole("button", { name: "Stop" }).waitFor();
-    assert.equal(await reflected(game), false);
-  }
-  if (gpu) {
-    await click("Stop", guest);
-    await checkLighting(guest);
-  }
+  assert.ok(await tracing.isChecked());
+  const lighting = guest.getByRole("combobox", { name: "Lighting", exact: true });
+  await lighting.selectOption("PathTraced");
+  assert.ok(await guest.getByRole("combobox", { name: "Paths per pixel" }).isVisible());
+  await tracing.uncheck();
+  assert.ok(await lighting.isHidden());
+  if (gpu) await checkLighting(guest);
   assert.deepEqual(errors, []);
 });
 

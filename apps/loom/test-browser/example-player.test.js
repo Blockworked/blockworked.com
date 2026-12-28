@@ -30,7 +30,16 @@ test(
       "sunset-hop": ["Jumper", "ArrowRight", 0],
     };
     for (const id of ids) {
-      await page.goto(origin + "/?example=" + id + "&play=1");
+      t.diagnostic("Checking " + id);
+      // SwiftShader can take seconds per ray-traced frame. Exercise the low preset on those starters.
+      const low = process.env.LOOM_SOFTWARE_GPU && ["air-hockey", "henhouse"].includes(id);
+      await page.goto(origin + "/?example=" + id + (low ? "" : "&play=1"));
+      if (low) {
+        await page.getByLabel("Graphics quality").selectOption("Low");
+        const tracing = page.getByRole("checkbox", { name: "Ray tracing" });
+        if (await tracing.count()) await tracing.uncheck();
+        await button("Play").click();
+      }
       await button("Stop").or(button("Retry")).waitFor();
       assert.equal(
         await button("Retry").count(),
@@ -46,7 +55,7 @@ test(
       );
       assert.ok(await button("Download source").isVisible());
       if (id === "penalty-kicks") assert.ok(await button("Play online").isDisabled());
-      await frame.waitForFunction(() => Object.keys(JSON.parse(blockloom.game_actors())).length > 0);
+      await frame.waitForFunction(() => blockloom.game_ready() && Object.keys(JSON.parse(blockloom.game_actors())).length > 0);
       await button("Controls").waitFor();
       if (id === "pixel-art") {
         await button("Controls").tap();
@@ -92,16 +101,29 @@ test(
           });
         }
         if (id === "cradle") assert.ok(Math.abs(before + 1.602) < 0.05);
-        await page.keyboard.down(key);
-        await frame.waitForFunction(
-          ({ name, axis, before }) => {
-            const a = Object.values(JSON.parse(blockloom.game_actors())).find((a) => a.name === name);
-            return Math.abs(a.position[axis] - before) > 0.2;
-          },
-          { name, axis, before },
-          { timeout: 5000 },
-        );
-        await page.keyboard.up(key);
+        await frame.locator("#blockloom-canvas").focus();
+        await frame.waitForFunction(() => document.hasFocus());
+        // Software rendering can expose the first snapshot before the game accepts input.
+        const attempts = process.env.LOOM_SOFTWARE_GPU ? 3 : 1;
+        for (let attempt = 1; attempt <= attempts; attempt++) {
+          await page.keyboard.down(key);
+          try {
+            await frame.waitForFunction(
+              ({ name, axis, before }) => {
+                const a = Object.values(JSON.parse(blockloom.game_actors())).find((a) => a.name === name);
+                return Math.abs(a.position[axis] - before) > 0.2;
+              },
+              { name, axis, before },
+              { timeout: 5000 },
+            );
+            break;
+          } catch (error) {
+            if (error.name !== "TimeoutError" || attempt === attempts) throw error;
+          } finally {
+            await page.keyboard.up(key);
+          }
+          await frame.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+        }
       }
       await button("Stop").click();
       assert.equal(await page.locator("iframe").count(), 0);

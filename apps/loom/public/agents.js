@@ -1,6 +1,6 @@
 import { api, element as el, notice } from "./ui.js";
 import { mountChat } from "./studio-chat.js";
-import { playShared } from "./player.js";
+import { playDraft } from "./draft-player.js";
 
 const validId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]+$/.test(value);
 const expired = "Access or proposal expired. Ask the agent for a new proposal.";
@@ -328,11 +328,16 @@ export async function mountAgents({
         close,
         apply,
       );
-      await playShared(preview, staged, signal, null, (message) => fail(signal, Error(message)));
-      check();
-      status.textContent =
-        "Playing a private copy. Apply adds one undoable edit. Save separately to update your account.";
-      apply.disabled = false;
+      await playDraft(preview, staged, signal, () => {
+        try {
+          check();
+          status.textContent =
+            "Playing a private copy. Apply adds one undoable edit. Save separately to update your account.";
+          apply.disabled = false;
+        } catch (error) {
+          fail(signal, error);
+        }
+      }, (error) => fail(signal, error));
     } catch (e) {
       fail(signal, e);
     }

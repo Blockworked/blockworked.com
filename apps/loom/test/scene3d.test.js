@@ -17,6 +17,25 @@ function project3D() {
   return start3D(result);
 }
 
+test("web imports accept legacy and current headset defaults and reject custom build settings", () => {
+  const p = project3D();
+  validateProject(p, { publish: true });
+  p.android.headset = false;
+  Object.assign(p.settings.quality, { vr_edges: "Full", vr_mode: "Default", vr_refresh_hz: 0 });
+  validateProject(p, { publish: true });
+  for (const change of [
+    (q) => (q.android.headset = true),
+    (q) => (q.android.keystore = "private"),
+    (q) => (q.settings.quality.vr_refresh_hz = 120),
+    (q) => (q.settings.quality.vr_mode = "unexpected"),
+    (q) => (q.settings.quality.vr_edges = "unexpected"),
+  ]) {
+    const edited = structuredClone(p);
+    change(edited);
+    assert.throws(() => validateProject(edited, { publish: true }), /Unsupported/);
+  }
+});
+
 test("3D imports preserve native primitives, reject mixed dimensions and restrict resources", () => {
   for (const shape of solids) {
     const p = project3D();
@@ -47,12 +66,12 @@ test("3D imports preserve native primitives, reject mixed dimensions and restric
 
 const bundle = new URL("../public/blockloom_web.bin", import.meta.url);
 test(
-  "Wasm runs 3D movement, forces, collision hats and sensor overlaps",
+  "The browser editor and Studio create matching 3D starter scenes",
   { skip: !existsSync(bundle) },
   async (t) => {
     globalThis.document = { getElementById: () => null };
     t.after(() => delete globalThis.document);
-    const { default: init, Preview, browser_starter } = await import("../public/blockloom_web.js");
+    const { default: init, browser_starter } = await import("../public/blockloom_web.js");
     await init({ module_or_path: gunzipSync(readFileSync(bundle)) });
     const native = JSON.parse(browser_starter(true));
     validateProject(native, { publish: true });
@@ -61,48 +80,6 @@ test(
       native.actors.map((a) => a.components),
       project3D().actors.map((a) => a.components),
     );
-    const num = (value) => ({ kind: "Number", value });
-    function run(p, blocks, ticks) {
-      p.actors[0].strands = [
-        { x: 10, y: 20, id: "strand1", instructions: blocks.map((kind, i) => ({ id: "ins" + i, kind })) },
-      ];
-      validateProject(p, { publish: true });
-      const vm = new Preview(JSON.stringify(p));
-      try {
-        let frame;
-        for (let i = 0; i < ticks; i++) frame = JSON.parse(vm.step(1 / 60, "[]"));
-        return frame[0].components[0].placement;
-      } finally {
-        vm.free();
-      }
-    }
-    for (const trigger of [false, true]) {
-      const p = project3D();
-      p.actors[1].components[3].physics.trigger = trigger;
-      const { position, rotation } = run(
-        p,
-        [
-          { type: "WhenCollision", with: "Ground", phase: "Enter", scope: trigger ? "Trigger" : "Collision" },
-          { type: "SetRotation", axis: "Y", degrees: num(35) },
-        ],
-        90,
-      );
-      assert.ok(Math.abs(rotation[1] - 35) < 0.01);
-      assert.ok(trigger ? position[1] < 0 : Math.abs(position[1] - 0.6) < 0.01);
-    }
-    const motion = project3D();
-    motion.world.gravity = [0, 0, 0];
-    const { position } = run(motion, [{ type: "WhenStarted" }, { type: "Move", steps: num(0.2) }], 3);
-    assert.ok(Math.abs(position[2] + 0.2) < 0.01);
-    motion.actors[0].components[3].physics.lock_rotation = false;
-    const force = { mode: "VelocityChange", x: num(0), y: num(0), z: num(2) };
-    const moved = run(
-      motion,
-      [{ type: "WhenStarted" }, { type: "AddForce", ...force }, { type: "AddTorque", ...force }],
-      30,
-    );
-    assert.ok(Math.abs(moved.position[2] - 1) < 0.02);
-    assert.ok(Math.abs(moved.rotation[2] - 180 / Math.PI) < 1);
   },
 );
 
@@ -299,4 +276,19 @@ test("3D emitters keep their native particles, within what the browser draws", (
   flat.actors[0].components.push({ component: "Emitter", emitter: spec() });
   flat.scenes[0].actors = flat.actors;
   assert.throws(() => validateProject(flat), /emitter/);
+});
+
+test("emitter settings stay bounded when loading a desktop project", () => {
+  const project = project3D();
+  for (const world of [project.world, ...project.scenes.map((scene) => scene.world)]) {
+    Object.assign(world.soundscape, { strict_emitters: true, reverb_buses: ["Sfx"] });
+  }
+  validateProject(project, { publish: true });
+  for (const override of [{ strict_emitters: 1 }, { reverb_buses: ["unknown"] }]) {
+    const copy = structuredClone(project);
+    for (const world of [copy.world, ...copy.scenes.map((scene) => scene.world)]) {
+      Object.assign(world.soundscape, override);
+    }
+    assert.throws(() => validateProject(copy, { publish: true }));
+  }
 });

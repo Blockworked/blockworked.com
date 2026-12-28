@@ -38,7 +38,7 @@ async function playerCenter(canvas) {
   }, png.toString("base64"));
 }
 
-test("Game edits, GPUI script, VM playback and reload share a single draft", async (t) => {
+test("Game edits, GPUI script, undo and reload share a single draft", async (t) => {
   const site = await local();
   t.after(() => site.close());
   const browser = await chromium.launch({
@@ -180,13 +180,8 @@ test("Game edits, GPUI script, VM playback and reload share a single draft", asy
   }
   if (process.env.STUDIO_CHECK) await page.screenshot({ path: process.env.STUDIO_CHECK });
   const before = await expectPlayer(74, 120);
-  await tool("play").click();
-  assert.ok(await field.isDisabled());
-  const moved = await expectPlayer(before[0] + 42);
-  await tool("play").click();
   assert.ok(await field.isEnabled());
   assert.deepEqual(await expectPlayer(74, 120), before);
   assert.deepEqual(await draft(), edited);
   assert.deepEqual(errors, []);
-  t.diagnostic(`${backend} Player moved ${(moved[0] - before[0]).toFixed(1)}px, restored after Stop`);
 });

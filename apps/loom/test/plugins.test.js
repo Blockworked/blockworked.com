@@ -85,38 +85,6 @@ test(
     const draft = { project: p, selected_actor: p.actors[0].id };
     applyModel(draft, { model: changed, scale: [4, 4, 4] });
     validateProject(p, { publish: true });
-    const vm = new wasm.Preview(JSON.stringify(p));
-    assert.equal(
-      JSON.parse(vm.step(1 / 60, "[]"))[0].components.find((c) => c.component === "Look").visual.shape,
-      "Model",
-    );
-    vm.free();
-    function fall(edits) {
-      const ground = start3D(structuredClone(starter));
-      applyModel(
-        { project: ground, selected_actor: ground.actors[1].id },
-        { model: voxelModel(wasm, { ...flat, edits }), scale: [4, 4, 4] },
-      );
-      const preview = new wasm.Preview(JSON.stringify(ground));
-      let frame;
-      try {
-        for (let i = 0; i < 110; i++) frame = JSON.parse(preview.step(1 / 60, "[]"));
-      } finally {
-        preview.free();
-      }
-      return frame[0].components.find((c) => c.component === "Place").placement.position[1];
-    }
-    const lower = fall([]),
-      higher = fall([
-        [7, 5, 7, 2],
-        [8, 5, 7, 2],
-        [7, 5, 8, 2],
-        [8, 5, 8, 2],
-      ]);
-    assert.ok(
-      Math.abs(lower + 0.25) < 0.04 && Math.abs(higher) < 0.04,
-      "Contact heights: " + lower + ", " + higher,
-    );
     const crowded = structuredClone(p);
     const world = voxelModel(wasm, { ...flat, side: 32 });
     applyModel(

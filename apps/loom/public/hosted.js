@@ -91,6 +91,7 @@ export function playHosted(scene, item, draft, signal, ready, failed, retrying, 
   }
   const frame = document.createElement("iframe");
   frame.title = item.title;
+  frame.setAttribute("aria-label", "Playing project");
   frame.sandbox = "allow-scripts allow-pointer-lock";
   frame.allow = "autoplay; gamepad; focus-without-user-activation *";
   frame.src = player + "/frame";
@@ -114,10 +115,11 @@ export function playHosted(scene, item, draft, signal, ready, failed, retrying, 
   };
   port1.onmessage = async ({ data, ports }) => {
     if (signal.aborted) return;
+    if (data === "escape") item.stopPreview?.();
     if (typeof data === "string") input(data);
     if (data === "touch-keys" && !controls && navigator.maxTouchPoints) {
       controls = true;
-      return touchKeys(scene, frame, port1, signal, item.opening ? item.id : undefined);
+      return touchKeys(scene, frame, port1, signal, item.exampleId);
     }
     if (data === "started") {
       if (!connected) report("This player only keeps saves until you stop the game.");

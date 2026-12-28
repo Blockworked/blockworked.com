@@ -1,7 +1,6 @@
 import { projectBytes } from "./limits.js";
-import { deviceRequirement, graphicsSettings } from "./requirements.js";
-import { playerLimit } from "./multiplayer.js";
-import { $, addFullscreen, api, button, element as el, exportFile, link, localKey, notice } from "./ui.js";
+import { graphicsSettings } from "./requirements.js";
+import { $, addFullscreen, api, button, element as el, exportFile, link, notice } from "./ui.js";
 import { icon } from "./icons.js";
 
 const params = new URLSearchParams(location.search);
@@ -425,27 +424,20 @@ async function review() {
 }
 
 const penalties = "/?example=penalty-kicks";
-function onlinePlay(item, play, stage, release) {
+function onlinePlay(item, play, stage) {
   const invite = location.hash.match(
     /^#room=([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/,
   )?.[1];
   const label = invite ? "Join room" : "Play online";
-  const details = release
-    ? (invite
-        ? "Join the room or return to your seat. "
-        : "Play online with up to " + playerLimit(item.project) + " players. ") +
-      "Players sign in and share their display names. The host runs the game and receives guests’ arrow key and Space inputs."
-    : invite
+  const details = invite
       ? "Join as goalkeeper or return to your spot if you disconnected. Both players can see each other’s display names."
       : "Take five shots against a friend, then switch roles. Both players need a Blockworked account.";
   const enter = async () => {
-    const openRoom = release
-      ? (await import("./game-room.js")).openGameRoom
-      : (await import("./online.js")).openRoom;
-    const room = invite || (await api(release ? "rooms?share=" + release : "rooms", "POST", {})).room;
+    const { openRoom } = await import("./online.js");
+    const room = invite || (await api("rooms", "POST", {})).room;
     if (document.fullscreenElement === stage) await document.exitFullscreen();
-    history.replaceState(null, "", (release ? share(release) : penalties) + "#room=" + room);
-    await openRoom({ main, item, room, csrf: session.csrf, share: release, tracing: stage.dataset.tracing });
+    history.replaceState(null, "", penalties + "#room=" + room);
+    await openRoom({ main, item, room, csrf: session.csrf });
   };
   const online = button(
     label,
@@ -488,7 +480,7 @@ async function projectPage(source, id) {
   if (starter) {
     const listing = (await api("examples?id=" + encodeURIComponent(id)))[0];
     if (!listing) throw new Error("Starter project unavailable.");
-    item = { ...listing, gameId: "example:" + listing.id, project: await api("examples/" + listing.id) };
+    item = { ...listing, gameId: "example:" + listing.id, exampleId: listing.id, project: await api("examples/" + listing.id) };
   } else {
     item = await api(
       (draft ? "projects/" : source === "game" ? "games/" : "shared/") + encodeURIComponent(id),
@@ -499,11 +491,9 @@ async function projectPage(source, id) {
   const scene = el("div", "player", cover(item));
   const saveInfo = el("p");
   saveInfo.role = "status";
-  const hosted = starter || !!item.build;
-  const graphics = hosted ? graphicsSettings(item) : null;
-  const saves = hosted
-    ? (await import("./hosted-saves.js")).gameStorage(item, draft, session.saveProfile)
-    : null;
+  const editable = !item.build;
+  const graphics = graphicsSettings(item);
+  const saves = (await import("./hosted-saves.js")).gameStorage(item, draft, session.saveProfile);
   const report = (message) => {
     saveInfo.textContent = message;
   };
@@ -529,11 +519,10 @@ async function projectPage(source, id) {
   });
   clear.hidden = true;
   async function showSaves() {
-    if (!saves) return;
     const entries = await saves.read().catch(() => null);
     clear.hidden = !!controller || !entries?.size;
   }
-  let controller, dispose, capture;
+  let controller, capture;
   const thumbnail = button("Set thumbnail", "monitor", async () => {
     const pixels = await capture();
     const preview = el("canvas", "cover");
@@ -558,10 +547,9 @@ async function projectPage(source, id) {
   status.role = "status";
   const reset = (message = "") => {
     thumbnail.hidden = true;
-    graphics?.lock(false);
+    graphics.lock(false);
     controller?.abort();
-    dispose?.();
-    dispose = controller = null;
+    controller = null;
     showSaves();
     scene.replaceChildren(cover(item));
     play.replaceChildren(icon("play"), message ? "Retry" : multiplayer ? "Play solo" : "Play");
@@ -576,74 +564,58 @@ async function projectPage(source, id) {
       if (multiplayer) multiplayer.online.disabled = true;
       controller = new AbortController();
       const { signal } = controller;
-      if (hosted) {
-        graphics.lock(true);
-        clear.hidden = true;
-        report(saveHint);
-        play.replaceChildren(icon("square"), "Cancel");
-        const retrying = !!status.textContent;
-        status.textContent = "Loading player…";
-        try {
-          const { playHosted } = await import("./hosted.js");
-          if (starter && (!item.build || retrying)) {
-            const [{ exampleBuild }, player] = await Promise.all([
-              import("./example-build.js"),
-              api("engines/current"),
-            ]);
-            if (signal.aborted) return;
-            const { build, data } = await exampleBuild(item.project, player, item.id);
-            if (signal.aborted) return;
-            item.build = build;
-            item.opening = data;
-          }
-          if (signal.aborted) return;
-          capture = playHosted(
-            scene,
-            item,
-            draft,
-            signal,
-            () => {
-              thumbnail.hidden = false;
-              play.replaceChildren(icon("square"), "Stop");
-              status.textContent = "";
-            },
-            reset,
-            retrying,
-            saves,
-            report,
-          );
-        } catch (error) {
-          if (!signal.aborted) reset(error.message);
-        }
-        return;
-      }
+      graphics.lock(true);
+      clear.hidden = true;
+      report(saveHint);
+      play.replaceChildren(icon("square"), "Cancel");
+      const retrying = !!status.textContent;
+      status.textContent = "Loading player…";
       try {
-        const { playShared } = await import("./player.js");
-        dispose = await playShared(scene, item.project, controller.signal, null, null, source + ":" + id);
-        play.replaceChildren(icon("square"), "Stop");
-      } catch (e) {
-        if (multiplayer) multiplayer.online.disabled = false;
-        controller.abort();
-        controller = null;
-        scene.replaceChildren(cover(item));
-        throw e;
+        const { playHosted } = await import("./hosted.js");
+        if (editable && (!item.build || retrying)) {
+          const [{ projectBuild }, player] = await Promise.all([
+            import("./project-build.js"),
+            api("engines/current"),
+          ]);
+          if (signal.aborted) return;
+          const { build, data } = await projectBuild(item.project, player, starter ? item.id : undefined);
+          if (signal.aborted) return;
+          item.build = build;
+          item.opening = data;
+        }
+        if (signal.aborted) return;
+        capture = playHosted(
+          scene,
+          item,
+          draft,
+          signal,
+          () => {
+            thumbnail.hidden = false;
+            play.replaceChildren(icon("square"), "Stop");
+            status.textContent = "";
+          },
+          reset,
+          retrying,
+          saves,
+          report,
+        );
+      } catch (error) {
+        if (!signal.aborted) reset(error.message);
       }
     },
     "primary",
   );
   window.addEventListener("pagehide", () => controller?.abort(), { once: true });
   const controls = el("div", "tools", play);
-  if (hosted) controls.append(status);
+  controls.append(status);
   const stage = el("div", "play-stage", scene, controls);
   const penaltiesGame = starter && item.id === "penalty-kicks";
-  const enabled = published && item.kind === "game" && item.project?.multiplayer?.enabled;
-  const multiplayer =
-    penaltiesGame || enabled ? onlinePlay(item, play, stage, enabled ? item.id : null) : null;
+  const multiplayer = penaltiesGame ? onlinePlay(item, play, stage) : null;
   if (multiplayer) {
     controls.replaceChildren(el("div", "buttons", play, multiplayer.online), status);
     window.addEventListener("hashchange", () => location.reload());
   }
-  addFullscreen(stage, controls, hosted);
+  addFullscreen(stage, controls, true);
   const actions = el("div", "tools");
   if (!published && item.project) {
     actions.append(link("Edit", "pencil", draft ? studio(item.id) : "/studio?example=" + item.id, "button"));
@@ -694,19 +666,19 @@ async function projectPage(source, id) {
   const author = draft ? session.user.name : starter ? "Blockworked" : item.author;
   const credit = label(item) + " by " + author;
   const byline = published ? credit : metadata(credit, draft ? "Private draft" : "Starter project");
-  const requirement = hosted ? graphics.box : deviceRequirement(item.project, stage);
   const info = el(
     "section",
     "",
     el("h1", "", item.title),
     el("p", "", byline),
     el("p", "", penaltiesGame ? multiplayer.details : item.description),
-    ...(enabled ? [el("p", "", multiplayer.details)] : []),
     ...(penaltiesGame
       ? [el("p", "", "Use the arrow keys to aim or move the keeper. Press Space to kick.")]
       : []),
-    ...(hosted ? [el("p", "", "This Web build needs WebGPU."), saveInfo, clear] : []),
-    ...(requirement ? [requirement] : []),
+    el("p", "", "This Web build needs WebGPU."),
+    saveInfo,
+    clear,
+    graphics.box,
     actions,
   );
   main.replaceChildren(

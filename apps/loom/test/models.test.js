@@ -145,17 +145,6 @@ test("The native motor blend drives model playback and room samples stay bounded
   const space = animation.states[0].blend;
   space.points[0].x = -8;
   validateProject(project, { publish: true });
-  const vm = new wasm.Preview(JSON.stringify(project));
-  t.after(() => vm.free());
-  const pose = JSON.parse(vm.step(1 / 60, "[]"))[0].modelPose;
-  assert.deepEqual(
-    pose.map(([name, , w]) => [name, w]),
-    [
-      ["Idle", 0.5],
-      ["Run", 0.5],
-    ],
-  );
-  assert.ok(pose[0][1] > 0 && pose[0][1] === pose[1][1]);
   const row = Array(13).fill(0);
   assert.ok(
     validTransformTail(

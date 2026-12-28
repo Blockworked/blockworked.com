@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+
 import test from "node:test";
-import { gunzipSync } from "node:zlib";
+
 import starter from "../src/starter.json" with { type: "json" };
 import { validateProject } from "../src/validate.js";
 
@@ -41,29 +41,3 @@ test("A 2D camera actor and the world's 2D camera rules validate", () => {
   project.world.camera2d.bounds.min[0] = 2000;
   assert.throws(() => validateProject(project), /keep min below max/);
 });
-
-const bundle = new URL("../public/blockloom_web.bin", import.meta.url);
-test(
-  "The 2D view follows the camera actor inside its bounds",
-  { skip: !existsSync(bundle) && "the web player is not built" },
-  async () => {
-    const { default: init, Preview } =
-      await import("../public/blockloom_web.js");
-    await init({ module_or_path: gunzipSync(readFileSync(bundle)) });
-    const vm = new Preview(JSON.stringify(follower()));
-    try {
-      vm.setViewport(800, 450);
-      vm.step(0, "[]");
-      assert.deepEqual(JSON.parse(vm.view2d()), [600, 50, 1]);
-    } finally {
-      vm.free();
-    }
-    const plain = new Preview(JSON.stringify(starter));
-    try {
-      plain.step(0, "[]");
-      assert.equal(plain.view2d(), undefined);
-    } finally {
-      plain.free();
-    }
-  },
-);

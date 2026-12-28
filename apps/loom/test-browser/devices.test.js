@@ -41,9 +41,7 @@ test("Devices previews the current unsaved scene at different sizes without edit
   const read = () => page.evaluate((key) => localStorage.getItem(key), key);
   await page.goto(site.origin + "/studio?view=devices");
   const root = page.locator("#devices .device-panel");
-  const canvas = root.locator("canvas");
   const button = (name) => root.getByRole("button", { name });
-  const bubble = root.locator(".game-bubbles span");
   await root.getByText(hardware ? "WebGPU" : "WebGL2", { exact: true }).waitFor();
   const shape = async (w, h) => {
     await page.waitForFunction(
@@ -61,18 +59,8 @@ test("Devices previews the current unsaved scene at different sizes without edit
   await button("Project zoom").click();
   await button("Rotate").click();
   await shape(768, 1024);
-  async function play() {
-    await button("Play").click();
-    await page.keyboard.press("a");
-    await bubble.filter({ hasText: "Key A" }).waitFor();
-  }
-  await play();
   await button("Rotate").click();
   await shape(1024, 768);
-  assert.equal(await bubble.textContent(), "Key A");
-  await page.keyboard.press("Escape");
-  await button("Play").waitFor();
-  assert.equal(await bubble.count(), 0);
   assert.equal(await read(), original);
 
   await page.locator("#game-tab").click();
@@ -92,23 +80,15 @@ test("Devices previews the current unsaved scene at different sizes without edit
   );
   const edited = await read();
   await page.locator("#devices-tab").click();
-  await play();
-  const bounds = await canvas.boundingBox();
-  const label = await bubble.boundingBox();
-  assert.ok(label.x + label.width / 2 > bounds.x + bounds.width * 0.65);
   await page.locator("#game-tab").click();
   await page.locator("#devices-tab").click();
   await button("Play").waitFor();
-  assert.equal(await bubble.count(), 0);
   assert.equal(await read(), edited);
 
   await page.setViewportSize({ width: 375, height: 704 });
   await root.getByLabel("Screen profile", { exact: true }).selectOption({ label: "Small phone" });
   await shape(640, 360);
   await root.getByLabel("Framing", { exact: true }).selectOption("fit");
-  await play();
-  await button("Stop").click();
-  assert.equal(await bubble.count(), 0);
   assert.equal(await read(), edited);
   assert.ok(await root.evaluate((el) => el.scrollWidth <= el.clientWidth));
   assert.deepEqual(errors, []);

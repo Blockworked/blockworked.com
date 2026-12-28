@@ -29,7 +29,7 @@ function tone(frequency) {
   return { name: "Chord.wav", mimeType: "audio/wav", buffer: Buffer.concat([header, samples]) };
 }
 
-test("Import, preview, rename, replace and play a sound in Studio and the isolated player", async (t) => {
+test("Import, preview, rename, replace and restore a sound in Studio", async (t) => {
   const { origin, page, read, ready, click } = await launch(t);
   page.setDefaultTimeout(18000);
   await page.goto(origin + "/studio?view=game");
@@ -83,20 +83,6 @@ test("Import, preview, rename, replace and play a sound in Studio and the isolat
   assert.deepEqual(await read(), before);
   await click("Redo");
   await click("Assets");
-  await click("Play");
-  await played(2);
-  await click("Stop");
-  await stopped();
-  await page.evaluate(async (project) => {
-    const { playShared } = await import("/player.js");
-    const root = document.createElement("div");
-    root.style.cssText = "position:fixed;inset:0";
-    document.body.append(root);
-    window.stopTest = await playShared(root, project);
-  }, project);
-  await played(3);
-  await page.evaluate(() => window.stopTest());
-  await stopped();
   await page.reload();
   await ready();
   assert.deepEqual(await read(), project);

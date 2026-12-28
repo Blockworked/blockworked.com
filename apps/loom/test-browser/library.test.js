@@ -113,8 +113,11 @@ test("Animate from model creates editable native locomotion states for a skinned
   await page.reload();
   await ready();
   assert.deepEqual(await read(), project);
-  await click("Play");
-  await click("Stop");
+  if (process.env.LOOM_TEST_BUILD) {
+    await click("Play");
+    await page.getByLabel("Playing project").waitFor();
+    await click("Stop");
+  }
   await click("Remove animation states");
   assert.ok(!(await read()).actors[0].components.some((c) => c.component === "Animation"));
   await click("Undo");

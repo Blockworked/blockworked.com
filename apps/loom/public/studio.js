@@ -1,11 +1,8 @@
-import { assetFiles, measure, withinBudget, separate, restore, mediaFields, byteSize } from "./media.js";
+import { measure, withinBudget, restore, mediaFields, byteSize } from "./media.js";
 import { openDraft } from "./draft-store.js";
 import { mountAssets } from "./assets.js";
 import { sceneLabel, openScenes } from "./scenes.js";
-import { gameAudio } from "./audio.js";
-import { withLegacySkin, playbackScenes } from "./playback.js";
 import { maxPlayers, playerLimit } from "./multiplayer.js";
-import { meshOps } from "./plugin-data.js";
 import { $, localKey, notice, api, hasParts, exportFile } from "./ui.js";
 import { icon } from "./icons.js";
 import { mountDevices } from "./devices.js";
@@ -150,10 +147,10 @@ async function save() {
   status();
 }
 
-async function loadPreview() {
+async function loadEditor() {
   const wasm = await import("./blockloom_web.js");
   const response = await fetch("/blockloom_web.bin");
-  if (!response.ok) throw new Error("Player unavailable. Reload and try again.");
+  if (!response.ok) throw new Error("Editor unavailable. Reload and try again.");
   const body = response.body.pipeThrough(new DecompressionStream("gzip"));
   await wasm.default({
     module_or_path: new Response(body, { headers: { "Content-Type": "application/wasm" } }),
@@ -161,95 +158,13 @@ async function loadPreview() {
   return wasm;
 }
 
-const guestKeys = {
-  KeyA: "ArrowLeft",
-  KeyD: "ArrowRight",
-  KeyW: "ArrowUp",
-  KeyS: "ArrowDown",
-  KeyF: "Space",
-};
-let testGuest = 2;
 function getWasm() {
-  modulePromise ??= loadPreview().catch((e) => {
+  modulePromise ??= loadEditor().catch((e) => {
     modulePromise = null;
     throw e;
   });
   return modulePromise;
 }
-async function startPreview(project, tracing) {
-  project=await withLegacySkin(project);
-  const { Preview, addFile } = await getWasm();
-  for (const [id, bytes] of assetFiles(project)) addFile(id, bytes);
-  const vm = new Preview(JSON.stringify(separate(project).manifest));
-  vm.setTracingAvailable(!!tracing);
-  const playback = playbackScenes(project);
-  const audio = gameAudio(project);
-  const count = playerLimit(project);
-  const guestPlayer = Math.min(testGuest, count);
-  const simulate = project.multiplayer?.enabled && guestPlayer && active !== "devices";
-  return {
-    get scene() {
-      return playback.scenes[vm.sceneIndex()];
-    },
-    step(seconds, keys) {
-      if (!simulate) {
-        const frame = vm.step(seconds, JSON.stringify(keys));
-        audio.sync(vm.audio?.());
-        return playback.actors(vm.sceneIndex(), frame, vm.environment?.());
-      }
-      const guest = keys.map((key) => guestKeys[key]).filter(Boolean);
-      const host = keys.filter((key) => !guestKeys[key]);
-      const guests = Array.from({ length: count - 1 }, (_, i) => (i + 2 === guestPlayer ? guest : []));
-      const frame = vm.stepRoom(seconds, JSON.stringify(host), JSON.stringify(guests));
-      audio.sync(vm.audio?.());
-      return playback.actors(vm.sceneIndex(), frame, vm.environment?.());
-    },
-    touches(data, orbit) {
-      if (orbit) vm.orbit(...orbit);
-      if (data) vm.setTouches(data);
-    },
-    // The 2D view the player framed as desktop does, as [x, y, pixels per unit].
-    view(width, height) {
-      vm.setViewport?.(width, height);
-      const view = vm.view2d?.();
-      return view ? JSON.parse(view) : null;
-    },
-    click(id) {
-      if (id) vm.click(id);
-    },
-    // The game's screens: the view and pointer before a step, the mirror's
-    // requests, and after it the paint as JSON when anything changed.
-    ui(viewport, pointer, acts = [], wheel = 0, edits = null) {
-      vm.setUiViewport?.(...viewport.slice(0, 3));
-      if (typeof viewport[3] === "number") vm.setUiTextScale?.(viewport[3]);
-      for (const act of acts.slice(0, 32)) {
-        try {
-          vm.uiAct?.(act);
-        } catch {}
-      }
-      vm.uiPointer?.(...pointer);
-      if (wheel) vm.uiWheel?.(pointer[0], pointer[1], wheel);
-      if (typeof edits === "string") {
-        try {
-          vm.uiEdit?.(edits);
-        } catch {}
-      }
-    },
-    interface() {
-      return vm.interface?.();
-    },
-    // Mesh changes the game's plugins made since the last call.
-    pluginMeshes() {
-      for (const line of JSON.parse(vm.takeLog?.() ?? "[]").slice(0, 32)) console.warn("Game:", line);
-      return meshOps(vm.takePluginMeshes?.());
-    },
-    destroy() {
-      audio.destroy();
-      vm.free();
-    },
-  };
-}
-
 const main = $("main"),
   devicesPanel = $("#devices");
 const tabs = { code: "blocks", game: "gamepad-2", interface: "layout-grid", devices: "smartphone" };
@@ -296,30 +211,15 @@ const settings = $("#multiplayer-settings");
 const enabled = $("#online-enabled");
 const controls = $("#control-player");
 const limit = $("#player-limit");
-const testSeat = $("#test-guest");
 for (let i = 2; i <= maxPlayers; i++) limit.add(new Option(String(i), String(i)));
-function explainTest() {
-  $("#test-keys").textContent =
-    testSeat.value === "0"
-      ? "Play alone with the usual controls."
-      : "Use arrows and Space for player 1, WASD and F for player " +
-        testSeat.value +
-        "." +
-        (Number(limit.value) > 2 ? " Other guests are connected but idle." : "");
-}
-function seatOptions(control, guest) {
+function seatOptions(control) {
   controls.replaceChildren(new Option("Keep existing scripts", ""), new Option("Player 1 (host)", "1"));
-  testSeat.replaceChildren(new Option("Host only", "0"));
   for (let i = 2; i <= Number(limit.value); i++) {
     controls.add(new Option("Player " + i, String(i)));
-    testSeat.add(new Option("Control player " + i + " alongside the host", String(i)));
   }
   controls.value = control <= Number(limit.value) ? String(control) : "";
-  testSeat.value = String(Math.min(guest, Number(limit.value)));
-  explainTest();
 }
-limit.onchange = () => seatOptions(controls.value, Number(testSeat.value));
-testSeat.onchange = explainTest;
+limit.onchange = () => seatOptions(controls.value);
 const settingsError = settings.querySelector('[role="alert"]');
 const multiplayer = tool(
   "Multiplayer",
@@ -330,7 +230,7 @@ const multiplayer = tool(
     enabled.checked = !!project.multiplayer?.enabled;
     settings.querySelector("fieldset").disabled = !enabled.checked;
     limit.value = String(playerLimit(project));
-    seatOptions("", testGuest);
+    seatOptions("");
     settingsError.textContent = "";
     settings.showModal();
   },
@@ -355,7 +255,6 @@ settings.querySelector("form").onsubmit = (event) => {
     ) {
       command("multiplayer", JSON.stringify({ enabled: enabled.checked, controls: player, players }));
     }
-    testGuest = Number(testSeat.value);
     settings.close();
     if (player && !["split", "code"].includes(active)) switchView("split").catch((e) => notice(e.message));
   } catch (error) {
@@ -422,6 +321,22 @@ function setRun(on) {
 window.loomWorkspace = {
   read: () => (media.size ? JSON.stringify(draft()) : raw),
   readEditor: () => raw,
+  revealAsset: (id) => assets.reveal(id),
+  async inspect(section) {
+    if (playing) return notice("Playback active: stop the game to edit the scene.");
+    if (section === "Assets") return assets.display(true);
+    try {
+      prefs.inspector = prefs.look = true;
+      if (!showingGame() || layout.stacked) await switchView("game");
+      else await ensureGame();
+      resize();
+      const headings = stage.querySelectorAll(".game-properties :is(h2, h3, summary, legend)");
+      const heading = [...headings].find((node) => node.textContent.trim() === section);
+      heading?.scrollIntoView({ block: "nearest" });
+    } catch (error) {
+      notice(error.message);
+    }
+  },
   download: () => exportFile(draft().project),
   fail(message) {
     $("#loading").textContent = message;
@@ -663,7 +578,7 @@ async function ensureDevices() {
   if (deviceMount) return deviceMount;
   deviceMount = (async () => {
     while (active === "devices") {
-      const mounted = await mountDevices(devicesPanel, { getDraft: draft, startPreview });
+      const mounted = await mountDevices(devicesPanel, { getDraft: draft });
       if (mounted.modeKey === modeKey(draft().project)) {
         devices = mounted;
         return devices.refresh();
@@ -688,7 +603,6 @@ async function ensureGame() {
       game = await mountGame(stage, {
         getDraft: draft,
         getWasm,
-        startPreview,
         onPlay: setRun,
         historyEdit,
         commit(next) {
@@ -745,7 +659,7 @@ async function open() {
     if (!raw) {
       let project;
       if (!account && !example && ["127.0.0.1", "localhost"].includes(location.hostname)) {
-        modulePromise ??= loadPreview();
+        modulePromise ??= loadEditor();
         project = JSON.parse((await modulePromise).browser_starter(threeD));
       } else project = await api(example ? "examples/" + example : threeD ? "starter?mode=3d" : "starter");
       write(encode({ project, selected_actor: project.actors[0].id }));

@@ -1,3 +1,4 @@
+import { stageEngine, gpuOptions } from "./hosted-fixture.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { decode } from "fast-png";
@@ -6,9 +7,11 @@ import { local } from "../scripts/local.js";
 import { validateProject } from "../src/validate.js";
 
 test("3D joints support motors, multiple constraints, undo and reload", async (t) => {
-  const { origin, close } = await local();
+  const { origin, close, mf } = await local();
   t.after(close);
-  const browser = await chromium.launch({
+  const build = process.env.LOOM_TEST_BUILD;
+  if (build) await stageEngine(mf, build);
+  const browser = await chromium.launch(build ? gpuOptions : {
     executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
     args: [
       "--enable-unsafe-swiftshader",
@@ -29,9 +32,8 @@ test("3D joints support motors, multiple constraints, undo and reload", async (t
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text());
   });
-  const canvas = page.getByLabel("Game view", { exact: true });
   await page.goto(origin + "/studio?mode=3d&view=game");
-  await page.getByText(process.env.LOOM_3D_WEBGPU ? "WebGPU" : "WebGL2", { exact: true }).waitFor();
+  await page.getByText(build ? /^Web(GPU|GL2)$/ : process.env.LOOM_3D_WEBGPU ? "WebGPU" : "WebGL2", { exact: true }).waitFor();
   await ready();
   const initial = await read();
   const group = page.getByRole("group", { name: "Joints", exact: true });
@@ -69,8 +71,11 @@ test("3D joints support motors, multiple constraints, undo and reload", async (t
   assert.deepEqual(await read(), joined);
   async function play() {
     await click("Play");
+    const preview = page.getByLabel("Playing project");
+    const game = await (await preview.elementHandle()).contentFrame();
+    await game.waitForFunction(() => window.blockloom?.game_ready());
     await page.waitForTimeout(1050);
-    const { data, channels, width } = decode(await canvas.screenshot());
+    const { data, channels, width } = decode(await preview.screenshot());
     let matches = 0,
       sum = 0;
     for (let i = 0; i < data.length; i += channels) {
@@ -120,10 +125,9 @@ test("3D joints support motors, multiple constraints, undo and reload", async (t
     (id) => JSON.parse(window.loomWorkspace.read()).selected_actor === id,
     joined.actors[0].id,
   );
-  const y = await play();
+  const y = build ? await play() : null;
   await click("Remove joint");
   assert.equal(links(await read()).length, 0);
-  const fallen = await play();
-  assert.ok(fallen > y + 30, "detached actor should fall");
+  if (build) assert.ok((await play()) > y + 30, "detached actor should fall");
   assert.deepEqual(errors, []);
 });

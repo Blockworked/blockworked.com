@@ -1,15 +1,15 @@
 import { copyProject } from "./media.js";
-import { prepareViews, sceneBounds } from "./playback.js";
+import { sceneBounds } from "./playback.js";
+import { playDraft } from "./draft-player.js";
 import { mountClouds } from "./clouds.js";
 import { mountPrefabs } from "./prefab.js";
 import { mountComponents } from "./components.js";
 import { markEnvironment } from "./director-links.js";
-import { editorPinch, gameTouches, hasOrbit } from "./touch.js";
+import { editorPinch } from "./touch.js";
 import { mountNormals } from "./normals.js";
 import { mountBodies } from "./bodies.js";
 import { validateSceneBodies, physicsMaterials } from "./body-data.js";
 import { mountTilemap } from "./tilemap.js";
-import { mapSize } from "./sprites.js";
 import { mountClips } from "./clips.js";
 import { mountPalette } from "./palette.js";
 import { reconcileJoints, mountJoints } from "./joints.js";
@@ -21,7 +21,6 @@ import { mountSurfaces } from "./surface.js";
 import { mountTerrain } from "./terrain.js";
 import { installModels, pruneModels } from "./models.js";
 import { bodyComponent, primitive, solids } from "./scene.js";
-import { interfaceLayer } from "./interface-paint.js";
 import { createRenderer, pickActor } from "./gpu.js";
 import { icon } from "./icons.js";
 
@@ -163,7 +162,7 @@ function editProperty(draft, key, value) {
   if (terrain && ["width", "depth"].includes(key)) terrain.terrain.size = [...size];
 }
 
-export async function mountGame(container, { getDraft, commit, startPreview, onPlay, historyEdit, getWasm }) {
+export async function mountGame(container, { getDraft, commit, onPlay, historyEdit, getWasm }) {
   const copyDraft = () => ({ ...draft, project: copyProject(draft.project) });
   const world = getDraft().project.world;
   const threeD = world.mode === "ThreeD";
@@ -181,8 +180,6 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       </div>
       <div class="game-stage">
         <canvas tabindex="0" aria-label="Game view"></canvas>
-        <div class="interface-layer"></div>
-        <div class="game-bubbles"></div>
         <div class="game-error" role="alert" hidden></div>
       </div>
       <div class="game-status"><span></span><span></span></div>
@@ -281,8 +278,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     canvas.title =
       "Pan with middle drag or Space + drag. Alt + drag orbits. Right drag looks around, WASD flies and Q/E changes height. Shift lifts objects. Ctrl + drag moves a plane.";
   }
-  const bubbles = find(".game-bubbles"),
-    error = find(".game-error"),
+  const error = find(".game-error"),
     hint = find(".game-status span");
   const tools = Object.fromEntries(
     Array.from(root.querySelectorAll("[data-tool]"), (button) => {
@@ -292,10 +288,6 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
       return [key, button];
     }),
   );
-  // The game's screens while it runs, as the player's UI core lays them out.
-  const overlay = find(".interface-layer");
-  let ui = null,
-    uiActs = [];
   const renderer = await createRenderer(canvas, world);
   let draft = getDraft();
   // Undo, redo or opening another scene can race a cold renderer import.
@@ -312,29 +304,18 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     target.addEventListener(event, fn, { ...options, signal: events.signal });
   const keys = new Set();
   let gesture = null,
-    runtime = null,
+    playEvents,
     running = false,
     disposed = false;
   let center = [0, 0],
     zoom = 1,
     grid = true,
-    frame = 0,
-    generation = 0,
-    previous = 0;
+    frame = 0;
   let autoFit = !threeD;
   let mode = "translate",
     snap = false,
     cameraPreview = false,
     lastFly = 0;
-  const touches = gameTouches(canvas, events.signal, () => !!runtime, () => hasOrbit(runtime?.scene));
-  const editorView = { canvas, renderer, touches };
-  let view = editorView,
-    views,
-    playEvents,
-    playScene,
-    framing;
-  let playCenter = center,
-    playZoom = zoom;
   const options = {
     threeD,
     root,
@@ -441,7 +422,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     stage.toggleAttribute("data-playing", running);
     onPlay?.(running);
     hint.textContent = running
-      ? "Preview. Press Esc to stop"
+      ? "Playing. Select Stop to edit."
       : threeD
         ? cameraPreview
           ? "Game camera. Press C to edit the scene."
@@ -559,96 +540,38 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     schedule();
   }
 
-  function speak(actors, { canvas, renderer }, center, zoom) {
-    let count = 0;
-    for (const actor of actors) {
-      if (!actor.say || component(actor, "Render")?.visible === false) continue;
-      const bubble = bubbles.children[count++] ?? bubbles.appendChild(document.createElement("span"));
-      if (bubble.textContent !== actor.say) bubble.textContent = actor.say;
-      if (renderer.speech) {
-        renderer.speech(bubble, actor.id);
-        continue;
-      }
-      const { position, scale } = placement(actor),
-        look = visual(actor);
-      const h =
-        (look.radius ?? (look.tilemap ? mapSize(look.tilemap) : (look.size ?? look.scale))[1] / 2) *
-        Math.abs(scale);
-      bubble.style.left = canvas.clientWidth / 2 + (position[0] - center[0]) * zoom + "px";
-      bubble.style.top = canvas.clientHeight / 2 - (position[1] + h - center[1]) * zoom + "px";
-    }
-    while (bubbles.childElementCount > count) bubbles.lastChild.remove();
-  }
-
   function schedule() {
     if (!disposed && !frame) frame = requestAnimationFrame(draw);
   }
 
   function draw(time) {
     frame = 0;
-    if (!stage.clientWidth || !stage.clientHeight) return;
+    if (running || !stage.clientWidth || !stage.clientHeight) return;
     const current = terrain?.draft ?? gesture?.next ?? draft;
     let scene = current.project;
     try {
-      if (runtime) {
-        runtime.touches(view.touches.sample(view.renderer, playCenter, playZoom), view.touches.orbit());
-        runtime.ui(ui.viewport(), ui.pointer(), uiActs.splice(0), ui.wheel(), ui.edits());
-        const actors = runtime.step(previous ? Math.min(0.1, (time - previous) / 1000) : 0, [...keys]);
-        previous = time;
-        scene = { ...runtime.scene, actors };
-        if (playScene !== scene.id) {
-          if (playScene) view.touches.clear();
-          playScene = scene.id;
-          bubbles.replaceChildren();
-          view = views.select(scene.world);
-          backend.textContent = view.renderer.backend;
-          framing =
-            scene.world.mode === "TwoD" && scene.id !== draft.project.active_scene
-              ? sceneBounds(runtime.scene.actors)
-              : null;
-        }
-        const paint = runtime.interface();
-        if (paint !== undefined && !ui.draw(paint)) throw new Error("The game's interface could not be drawn.");
-        view.renderer.pluginMeshes?.(runtime.pluginMeshes());
-        playCenter = framing?.center ?? center;
-        playZoom = framing ? fitZoom(framing) : zoom;
-        const eye = scene.world.mode === "TwoD" && runtime.view?.(stage.clientWidth, stage.clientHeight);
-        if (eye) {
-          playCenter = [eye[0], eye[1]];
-          playZoom = eye[2];
-        }
-      }
       if (gesture?.drag?.look) {
         renderer.fly(keys, Math.min(0.1, (time - lastFly) / 1000));
         lastFly = time;
       }
-      if (!runtime && inspectModel?.preview) scene = inspectModel.preview(scene, time);
-      if (!runtime && clips?.preview) scene = clips.preview(scene);
-      view.renderer.draw(scene, {
+      if (inspectModel?.preview) scene = inspectModel.preview(scene, time);
+      if (clips?.preview) scene = clips.preview(scene);
+      renderer.draw(scene, {
         tool: mode,
         snap,
         cameraPreview,
-        center: runtime ? playCenter : center,
-        zoom: runtime ? playZoom : zoom,
-        editing: !running,
-        painting: !running && tiles?.painting,
-        selected: running || cameraPreview || voxel?.editing ? null : current.selected_actor,
-        grid: grid && !running && !cameraPreview,
+        center,
+        zoom,
+        editing: true,
+        painting: tiles?.painting,
+        selected: cameraPreview || voxel?.editing ? null : current.selected_actor,
+        grid: grid && !cameraPreview,
       });
-      if (runtime) speak(scene.actors, view, playCenter, playZoom);
-      const amount =
-        scene.world.mode === "ThreeD"
-          ? running
-            ? scene.world.camera.zoom
-            : renderer.camera().zoom
-          : runtime
-            ? playZoom
-            : zoom;
+      const amount = threeD ? renderer.camera().zoom : zoom;
       const label = Math.round(amount * 100) + "%";
       if (tools.reset.textContent !== label) tools.reset.textContent = label;
-      if (runtime || view.renderer.animated || gesture?.drag?.look) schedule();
+      if (renderer.animated || gesture?.drag?.look) schedule();
     } catch (e) {
-      if (running) stop();
       report(e);
     }
   }
@@ -670,66 +593,31 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
   }
 
   function stop() {
-    touches.clear();
     terrain?.cancel();
     cancelDrag();
-    generation++;
     keys.clear();
     if (!running) return;
     running = false;
-    runtime?.destroy();
-    runtime = null;
     playEvents.abort();
-    ui?.clear();
-    ui = null;
-    uiActs = [];
-    view = editorView;
-    views = playScene = framing = null;
     backend.textContent = renderer.backend;
-    bubbles.replaceChildren();
     inspect();
   }
 
   async function play() {
     if (running) return stop();
     cancelDrag();
-    const id = ++generation;
     playEvents = new AbortController();
     const { signal } = playEvents;
     running = true;
-    ui = interfaceLayer(overlay, stage, (json) => uiActs.length < 32 && uiActs.push(json), signal);
     report();
     inspect();
-    canvas.focus();
-    try {
-      const prepared = await prepareViews(canvas, draft.project, signal, renderer);
-      if (signal.aborted) return;
-      views = prepared;
-      for (const item of views.items) {
-        if (item.canvas === canvas) {
-          item.touches = touches;
-          continue;
-        }
-        const target = item.canvas;
-        item.touches = gameTouches(target, signal, () => !!runtime, () => hasOrbit(runtime?.scene));
-        target.addEventListener("blur", releaseKeys, { signal });
-        target.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
-        target.addEventListener("renderererror", rendererError, { signal });
-        if (item.renderer.pick)
-          target.addEventListener("click", (e) => runtime?.click(item.renderer.pick(e)), { signal });
-      }
-      playCenter = center;
-      playZoom = zoom;
-      const player = await startPreview(copyProject(draft.project), views.tracing);
-      if (generation !== id) return player.destroy();
-      runtime = player;
-      previous = 0;
-      schedule();
-    } catch (e) {
-      if (generation !== id) return;
+    backend.textContent = "Loading WebGPU player…";
+    await playDraft(stage, draft.project, signal, () => {
+      backend.textContent = "WebGPU";
+    }, (error) => {
       stop();
-      report(e);
-    }
+      report(error);
+    }, stop);
   }
 
   on(root, "click", (event) => {
@@ -815,13 +703,10 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
     },
     { passive: false },
   );
-  on(canvas, "click", (event) => {
-    if (runtime && threeD) runtime.click(renderer.pick(event));
-  });
   on(canvas, "contextmenu", (event) => event.preventDefault());
   on(canvas, "auxclick", (event) => event.preventDefault());
   on(canvas, "pointerdown", (event) => {
-    if (running && event.pointerType === "touch") return;
+    if (running) return;
     if (event.pointerType === "touch" && gesture?.finger) {
       event.preventDefault();
       // Drop any uncommitted actor drag when the second finger takes over.
@@ -981,17 +866,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
         if (event.code === "KeyG") tools["grid-3x3"].click();
       }
     }
-    if (
-      running &&
-      event.target === view.canvas &&
-      !event.metaKey &&
-      !event.ctrlKey &&
-      !event.altKey &&
-      event.key !== "Tab"
-    ) {
-      event.preventDefault();
-      keys.add(event.code);
-    } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
       event.preventDefault();
       historyEdit(event.shiftKey ? "redo" : "undo");
     }
@@ -1003,7 +878,7 @@ export async function mountGame(container, { getDraft, commit, startPreview, onP
   function releaseKeys() {
     // Portal swaps focus the replacement canvas before the next frame.
     queueMicrotask(() => {
-      if (document.activeElement === view.canvas) return;
+      if (document.activeElement === canvas) return;
       keys.clear();
       cursor();
     });

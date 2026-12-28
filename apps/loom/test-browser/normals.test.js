@@ -71,8 +71,11 @@ test("Preview a normal, relight it, bake once and apply it to the 3D game view",
   await page.reload();
   await ready();
   assert.deepEqual(await read(), after);
-  await click("Play");
-  await click("Stop");
+  if (process.env.LOOM_TEST_BUILD) {
+    await click("Play");
+    await page.getByLabel("Playing project").waitFor();
+    await click("Stop");
+  }
 });
 
 test("2D previews keep bakes as independent assets", async (t) => {

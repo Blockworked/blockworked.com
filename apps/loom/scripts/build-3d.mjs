@@ -62,3 +62,16 @@ if (!process.argv.includes("--image-only")) {
     banner: { js: "/*! Three.js\n" + license + "*/" },
   });
 }
+const pngLicenses = await Promise.all(
+  ["fast-png", "fflate", "iobuffer"].map((name) => readFile("node_modules/" + name + "/LICENSE", "utf8")),
+);
+// Registered players load standalone image files from the opening pack.
+await build({
+  stdin: { contents: 'export { encode } from "fast-png";', resolveDir: process.cwd() },
+  outfile: "public/image-png.js",
+  banner: { js: "/*! " + pngLicenses.join("\n") + "*/" },
+  bundle: true,
+  format: "esm",
+  target: "es2022",
+  minify: true,
+});

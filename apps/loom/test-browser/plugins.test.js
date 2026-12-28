@@ -1,3 +1,4 @@
+import { stageEngine, gpuOptions } from "./hosted-fixture.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { decode, encode } from "fast-png";
@@ -6,7 +7,7 @@ import { local } from "../scripts/local.js";
 import { validateProject } from "../src/validate.js";
 
 async function grass(canvas) {
-  const { width, height, data, channels } = decode(await canvas.screenshot({ scale: "css" }));
+  const { width, data, channels } = decode(await canvas.screenshot({ scale: "css" }));
   let points = [];
   for (let i = 0; i < data.length; i += channels) {
     if (data[i + 1] > 70 && data[i + 1] > data[i] * 1.5 && data[i + 1] > data[i + 2] * 1.4) {
@@ -25,9 +26,11 @@ async function target(canvas) {
 }
 
 test("Generate, edit and share a Voxel mesh with the linked palette importer", async (t) => {
-  const { origin, sessions, close } = await local();
+  const { origin, sessions, close, mf } = await local();
   t.after(close);
-  const browser = await chromium.launch({
+  const build = process.env.LOOM_TEST_BUILD;
+  if (build) await stageEngine(mf, build);
+  const browser = await chromium.launch(build ? gpuOptions : {
     executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
     args: [
       "--enable-unsafe-swiftshader",
@@ -157,9 +160,11 @@ test("Generate, edit and share a Voxel mesh with the linked palette importer", a
   const href = await page.getByRole("link", { name: "Share", exact: true }).getAttribute("href");
   await page.context().clearCookies();
   await page.goto(origin + href);
-  await click("Play");
-
-  await target(page.getByLabel("Playing project"));
+  if (build) {
+    await click("Play");
+    await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
+    await target(page.getByLabel("Playing project"));
+  }
   // A palette is local to this editor session. Project data gets the chosen color only.
   await page.goto(origin + "/studio?view=game");
   await ready();

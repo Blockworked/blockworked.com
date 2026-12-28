@@ -1,3 +1,4 @@
+import { stageEngine, gpuOptions } from "./hosted-fixture.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright";
@@ -5,9 +6,11 @@ import { local } from "../scripts/local.js";
 import { validateProject } from "../src/validate.js";
 
 test("a 3D plane can be sculpted, painted, undone, reopened and played", async (t) => {
-  const { origin, close } = await local();
+  const { origin, close, mf } = await local();
   t.after(close);
-  const browser = await chromium.launch({
+  const build = process.env.LOOM_TEST_BUILD;
+  if (build) await stageEngine(mf, build);
+  const browser = await chromium.launch(build ? gpuOptions : {
     executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
     args: [
       "--enable-unsafe-swiftshader",
@@ -30,7 +33,7 @@ test("a 3D plane can be sculpted, painted, undone, reopened and played", async (
   const canvas = page.getByLabel("Game view", { exact: true });
   const panel = page.getByRole("group", { name: "Terrain", exact: true });
   await page.goto(origin + "/studio?mode=3d&view=game");
-  await page.getByText(process.env.LOOM_3D_WEBGPU ? "WebGPU" : "WebGL2", { exact: true }).waitFor();
+  await page.getByText(build ? /^Web(GPU|GL2)$/ : process.env.LOOM_3D_WEBGPU ? "WebGPU" : "WebGL2", { exact: true }).waitFor();
   await ready();
   const box = await canvas.boundingBox();
   const x = box.x + box.width * 0.31;
@@ -74,9 +77,11 @@ test("a 3D plane can be sculpted, painted, undone, reopened and played", async (
   await ready();
   assert.equal((await read()).world.wind.speed, 8);
   assert.deepEqual(await terrain(), painted);
-  await click("Play");
-  await page.waitForTimeout(600);
-  await click("Stop");
+  if (build) {
+    await click("Play");
+    await page.getByLabel("Playing project").waitFor();
+    await click("Stop");
+  }
   assert.deepEqual(await terrain(), painted);
   assert.deepEqual(errors, []);
 });

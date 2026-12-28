@@ -119,9 +119,8 @@ test("disposable Worker only changes connect-src on opted-in top-level Studio HT
     "/studio.html",
     "/studio/",
     "/openrouter-callback",
-    "/player-frame",
-    "/player-frame.html",
-    "/player-worker.js",
+    "/draft-player.js",
+    "/project-build.js",
     "/image-worker.js",
     "/shader-worker.js",
     "/studio.js",
@@ -138,7 +137,6 @@ test("disposable Worker only changes connect-src on opted-in top-level Studio HT
       assert.equal(after.headers.get("Referrer-Policy"), "no-referrer");
       assert.equal(after.headers.get("Cross-Origin-Opener-Policy"), null);
     }
-    if (path === "/player-frame") assert.match(csp(after), /connect-src 'none';/);
     assert.ok(!(await after.text()).includes(marker), path);
     await before.body?.cancel();
   }

@@ -990,6 +990,15 @@ export function mountAssets({ getDraft, save, scene, getWasm, game, showGame, pl
   filter.onchange = search.oninput = render;
   return {
     refresh,
+    display,
+    reveal(id) {
+      if (playing() || !editing) return notice("Playback active: stop the game before opening Assets.");
+      display(true);
+      const item = entries.get(id);
+      if (!item) return notice("Missing asset: import the file and apply it to the actor again.");
+      go(item.folder ?? "", id);
+      list.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+    },
     update(ready, enabled) {
       toggle.disabled = !ready;
       editing = enabled;

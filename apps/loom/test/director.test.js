@@ -14,8 +14,6 @@ import {
   updateEnvironment,
   revertEnvironment,
 } from "../public/director-links.js";
-import { playbackScenes } from "../public/playback.js";
-import { validEnvironmentRow, applyDirector } from "../public/scene-frame.js";
 
 function project() {
   const p = start3D(structuredClone(starter));
@@ -86,12 +84,6 @@ test(
     const [moments, presets] = JSON.parse(wasm.director_presets());
     const p = project();
     const d = p.world.director;
-    const vm = () => {
-      validateProject(p, { publish: true });
-      const result = new wasm.Preview(JSON.stringify(p));
-      t.after(() => result.free());
-      return result;
-    };
     for (const [, template] of moments) stamp(d, template);
     assert.deepEqual(
       d.exposure.keys.map((k) => k.time),
@@ -99,15 +91,6 @@ test(
     );
     d.day_length = 24;
     d.time_of_day = 6;
-    const clock = vm();
-    const scene = playbackScenes(p);
-    for (let i = 0; i < 60; i++) scene.actors(0, clock.step(1 / 60, "[]"), clock.environment());
-    const live = scene.scenes[0].world;
-    assert.ok(Math.abs(live.post.exposure_ev - sample(d.exposure, 7)) < 1e-4);
-    assert.equal(live.clouds.enabled, true);
-    assert.notDeepEqual(live.lighting.light_direction, p.world.lighting.light_direction);
-    assert.equal(p.world.post.exposure_ev, 9.7);
-    assert.equal(p.world.clouds.enabled, false);
     for (const preset of presets) saveWeather(d, preset, preset.name + " copy");
     const storm = d.presets.find((p) => p.name === "Storm copy");
     storm.values.wind_speed = 32;
@@ -136,26 +119,7 @@ test(
         { type: "Say", text: text("Storm arrived") },
       ),
     ];
-    const blend = vm();
-    let frame;
-    for (let i = 0; i < 35; i++) frame = blend.step(1 / 60, "[]");
-    const env = blend.environment();
-    const actors = scene.actors(0, frame, env);
-    assert.equal(actors[0].say, "Storm arrived");
-    const changed = scene.scenes[0].world;
-    assert.equal(changed.post.exposure_ev, 6);
-    assert.equal(changed.fog.height.distance, 10);
-    assert.equal(changed.wind.speed, 32);
-    assert.equal(changed.lighting.illuminance, 2000);
-    const extra = changed.directorFrame;
-    const row = [6, true, 10, extra];
-    assert.ok(validEnvironmentRow(row));
-    assert.ok(validEnvironmentRow([6, true, 10, true, 3, 5, extra]));
-    const guest = structuredClone(p.world);
-    assert.ok(applyDirector(guest, ...extra));
-    assert.equal(guest.wind.speed, 32);
-    assert.ok(!validEnvironmentRow([6, true, 10, [extra[0].with(9, 2), []]]));
-    assert.ok(!validEnvironmentRow([6, true, 10, [extra[0], [[0, 1, 2, 3, "url"]]]]));
+    validateProject(p, { publish: true });
     storm.values.cloud_type = 8;
     assert.throws(() => validateProject(p));
   },
