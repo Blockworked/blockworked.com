@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
-import { gunzipSync } from "node:zlib";
 import { readRoom, roomImpulse, roomOutput } from "../public/audio-room.js";
 import { validateProject } from "../src/validate.js";
 import { chirper, workshop } from "./audio-fixture.js";
@@ -118,45 +116,4 @@ test("Room validation accepts old starters and presets but refuses recorded impu
   assert.throws(() => check(invalid), /Unknown reverb/);
   preset.preset = "  CAVE  ";
   check(invalid);
-});
-
-const bundle = new URL("../public/blockloom_web.bin", import.meta.url);
-test("Chirper changes the room in 2D and clears the override at the next scene", { skip: !existsSync(bundle) }, async (t) => {
-  const wasm = await import("../public/blockloom_web.js");
-  globalThis.document = { getElementById: () => null };
-  t.after(() => delete globalThis.document);
-  await wasm.default({ module_or_path: gunzipSync(readFileSync(bundle)) });
-  const three = workshop();
-  three.world.soundscape.reverb.mix = 0.4;
-  const preview = new wasm.Preview(JSON.stringify(three));
-  t.after(() => preview.free());
-  preview.step(1 / 60, "[]");
-  const configured = readRoom(preview.audioRoom());
-  assert.deepEqual(configured.spec, [0.4, 0.5, 1.5, 0.5, 0.2]);
-  assert.deepEqual([...configured.sends], [[1, 0.4]]);
-  assert.equal(preview.audioRoom(), undefined);
-
-  for (const [buses, wet] of [[[], [0.5, 0]], [["Sfx"], [0.5, 0]], [["Music"], [0, 0.5]], [["Master"], [0.5, 0.5]]]) {
-    const vm = new wasm.Preview(JSON.stringify(chirper(buses)));
-    t.after(() => vm.free());
-    const tick = (...keys) => vm.step(1 / 60, JSON.stringify(keys));
-    tick();
-    assert.equal(vm.audioRoom(), undefined);
-    const initial = JSON.parse(vm.audio());
-    assert.deepEqual(initial.map((v) => [v[1], v[2], v.length]), [["chirp", 0.5, 6], ["chirp", 1, 6]]);
-    for (let i = 0; i < 12; i++) tick();
-    const snap = readRoom(vm.audioRoom());
-    assert.deepEqual(snap.spec, cave);
-    assert.deepEqual([...snap.sends], initial.map(([id], i) => [id, wet[i]]));
-    assert.equal(vm.audioRoom(), undefined);
-    const [, timed] = JSON.parse(vm.audioV2());
-    assert.deepEqual(timed.map((v) => v.slice(0, 6)), initial);
-    assert.ok(timed.every((v) => v.length === 7 && v[6] > 0.19));
-    tick("Space");
-    for (let i = 0; i < 8; i++) tick();
-    assert.equal(vm.sceneIndex(), 1);
-    assert.deepEqual(JSON.parse(vm.audioRoom()), [1, 1, null, []]);
-    assert.equal(vm.audioRoom(), undefined);
-    assert.equal(JSON.parse(vm.audio()).length, 1);
-  }
 });

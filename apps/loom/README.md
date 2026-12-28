@@ -50,23 +50,18 @@ to editable projects.
   properties. Double-click an actor with an image or model in the tree
   or choose **Show in Assets** from its menu to find the file.
   Use **Add start block** on an empty canvas to begin a script.
-  **Play** runs a temporary copy. Game expands the preview while Split
-  keeps Code visible. **Pause** to step one frame at a time, **Resume**
-  to continue and **Stop** to restore the scene and panels.
-  Open **Run log** in the bottom bar to see messages and scene changes.
+  **Play** opens a temporary copy in the registered WebGPU engine. **Stop**
+  restores the scene and panels.
 - Use the scene menu to add, copy, rename, open or delete scenes
   and set the starting scene. Each of the 16 possible scenes can independently
   be 2D or 3D. Choose **Scene type** under **Manage scenes** > **New scene**
   or create one in Assets. Copies keep their original dimension. Use **Switch
-  scene** blocks to move between dimensions during play, including in Devices
-  and multiplayer. The 2D runtime supports
-  rectangles, circles, sprite sheets, tilemaps, keys, speech and Rapier physics.
+  scene** blocks to move between dimensions during play.
   The web import format excludes external files and dynamic libraries.
 - Interface uses Blockloom's native widget designer. Ctrl-click widgets or
   choose **Select multiple** to align or evenly space them. Set opacity,
-  rotation and offsets in the inspector. Game and Devices
-  show a passive preview of the layout. Widget actions and bindings do
-  not execute. Devices simulates logical screen sizes and rotation.
+  rotation and offsets in the inspector. Devices simulates logical screen
+  sizes and rotation.
   Use the desktop editor for Android installation and mirroring.
 - In My projects, select Publish on a game and confirm Publish now. Anyone
   can immediately find it in Discover, play it and download its source.
@@ -139,14 +134,9 @@ meshes in the tray.
 - Preview and rename sounds in the tray, then use sound blocks in Play,
   Devices or a shared game. Import up to 10 seconds and 4 MiB of WAV, MP3,
   OGG or FLAC supported by the browser. Clips are stored as 22,050 Hz mono.
-  Remote guests do not receive an audio stream.
-- Use **Resume audio** if the browser pauses playback. A running game can
-  resume a loop at its current position and skip expired one-shots. This
-  needs the matching Preview and host builds. Older combinations use the
-  six-field audio snapshot without a playhead.
 - In 3D, fixed solid walls affect positional volume and pan when occlusion
   is enabled. Hearing rules can send a message to a guard and show a
-  caption. **Hide captions** changes only this browser's preference.
+  caption.
   Captions and gameplay hearing still work at zero volume.
 - Stop or retune sounds on one emitter without changing global copies.
   With strict emitters enabled, deleting the actor stops its sounds.
@@ -207,11 +197,7 @@ Apply or revert individual overrides, or unpack to break the link. External
 joint targets cannot be included.
 
 Use two fingers to pan and zoom while editing. During play, touch blocks
-read up to 16 contacts. On a touch screen, a game shows a stick and buttons for
-the keys and actions its blocks read, with the pictures and labels set in
-Blockloom. A game's own touch controls work too, and replace the automatic ones
-they cover. Turn the automatic ones off on Blockloom's Input actions page.
-Remote player seats send key input only, so online rooms show neither.
+read up to 16 contacts.
 
 ## 2D and 3D tilemaps
 
@@ -252,8 +238,7 @@ In the web player, use WASD or the arrow keys to move, Space to jump,
 Shift to sprint, drag to orbit and scroll to zoom. The character follows the
 boulder with its head. On collision, the go-limp block switches control
 to jointed Rapier bodies that hit the ground and other objects. The get-up
-block blends back to animation where the character landed. Older releases
-of this starter load the missing skin at playback without changing the save.
+block blends back to animation where the character landed.
 
 Desktop publishing converts local OBJ geometry and self-contained GLB files
 under the project’s assets folder into web meshes. GLB supports one shared
@@ -288,8 +273,7 @@ Open **Game** to arrange actors. On small screens the current tool opens
 the tool list. **Controls** below the scene shows shortcuts for the current
 dimension. **Appearance** opens the selected actor's properties. Use
 **Jump to section** to reach physics, world settings and plugin tools.
-**Pause** freezes a running preview, **Step** advances one simulation tick
-and **Resume** continues. **Stop** returns to editing.
+**Stop** returns to editing.
 
 In 2D, drag an actor to move it or use the arrow keys to nudge it.
 Hold Shift to nudge by 10 pixels. Choose **Rotate** and drag the ring,
@@ -359,12 +343,8 @@ In 3D, use the handles on the selected actor or navigate with the mouse.
   get up** to create two key scripts. Each skin supports up to 96 bones,
   four influences per vertex and 2–32 simulated bones. A scene supports
   up to 256 simulated bones. OBJ files contain no skeleton.
-- The self-hosted Three.js bundle loads for 3D and uses WebGPU with a
-  WebGL2 fallback. The isolated public player runs the block VM and
-  Rapier in Wasm. Only the host simulates online rooms. Guests receive
-  the scene, transforms, poses, camera, lighting and environment changes.
-  Rooms limit a frame to 32 KiB. The host omits ragdoll transforms on frames that exceed this limit.
-  The web player cannot run arbitrary plugin scripts.
+- The editor loads its Three.js bundle for 3D and can use WebGL2. Game
+  playback requires WebGPU and the registered Blockloom engine.
 
 ## Physics in 2D and 3D
 
@@ -404,7 +384,7 @@ and collision options, then add editable arrow controls or enable the
 character motor. Use WASD or the arrow keys, Space to jump, Shift to sprint
 and C to crouch. In 2D, enable **Top-down movement** to move in both axes
 without gravity. A motor can follow a player seat or script commands.
-Remote players have arrows and jump. AI ownership, custom layer overrides
+AI ownership, custom layer overrides
 and host gamepad bindings are unavailable.
 
 For objects with physics bodies, **Add joint** connects the selected actor
@@ -418,11 +398,11 @@ wheel and configurable joints work in both dimensions. Ball joints require
 In Game, turn on **Environment** > **Ray tracing** to trace reflections and
 indirect light. Adjust bounce count, light samples and distance. Projects
 that enable tracing in any scene or contain a tracing switch block show
-a device check on the play page. WebGPU is required for tracing. Visitors
-can turn it off before play. Software adapters default to standard lighting.
-Without WebGPU the same project plays with the WebGL2 lighting path.
+a Ray tracing option on the play page. Visitors can turn it off before
+play. The registered engine requires WebGPU. The editor can still use
+WebGL2 for scene editing.
 
-Primary surfaces use the existing renderer. Secondary rays traverse triangle
+In the editor, primary surfaces use the existing renderer. Secondary rays traverse triangle
 trees in a WebGPU shader. Rigid transforms update a small instance table.
 Animated models refit their trees. Up to 65,536 triangles participate in
 secondary visibility. Further meshes still draw in the primary view. The
@@ -451,55 +431,11 @@ Both plugins share their Rust implementation with desktop. The Wasm build
 links them directly. Published projects carry validated data. They cannot
 install native libraries, fetch plugins or execute uploaded plugin code.
 
-## Online Penalty kicks
+## Multiplayer blocks
 
-Open [Penalty kicks](https://loom.blockworked.com/?example=penalty-kicks)
-and choose Play online. Sign in with a Blockworked account, then
-copy the invite link. A friend with a different account opens it and chooses
-Join room. Player 1 shoots first. Hold Left or Right while pressing Space to
-pick a corner, or press Space alone to shoot down the middle. The other player
-moves the keeper with Left and Right. After five shots the players swap.
-
-It is an ordinary multiplayer project. Its blocks hold every rule, and it plays
-in the same rooms as any published game. Choose **Edit** to read or change it.
-Rooms close after three minutes idle or fifteen minutes in total. The invite
-stays in the URL fragment when the browser fetches the page, so chat previews
-show only the game.
-
-## Make a multiplayer game
-
-1. Select an actor in Studio, open **Multiplayer** and check **Allow online play**.
-   Set the maximum number of players from 2 to 8, including the host.
-2. Pick a player under **Add movement blocks** and apply. This inserts an
-   editable WHEN STARTED stack with four key checks. Repeat for other actors.
-3. Under **Test in Game View**, select a guest. Press Play and use the arrows
-   and Space for player 1, and WASD and F for that guest. Other guest seats
-   are connected and idle for this test. Choose **Host only** to play alone.
-4. Use **Events → Multiplayer** to check keys, count players, check connections
-   or respond when a player joins or leaves. A blank player field matches any
-   guest. The host is always player 1.
-5. Save to your account and publish the game from My projects. Open the
-   release, choose **Play online**, and share one invite link with friends.
-   Each player signs in separately and uses their own arrows and Space
-   or the onscreen buttons. Play solo remains available.
-
-Each guest keeps their player number through a disconnect. In games set for
-three or more players, **Leave room** frees that guest's seat. Remaining
-players keep their numbers. **End room** closes the room for everyone.
-Existing two-player releases stay two-player until you change the limit
-and publish an update. Either player can end a two-player room.
-
-My projects shows one Share link to the latest public release. Find earlier
-links and withdrawal controls under **Details → Publishing history**.
-
-The host's isolated browser player runs the VM. Keep that tab active.
-Reconnecting a guest keeps the host's game going. Reconnecting a host restarts
-the game. The host can modify the state, so avoid using this for ranked scores.
-Invites work only for the published revision. Edits and local previews never
-open a room. To remove online access to an older release, withdraw it.
-
-A playable Web build can be online too, with its own rules and longer rooms.
-See [Hosted games](docs/hosted-games.md#online-rooms).
+Use **Multiplayer** to author player limits and movement blocks. Studio and
+editable starter links preview a single player. To host online rooms, publish
+a multiplayer Web build from Blockloom. See [Hosted games](docs/hosted-games.md#online-rooms).
 
 ## Edit together
 
@@ -539,9 +475,14 @@ tests start both Workers in temporary Miniflare instances with independent
 databases and generated creator and reviewer sessions. They never need live
 credentials or Cloudflare resources.
 
-In a second terminal here, run `npm run test:browser` for software WebGL2,
-or `LOOM_WEBGPU=1 npm run test:browser` for a hardware WebGPU check. Set
-`CHROMIUM` for a different executable. Set `LOOM_HEADED=1` in a private
+In a second terminal here, run `npm run test:browser` for software WebGL2.
+
+For local playback checks, set `LOOM_TEST_BUILD` to a trusted staged Web build
+containing `scenes.json` and the matching player pack. Run
+`node --test --test-concurrency=1 test-browser/draft-player.test.js test-browser/example-player.test.js`.
+Use `LOOM_SOFTWARE_GPU=1` on headless machines without a WebGPU adapter.
+
+Set `CHROMIUM` to choose a browser. Use `LOOM_HEADED=1` in a private
 Wayland session to inspect the actual WebGPU presentation, and optionally
 `LOOM_SCREENSHOT` and `LOOM_EXPORT` to save the edited frame and project.
 The test creates a disposable profile on loopback port 8796. Set
@@ -572,13 +513,7 @@ request alongside the download because a cold probe can return null.
 GPUI retains control of backend selection.
 
 The build stages a self-hosted 3D renderer, generated glue and a gzipped module.
-For audio changes, stage the matching browser VM. Run
-`node --test test/audio*.test.js` for voice and room data, then
-`node --test --test-concurrency=1 test-browser/audio*.test.js` for
-Chromium playback. The worker negotiates `audioVersion: 2` for source
-time and `roomVersion: 1` for per-voice room sends independently.
-`node --test test-browser/audio-profile.js` measures the 32-loop
-workshop's Preview and snapshot cost.
+Run `node --test test/audio*.test.js` for audio import and room validation.
 
 Use `npm run build:3d` after editing the renderer alone. Run
 `LOOM_3D_WEBGPU=1 node --test test-browser/{assets,library,rig,bodies,tilemap,tilemap3d,scene3d,scenes,models,graph,navigation,terrain,starters,controller,joints,plugins,tracing}.test.js` for Chromium's
@@ -664,17 +599,14 @@ project source or running scripts. Draft links only get the generic site
 preview. Removing a release disables its preview image, though chat services
 may keep their own copies.
 
-Shared project pages start the VM only when a viewer selects Play. A
-sandboxed iframe with an opaque origin creates a dedicated worker. The
-parent transfers trusted glue and Wasm fetched without credentials, then
-sends validated project data through a private port. The frame's CSP denies
-network connections. No user JavaScript, plugin or Wasm uploads are accepted.
-Only one simulation frame runs at a time, with a two-second response limit.
-The viewer draws bounded frame data with WebGPU or WebGL2. Stop disposes
-the renderer and worker. The Chromium tests check storage and network
-denial, speech escaping, cancellation and timeout recovery.
+Play opens an opaque, sandboxed iframe from the registered engine. A published
+Web build keeps its pinned engine and game files. Editable projects, starter
+games and Studio previews use the current engine and an opening pack built
+locally from a copy. The editable file stays separate. Playback never sends a
+private draft to the build service.
 
-Before production, add a hard memory budget and consider a dedicated
-player domain outside the account cookie scope. Expand device coverage,
-add rate and storage limits across revisions, monitor the cleanup backlog,
-and integrate reporting and account deletion with Community.
+The local pack includes all scenes, embedded images, mono audio and static
+vertex-colored meshes. Projects with custom runtime plugins, compiled scripts,
+2D skeletons, or rigged, animated or textured meshes require a desktop Web build. Keep the
+source in Studio for editing. Uploading a compiled Web build alone does not
+provide the editable source.

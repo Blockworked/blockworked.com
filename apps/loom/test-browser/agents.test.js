@@ -7,6 +7,15 @@ import { library } from "../public/model-data.js";
 import { packImage } from "../public/image-codec.js";
 import { launch } from "./studio-session.js";
 
+async function privatePreview(dialog) {
+  await dialog.getByText("Playing a private copy.", { exact: false }).waitFor({ timeout: 30000 });
+  const frame = dialog.getByLabel("Playing project");
+  assert.equal(await frame.getAttribute("sandbox"), "allow-scripts allow-pointer-lock");
+  const game = await (await frame.elementHandle()).contentFrame();
+  assert.equal(await game.evaluate(() => self.origin), "null");
+  await game.waitForFunction(() => window.blockloom?.game_ready());
+}
+
 // Drive the registered local client. Intercept the callback before it leaves the browser.
 async function connect(page, origin, id) {
   const resource = origin + "/mcp";
@@ -43,7 +52,7 @@ async function connect(page, origin, id) {
   };
 }
 
-test("Connected agents preview, apply, undo, save and revoke in account Studio", async (t) => {
+test("Connected agents preview, apply, undo, save and revoke in account Studio", { skip: !process.env.LOOM_TEST_BUILD }, async (t) => {
   let conflictUrl;
   const { origin, sessions, db, page, click, ready } = await launch(t, {
     connectedAgents: true,
@@ -95,13 +104,7 @@ test("Connected agents preview, apply, undo, save and revoke in account Studio",
   const read = () => page.evaluate(() => window.loomWorkspace.read());
   const before = await read();
   const dialog = page.locator("#agents");
-  const score = (n) => dialog.getByText("Test Score " + n, { exact: true });
-  await score(0).waitFor({ timeout: 20000 });
-  assert.equal(await dialog.locator("iframe").getAttribute("sandbox"), "allow-scripts");
-  await dialog.getByLabel("Playing project").focus();
-  await page.keyboard.down("ArrowRight");
-  await score(1).waitFor();
-  await page.keyboard.up("ArrowRight");
+  await privatePreview(dialog);
   assert.equal((await read()) === before, true);
   assert.deepEqual(await row(), saved);
 
@@ -115,7 +118,7 @@ test("Connected agents preview, apply, undo, save and revoke in account Studio",
   await replace(proposal);
   await click("Back to connections");
   await click("Review");
-  await score(0).waitFor();
+  await privatePreview(dialog);
   await click("Apply to editor");
   await dialog.waitFor({ state: "hidden" });
   const applied = await read();
@@ -158,7 +161,7 @@ test("Connected agents preview, apply, undo, save and revoke in account Studio",
   const link = await call("preview_candidate", { projectId: id, candidateId: other.candidateId });
   await page.goto(link.url);
   await ready();
-  await score(0).waitFor();
+  await privatePreview(dialog);
   const unchanged = await read();
   const winner = await saveElsewhere();
   conflictUrl = origin + "/api/projects/" + id + "/agents/" + other.candidateId;
@@ -174,7 +177,7 @@ test("Connected agents preview, apply, undo, save and revoke in account Studio",
   const second = await page.context().newPage();
   second.setDefaultTimeout(15000);
   await second.goto(next.url);
-  await second.locator("#agents").getByText("Test Score 0", { exact: true }).waitFor();
+  await privatePreview(second.locator("#agents"));
   const pendingDraft = await second.evaluate(() => window.loomWorkspace.read());
   await click("Back to connections");
   await click("Revoke");
@@ -212,7 +215,7 @@ test("Studio hides agent controls for a disabled Worker even with a candidate li
   assert.deepEqual(probes, []);
 });
 
-test("Studio chat consents inline, stages via MCP and keeps Apply undoable", async (t) => {
+test("Studio chat consents inline, stages via MCP and keeps Apply undoable", { skip: !process.env.LOOM_TEST_BUILD }, async (t) => {
   const { origin, sessions, db, page, click, ready } = await launch(t, { connectedAgents: true });
   await page.context().addCookies([{ url: origin, name: "session", value: sessions.creator }]);
   await page.goto(origin);
@@ -247,11 +250,7 @@ test("Studio chat consents inline, stages via MCP and keeps Apply undoable", asy
   await send(prompt);
   await click("Allow for 15 minutes");
   const dialog = page.locator("#agents");
-  await dialog.getByText("Chat Score 0", { exact: true }).waitFor({ timeout: 15000 });
-  await dialog.getByLabel("Playing project").focus();
-  await page.keyboard.down("ArrowRight");
-  await dialog.getByText("Chat Score 5", { exact: true }).waitFor();
-  await page.keyboard.up("ArrowRight");
+  await privatePreview(dialog);
   assert.equal((await read()) === before, true);
   assert.ok(
     requests.every(
@@ -312,7 +311,7 @@ test("Guest chat lists actors and can opt into a browser model without a grant",
   await chat.getByText("Test browser reply").waitFor();
 });
 
-test("T3 Code connector uses consent, private review and revocation over stdio", async (t) => {
+test("T3 Code connector uses consent, private review and revocation over stdio", { skip: !process.env.LOOM_TEST_BUILD }, async (t) => {
   const { spawn } = await import("node:child_process");
   const { createInterface } = await import("node:readline");
   const { origin, sessions, page, ready, click } = await launch(t, { connectedAgents: true });
@@ -405,7 +404,7 @@ test("T3 Code connector uses consent, private review and revocation over stdio",
   assert.ok(proposal.url.startsWith(origin + "/studio?id=" + id + "&candidate="));
   await click("Connected agents");
   await click("Review");
-  await page.getByText("Agent Score 0", { exact: true }).waitFor();
+  await privatePreview(page.locator("#agents"));
   await click("Back");
   await click("Revoke");
   await page.getByText("No agents have access.").waitFor();

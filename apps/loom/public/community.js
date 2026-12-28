@@ -1,6 +1,5 @@
 import { projectBytes } from "./limits.js";
-import { deviceRequirement, graphicsSettings } from "./requirements.js";
-import { playerLimit } from "./multiplayer.js";
+import { graphicsSettings } from "./requirements.js";
 import {
   $,
   addFullscreen,
@@ -11,7 +10,6 @@ import {
   exitFullscreen,
   exportFile,
   link,
-  localKey,
   notice,
   touchFirst,
 } from "./ui.js";
@@ -445,12 +443,8 @@ function onlinePlay(item, play, stage, starter) {
   const label = invite ? "Join room" : "Play online";
   const build = item.build?.online;
   const details =
-    (invite
-      ? "Join the room or return to your seat. "
-      : "Play online with up to " + (build?.players ?? playerLimit(item.project)) + " players. ") +
-    (build
-      ? "Players sign in and share their display names, what they do in the game and room chat. The host’s browser runs and saves the room, separate from solo saves."
-      : "Players sign in and share their display names. The host runs the game and receives guests’ arrow key and Space inputs.");
+    (invite ? "Join the room or return to your seat. " : "Play online with up to " + build.players + " players. ") +
+    "Players sign in and share their display names, what they do in the game and room chat. The host’s browser runs and saves the room, separate from solo saves.";
   const enter = async () => {
     const { openGameRoom } = await import("./game-room.js");
     const query = (starter ? "?example=" : "?share=") + encodeURIComponent(item.id);
@@ -520,11 +514,11 @@ async function projectPage(source, id) {
   const scene = el("div", "player", cover(item));
   const saveInfo = el("p");
   saveInfo.role = "status";
-  const hosted = starter || !!item.build;
-  const graphics = hosted ? graphicsSettings(item) : null;
-  const { gameStorage, roomStorage } = hosted ? await import("./hosted-saves.js") : {};
-  const saves = hosted ? gameStorage(item, draft, session.saveProfile) : null;
-  const kept = hosted ? [saves] : [];
+  const editable = !item.build;
+  const graphics = graphicsSettings(item);
+  const { gameStorage, roomStorage } = await import("./hosted-saves.js");
+  const saves = gameStorage(item, draft, session.saveProfile);
+  const kept = [saves];
   if (item.build?.online && !draft && session.user)
     for (const role of ["host", "guest"]) kept.push(roomStorage(item, session.saveProfile, role));
   const report = (message) => {
@@ -552,12 +546,11 @@ async function projectPage(source, id) {
   });
   clear.hidden = true;
   async function showSaves() {
-    if (!saves) return;
     const found = await Promise.all(kept.map((storage) => storage.read().catch(() => null)));
     // A room's save is text. A solo game's is a map of its slots.
     clear.hidden = !!controller || !found.some((save) => save?.size || save?.length);
   }
-  let controller, dispose, capture;
+  let controller, capture;
   const thumbnail = button("Set thumbnail", "monitor", async () => {
     const pixels = await capture();
     const preview = el("canvas", "cover");
@@ -582,11 +575,10 @@ async function projectPage(source, id) {
   status.role = "status";
   const reset = (message = "") => {
     thumbnail.hidden = true;
-    if (hosted && touchFirst()) exitFullscreen(stage);
-    graphics?.lock(false);
+    if (touchFirst()) exitFullscreen(stage);
+    graphics.lock(false);
     controller?.abort();
-    dispose?.();
-    dispose = controller = null;
+    controller = null;
     showSaves();
     scene.replaceChildren(cover(item));
     play.replaceChildren(icon("play"), message ? "Retry" : multiplayer ? "Play solo" : "Play");
@@ -599,77 +591,63 @@ async function projectPage(source, id) {
     async () => {
       if (controller) return reset();
       // The page leaves a phone too little room for a game and its touch controls.
-      if (hosted && touchFirst()) enterFullscreen(stage, true).catch(() => {});
+      if (touchFirst()) enterFullscreen(stage, true).catch(() => {});
       if (multiplayer) multiplayer.online.disabled = true;
       controller = new AbortController();
       const { signal } = controller;
-      if (hosted) {
-        graphics.lock(true);
-        clear.hidden = true;
-        report(saveHint);
-        play.replaceChildren(icon("square"), "Cancel");
-        const retrying = !!status.textContent;
-        status.textContent = "Loading player…";
-        try {
-          const { playHosted } = await import("./hosted.js");
-          if (starter && (!item.build || retrying)) {
-            const [{ exampleBuild }, player] = await Promise.all([
-              import("./example-build.js"),
-              api("engines/current"),
-            ]);
-            if (signal.aborted) return;
-            const { build, data } = await exampleBuild(item.project, player, item.player_world);
-            if (signal.aborted) return;
-            item.build = build;
-            item.opening = data;
-          }
-          if (signal.aborted) return;
-          capture = playHosted(
-            scene,
-            item,
-            draft,
-            signal,
-            () => {
-              thumbnail.hidden = false;
-              play.replaceChildren(icon("square"), "Stop");
-              status.textContent = "";
-            },
-            reset,
-            retrying,
-            saves,
-            report,
-          );
-        } catch (error) {
-          if (!signal.aborted) reset(error.message);
-        }
-        return;
-      }
+      graphics.lock(true);
+      clear.hidden = true;
+      report(saveHint);
+      play.replaceChildren(icon("square"), "Cancel");
+      const retrying = !!status.textContent;
+      status.textContent = "Loading player…";
       try {
-        const { playShared } = await import("./player.js");
-        dispose = await playShared(scene, item.project, controller.signal, null, null, source + ":" + id);
-        play.replaceChildren(icon("square"), "Stop");
-      } catch (e) {
-        if (multiplayer) multiplayer.online.disabled = false;
-        controller.abort();
-        controller = null;
-        scene.replaceChildren(cover(item));
-        throw e;
+        const { playHosted } = await import("./hosted.js");
+        if (editable && (!item.build || retrying)) {
+          const [{ projectBuild }, player] = await Promise.all([
+            import("./project-build.js"),
+            api("engines/current"),
+          ]);
+          if (signal.aborted) return;
+          const { build, data } = await projectBuild(item.project, player, starter ? item.player_world ?? {} : undefined);
+          if (signal.aborted) return;
+          item.build = build;
+          item.opening = data;
+        }
+        if (signal.aborted) return;
+        capture = playHosted(
+          scene,
+          item,
+          draft,
+          signal,
+          () => {
+            thumbnail.hidden = false;
+            play.replaceChildren(icon("square"), "Stop");
+            status.textContent = "";
+          },
+          reset,
+          retrying,
+          saves,
+          report,
+        );
+      } catch (error) {
+        if (!signal.aborted) reset(error.message);
       }
     },
     "primary",
   );
   window.addEventListener("pagehide", () => controller?.abort(), { once: true });
   const controls = el("div", "tools", play);
-  if (hosted) controls.append(status);
+  controls.append(status);
   const stage = el("div", "play-stage", scene, controls);
   const enabled =
-    !draft && item.kind === "game" && (item.build ? item.build.online : item.project?.multiplayer?.enabled);
+    !draft && item.kind === "game" && item.build?.online;
   const multiplayer = enabled ? onlinePlay(item, play, stage, starter) : null;
   if (multiplayer) {
     controls.replaceChildren(el("div", "buttons", play, multiplayer.online), status);
     window.addEventListener("hashchange", () => location.reload());
   }
-  addFullscreen(stage, controls, hosted);
+  addFullscreen(stage, controls, true);
   const actions = el("div", "tools");
   if (!published && item.project) {
     actions.append(link("Edit", "pencil", draft ? studio(item.id) : "/studio?example=" + item.id, "button"));
@@ -720,7 +698,6 @@ async function projectPage(source, id) {
   const author = draft ? session.user.name : starter ? "Blockworked" : item.author;
   const credit = label(item) + " by " + author;
   const byline = published ? credit : metadata(credit, draft ? "Private draft" : "Starter project");
-  const requirement = hosted ? graphics.box : deviceRequirement(item.project, stage);
   const info = el(
     "section",
     "",
@@ -728,8 +705,7 @@ async function projectPage(source, id) {
     el("p", "", byline),
     el("p", "", item.description),
     ...(enabled ? [el("p", "", multiplayer.details)] : []),
-    ...(hosted ? [el("p", "", "This Web build needs WebGPU."), saveInfo, clear] : []),
-    ...(requirement ? [requirement] : []),
+    el("p", "", "This Web build needs WebGPU."), saveInfo, clear, graphics.box,
     actions,
   );
   main.replaceChildren(

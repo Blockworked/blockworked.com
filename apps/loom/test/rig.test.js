@@ -4,14 +4,14 @@ import test from "node:test";
 import { gunzipSync } from "node:zlib";
 import { library } from "../public/model-data.js";
 import { readRig, linkRigs, applyRig, validateRig } from "../public/rig.js";
-import { validTransformTail } from "../public/scene-frame.js";
+
 import starter from "../src/starter.json" with { type: "json" };
 import { validateProject } from "../src/validate.js";
 import { signal } from "./rig-fixture.js";
 import { spriteCover } from "../src/sprite-cover.js";
 
 const bundle = new URL("../public/blockloom_web.bin", import.meta.url);
-const wasm = { skip: !existsSync(bundle) && "Build the browser editor to run the animation VM" };
+const wasm = { skip: !existsSync(bundle) && "Build the browser editor to check skeleton import" };
 async function runtime() {
   const api = await import("../public/blockloom_web.js");
   globalThis.document = { getElementById: () => null };
@@ -24,7 +24,6 @@ async function runtime() {
 }
 
 async function fixture() {
-  const { Preview } = await runtime();
   const project = structuredClone(starter);
   project.scenes[0].actors = project.actors;
   const actor = project.actors[0];
@@ -40,62 +39,11 @@ async function fixture() {
   assert.equal(item.rig.skeleton.images, undefined);
   applyRig({ project }, actor, { id: rig, ...item });
   const spec = actor.components.find((c) => c.component === "Animation").animation;
-  return { project, actor, entries, item, image, spec, Preview };
+  return { project, actor, entries, item, image, spec };
 }
 
-test("2D rigs use native Spine poses, blend by actor variable, and follow skin changes", wasm, async (t) => {
-  const { project, actor, spec, Preview } = await fixture();
-  const blend = {
-    x: "steer",
-    y: "",
-    points: [
-      { clip: "Left", x: -1, y: 0 },
-      { clip: "Right", x: 1, y: 0 },
-    ],
-  };
-  actor.variables.push({ name: "steer", value: { kind: "Number", value: 0.5 } });
-  spec.states.push({
-    name: "Drive",
-    clip: "Left",
-    speed: 1,
-    next: "",
-    transitions: [],
-    root_motion: false,
-    blend,
-  });
-  spec.initial = "Drive";
-  validateProject(project, { publish: true });
-  for (const [skin, expected] of [
-    ["", 2.5],
-    ["spare", 6.5],
-  ]) {
-    spec.skin = skin;
-    const vm = new Preview(JSON.stringify(project));
-    t.after(() => vm.free());
-    const frame = JSON.parse(vm.step(1 / 60, "[]"))[0];
-    assert.equal(frame.spriteClip, 1);
-    assert.equal(frame.rigPose.length, 1);
-    assert.equal(frame.rigPose[0][1], expected);
-    const row = [...Array(10), frame.rigPose];
-    assert.equal(validTransformTail(row, false), true);
-    row[10][0][1] = Infinity;
-    assert.equal(validTransformTail(row, false), false);
-  }
-  // A point may carry its stride and footfalls, as desktop measures them.
-  Object.assign(blend.points[1], { stride: 1.5, contacts: [[0.25, 0.7], [0.75, 0.2]] });
-  validateProject(project, { publish: true });
-  for (const bad of [{ stride: -1 }, { contacts: [] }, { contacts: [[0.2, 1.5]] }, { contacts: [[0.2]] }]) {
-    const point = { ...blend.points[1], ...bad };
-    blend.points[1] = point;
-    assert.throws(() => validateProject(project, { publish: true }), JSON.stringify(bad));
-    blend.points[1] = { clip: "Right", x: 1, y: 0 };
-  }
-  blend.points[0].clip = "Unknown";
-  assert.throws(() => validateProject(project, { publish: true }));
-});
-
 test("rig controls scrub the same native pose as playback, and 2D weights interpolate", wasm, async (t) => {
-  const { project, item, spec, Preview, entries, image } = await fixture();
+  const { project, item, spec, entries, image } = await fixture();
   const { Skeleton, blend_weights } = await runtime();
   const native = new Skeleton(JSON.stringify(item.rig));
   t.after(() => native.free());
@@ -103,11 +51,6 @@ test("rig controls scrub the same native pose as playback, and 2D weights interp
   assert.equal(pose[0][1], 6);
   spec.states.push({ name: "Turn", clip: "Swing", speed: 1, next: "", transitions: [], root_motion: false });
   spec.initial = "Turn";
-  const vm = new Preview(JSON.stringify(project));
-  t.after(() => vm.free());
-  let frame;
-  for (let i = 0; i < 30; i++) frame = JSON.parse(vm.step(1 / 60, "[]"))[0];
-  assert.ok(Math.abs(frame.rigPose[0][1] - 6) < 0.0001);
   const points = [
     [0, 0],
     [0, 1],
@@ -165,57 +108,4 @@ test("Rig covers composite all slots into one bounded preview", wasm, async () =
   );
   assert.equal(shapes.length, 576);
   assert.deepEqual([...new Set(shapes.map((row) => row[6]))], ["#ff0022", "#00ff00"]);
-});
-
-test("Rig transitions interpolate bone transforms instead of fading whole images", wasm, async (t) => {
-  const { project, actor, spec, Preview } = await fixture();
-  spec.states = ["Left", "Right"].map((name) => ({
-    name,
-    clip: name,
-    speed: 1,
-    next: "",
-    transitions: [],
-    root_motion: false,
-  }));
-  spec.initial = "Left";
-  spec.states[0].transitions.push({
-    to: "Right",
-    when: { kind: "Variable", name: "change", compare: "Equal", value: "1" },
-    blend: 0.2,
-  });
-  actor.variables.push({ name: "change", value: { kind: "Number", value: 1 } });
-  validateProject(project, { publish: true });
-  const vm = new Preview(JSON.stringify(project));
-  t.after(() => vm.free());
-  function value() {
-    const frame = JSON.parse(vm.step(1 / 60, "[]"))[0];
-    assert.equal(frame.spriteFade, undefined);
-    return frame.rigPose[0][1];
-  }
-  assert.equal(value(), -5);
-  for (let i = 0; i < 5; i++) value();
-  assert.ok(Math.abs(value()) < 0.001);
-  for (let i = 0; i < 6; i++) value();
-  assert.equal(value(), 5);
-});
-
-test("Imported event timelines can advance a skeletal state", wasm, async (t) => {
-  const { project, spec, Preview } = await fixture();
-  spec.states = ["Swing", "Left"].map((name) => ({
-    name,
-    clip: name,
-    speed: 1,
-    next: "",
-    transitions: [],
-    root_motion: false,
-  }));
-  spec.initial = "Swing";
-  spec.states[0].transitions.push({ to: "Left", when: { kind: "Marker", name: "Midpoint" }, blend: 0 });
-  validateProject(project, { publish: true });
-  const vm = new Preview(JSON.stringify(project));
-  t.after(() => vm.free());
-  const tick = () => JSON.parse(vm.step(1 / 60, "[]"))[0];
-  assert.equal(tick().spriteClip, 2);
-  for (let i = 0; i < 15; i++) tick();
-  assert.equal(tick().spriteClip, 0);
 });

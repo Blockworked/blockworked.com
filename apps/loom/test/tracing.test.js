@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { existsSync, readFileSync } from "node:fs";
-import { gunzipSync } from "node:zlib";
+
 import { BoxGeometry, BufferAttribute, BufferGeometry, SphereGeometry } from "three";
 import { packGeometry, refitGeometry } from "../src/ray-geometry.js";
 import { start3D } from "../public/scene.js";
@@ -129,54 +128,3 @@ test("refit keeps textured subtrees aligned and UV pairs intact", () => {
   assert.ok(refitGeometry(geo));
   assert.deepEqual(tree, original);
 });
-const bundle = new URL("../public/blockloom_web.bin", import.meta.url);
-test(
-  "tracing blocks see the active renderer and update lighting without changing the draft",
-  { skip: !existsSync(bundle) },
-  async (t) => {
-    globalThis.document = { getElementById: () => null };
-    t.after(() => delete globalThis.document);
-    const { default: init, Preview } = await import("../public/blockloom_web.js");
-    await init({ module_or_path: gunzipSync(readFileSync(bundle)) });
-    const p = scene();
-    const num = (value) => ({ kind: "Number", value });
-    const op = (op) => ({ kind: "Op", op, args: [], saved: num(0) });
-    const instructions = [
-      { type: "WhenStarted" },
-      { type: "SetRayTracing", enabled: true },
-      { type: "SetGiSamples", samples: num(4) },
-      { type: "SetGiBounces", bounces: num(2) },
-      { type: "Wait", duration: num(0.03) },
-      {
-        type: "If",
-        condition: op("RayTracingAvailable"),
-        body: [
-          {
-            id: "available",
-            kind: {
-              type: "If",
-              condition: op("IsRayTracing"),
-              body: [{ id: "say", kind: { type: "Say", text: { kind: "Text", value: "Tracing" } } }],
-            },
-          },
-        ],
-      },
-    ].map((kind, i) => ({ id: "ray" + i, kind }));
-    p.actors[0].strands = [{ id: "start", x: 0, y: 0, instructions }];
-    assert.ok(usesTracing(p));
-    validateProject(p, { publish: true });
-    for (const supported of [true, false]) {
-      const vm = new Preview(JSON.stringify(p));
-      vm.setTracingAvailable(supported);
-      t.after(() => vm.free());
-      let result;
-      for (let i = 0; i < 8; i++) result = JSON.parse(vm.step(1 / 60, "[]"));
-      const [, , rt] = JSON.parse(vm.environment());
-      assert.equal(rt.samples, 4);
-      assert.equal(rt.bounces, 2);
-      assert.equal(rt.enabled, true);
-      assert.equal(result[0].say, supported ? "Tracing" : "");
-    }
-    assert.equal(p.world.lighting.ray_tracing.enabled, false);
-  },
-);

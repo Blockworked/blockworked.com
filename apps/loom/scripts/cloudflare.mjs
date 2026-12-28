@@ -103,14 +103,14 @@ if (mode === "check-assets" || mode === "create-site") {
     blockloom_collab.bin blockloom_collab.js blockloom_web.bin blockloom_web.js sharing.js plugin-data.js
     bodies.js body-data.js browser.js clips.js cloud-data.js cloud-image.js cloud.css clouds.js
     code.html community.html community.js components.css components.js controller.js devices.css
-    devices.js director-data.js director-links.js director.css director.js draft-store.js environment.js example-build.js
-    gamepad.js game-room.js game.css game.js hosted.js hosted-input.js hosted-room.js hosted-saves.js gpu.js graph-board.js graph-editor.js graph.css icons.js
+    devices.js director-data.js director-links.js director.css director.js draft-store.js environment.js project-build.js
+    draft-player.js game-room.js game.css game.js hosted.js hosted-input.js hosted-room.js hosted-saves.js gpu.js graph-board.js graph-editor.js graph.css icons.js
     image-codec.js image-deflate.js image-png.js image-import.js image-worker.js import-review.js index.html
-    interface-paint.js interface-pictures.js joints.js limits.js logo-16.png logo.png lucide-license.txt material-inspector.js
+    interface-pictures.js joints.js limits.js logo-16.png logo.png lucide-license.txt material-inspector.js
     materials.js media.js model-data.js models.js multiplayer.js normals.css normals.js online.css
-    palette.js playback.js player-frame.html player-frame.js player-worker.js player.js prefab.css
+    palette.js playback.js prefab.css
     prefab.js renderer3d.js requirements.js rig.js scene-frame.js scene-tools.js scene.js scenes.js
-    script-draft.css script-draft.js shader-graph.js shader-worker.js site.css speech.js sprites.js start.js
+    script-draft.css script-draft.js shader-graph.js shader-worker.js site.css sprites.js start.js
     states.css states.js studio.css studio.html studio.js surface-defaults.js surface-schema.js
     surface.js terrain.js theme.js tilemap.css tilemap.js touch.js ui.js voxel.js
   `.trim().split(/\s+/));
@@ -125,27 +125,10 @@ if (mode === "check-assets" || mode === "create-site") {
     const raw = readFileSync(path);
     assert(!isModule || raw.length <= 25 * 1024 * 1024, path + " exceeds the Workers asset limit");
     const bytes = isModule ? gunzipSync(raw) : raw;
-    if (path === "public/blockloom_web.js") {
-      // The sandbox substitutes its own module for every editor import.
-      const frame = readFileSync("public/player-frame.js", "utf8");
-      const bindings = new Set(Array.from(frame.matchAll(/(?:unavailable as|export const) (\w+)/g), (m) => m[1]));
-      const imports = /^import\s*\{([^}]+)\}\s*from ['"]\.\/(?:browser\.js|snippets\/[^'"]+)['"]/gm;
-      for (const [, names] of raw.toString().matchAll(imports)) {
-        for (const item of names.split(",")) {
-          const name = item.trim().split(/\s+/)[0];
-          if (name) assert(bindings.has(name), "Add the missing player binding for " + name + " in player-frame.js.");
-        }
-      }
-      const methods = [
-        "stepRoom(", "environment(", "sceneIndex(", "setTracingAvailable(", "bake_voxel(", "import_palette(",
-        "apply_tile_brush(", "tile_strip(", "class Skeleton ", "blend_weights(", "model_states(",
-        "audio(", "setTouches(", "paint_cloud(", "director_presets(", "edit_prefab(",
-        "shader_asset(", "check_shader(", "bakeNormalMap(", "previewNormalMap(",
-        "wantsPointerLock(", "loadSaves(", "takeSaves(", "setGamepad(", "takePluginMeshes(", "takeLog(", "addFile(",
-        "art_starter(", "art_starter_file(", "revealAsset",
-      ];
-      assert(methods.every((method) => raw.includes(method)), "Rebuild the scene editor.");
-    }
+    if (path === "public/blockloom_web.js") assert(["studio(", "bake_voxel(", "import_palette(", "apply_tile_brush(", "tile_strip(", "class Skeleton ", "blend_weights(", "model_states(",
+      "paint_cloud(", "director_presets(", "edit_prefab(",
+      "shader_asset(", "check_shader(", "bakeNormalMap(", "previewNormalMap(",
+      "class TerrainBrush "].every(method => raw.includes(method)), "Rebuild the scene editor.");
     assert(!bytes.includes("/home/") && !bytes.includes("/Users/"), "Remap local paths in " + path);
   }
   assert(!required.size, "Missing assets: " + [...required].join(", "));

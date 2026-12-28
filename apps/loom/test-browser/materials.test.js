@@ -83,6 +83,9 @@ test("save, assign and update a linked material with shared undo and local overr
   assert.notEqual(fresh, id);
   assert.equal(library(imported)[fresh].name, "Brass");
   validateProject(imported, { publish: true });
-  await click("Play");
-  await click("Stop");
+  if (process.env.LOOM_TEST_BUILD) {
+    await click("Play");
+    await page.getByLabel("Playing project").waitFor();
+    await click("Stop");
+  }
 });

@@ -11,13 +11,9 @@ test(
     const { origin } = await hostedSite(t, build);
     const browser = await chromium.launch(gpuOptions);
     t.after(() => browser.close());
-    const page = await browser.newPage({ viewport: { width: 1120, height: 780 }, hasTouch: true });
     const catalog = await (await fetch(origin + "/api/examples")).json();
     const ids = [...catalog.map(({ id }) => id), "sunset-hop", "orbit-dial", "bloom-keys"];
     const player = await (await fetch(origin + "/api/engines/current")).json();
-    const errors = [];
-    page.on("pageerror", (e) => errors.push(e.message));
-    const button = (name) => page.getByRole("button", { name, exact: true });
     const controls = {
       platformer: ["Player", "ArrowRight", 0],
       "penalty-kicks": ["Ball", "Space", 1],
@@ -29,8 +25,21 @@ test(
       henhouse: ["Hen", "w", 2],
       "sunset-hop": ["Jumper", "ArrowRight", 0],
     };
-    for (const id of ids) {
-      await page.goto(origin + "/?example=" + id + "&play=1");
+    for (const id of ids) await t.test(id, async (t) => {
+      const page = await browser.newPage({ viewport: { width: 1120, height: 780 }, hasTouch: true });
+      t.after(() => page.close());
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      // SwiftShader can take seconds per ray-traced frame. Exercise the low preset on those starters.
+      const low = process.env.LOOM_SOFTWARE_GPU && ["air-hockey", "cradle", "henhouse"].includes(id);
+      await page.goto(origin + "/?example=" + id + (low ? "" : "&play=1"));
+      if (low) {
+        await page.getByLabel("Graphics quality").selectOption("Low");
+        const tracing = page.getByRole("checkbox", { name: "Ray tracing" });
+        if (await tracing.count()) await tracing.uncheck();
+        await button("Play").click();
+      }
       await button("Stop").or(button("Retry")).waitFor();
       assert.equal(
         await button("Retry").count(),
@@ -45,8 +54,7 @@ test(
         "/studio?example=" + id,
       );
       assert.ok(await button("Download source").isVisible());
-      if (id === "penalty-kicks") assert.ok(await button("Play online").isDisabled());
-      await frame.waitForFunction(() => Object.keys(JSON.parse(blockloom.game_actors())).length > 0);
+      await frame.waitForFunction(() => blockloom.game_ready() && Object.keys(JSON.parse(blockloom.game_actors())).length > 0);
       if (id === "doorways") {
         const waitFor = (name, axis, target) => frame.waitForFunction(
           ({ name, axis, target }) => {
@@ -67,7 +75,8 @@ test(
           ["w", "Return", 1, 2.45],
           ["1", "Camera", 2, 6.2],
         ]) {
-          await page.keyboard.press(key, { delay: 200 });
+          t.diagnostic("Doorways " + key + " moves " + name);
+          await frame.locator("#blockloom-canvas").press(key, { delay: 250 });
           await waitFor(name, axis, target);
         }
       }
@@ -92,16 +101,29 @@ test(
           });
         }
         if (id === "cradle") assert.ok(Math.abs(before + 1.64) < 0.01);
-        await page.keyboard.down(key);
-        await frame.waitForFunction(
-          ({ name, axis, before }) => {
-            const a = Object.values(JSON.parse(blockloom.game_actors())).find((a) => a.name === name);
-            return Math.abs(a.position[axis] - before) > 0.2;
-          },
-          { name, axis, before },
-          { timeout: 5000 },
-        );
-        await page.keyboard.up(key);
+        await frame.locator("#blockloom-canvas").focus();
+        await frame.waitForFunction(() => document.hasFocus());
+        // Software rendering can expose the first snapshot before the game accepts input.
+        const attempts = process.env.LOOM_SOFTWARE_GPU ? 3 : 1;
+        for (let attempt = 1; attempt <= attempts; attempt++) {
+          await page.keyboard.down(key);
+          try {
+            await frame.waitForFunction(
+              ({ name, axis, before }) => {
+                const a = Object.values(JSON.parse(blockloom.game_actors())).find((a) => a.name === name);
+                return Math.abs(a.position[axis] - before) > 0.2;
+              },
+              { name, axis, before },
+              { timeout: 5000 },
+            );
+            break;
+          } catch (error) {
+            if (error.name !== "TimeoutError" || attempt === attempts) throw error;
+          } finally {
+            await page.keyboard.up(key);
+          }
+          await frame.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+        }
         if (id === "cradle") {
           await frame.waitForFunction(
             (spacing) => {
@@ -117,10 +139,18 @@ test(
           );
         }
       }
-      await button("Stop").click();
+      if (await page.locator(".play-stage:is(:fullscreen, .filled)").count()) {
+        await page.locator(".show-tools").waitFor({ state: "detached" });
+        await page.touchscreen.tap(120, 15);
+        await page.waitForFunction(() => {
+          const tools = document.querySelector(".show-tools > .tools");
+          return tools && getComputedStyle(tools).opacity === "1";
+        });
+      }
+      await button("Stop").press("Enter");
+      await page.locator(".play-stage:is(:fullscreen, .filled)").waitFor({ state: "detached" });
       assert.equal(await page.locator("iframe").count(), 0);
-      if (id === "penalty-kicks") assert.ok(await button("Play online").isEnabled());
       assert.deepEqual(errors, []);
-    }
+    });
   },
 );

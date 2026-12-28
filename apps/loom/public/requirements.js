@@ -18,42 +18,6 @@ export async function tracingSupport(gpu) {
   }
 }
 
-export function deviceRequirement(project, stage) {
-  if (!usesTracing(project)) return;
-  const box = document.createElement("div");
-  box.className = "device-requirement";
-  const label = document.createElement("label");
-  const use = document.createElement("input");
-  use.type = "checkbox";
-  use.disabled = true;
-  label.append(use, "Ray tracing");
-  const status = document.createElement("span");
-  status.setAttribute("role", "status");
-  status.textContent = "Checking WebGPU support…";
-  box.append(label, status);
-  stage.dataset.tracing = "off";
-  function setChoice() {
-    stage.dataset.tracing = use.checked ? "on" : "off";
-  }
-  use.onchange = setChoice;
-  tracingSupport(navigator.gpu).then((support) => {
-    const available = support !== "unavailable";
-    use.checked = support === "hardware";
-    use.disabled = !available || !!stage.querySelector("canvas");
-    setChoice();
-    status.textContent = !available
-      ? "Ray tracing requires WebGPU. This device will use standard lighting."
-      : support === "software"
-        ? "Software WebGPU detected. Hardware acceleration is recommended for ray tracing."
-        : "WebGPU available. Turn off ray tracing for better performance.";
-    const observe = new MutationObserver(() => {
-      use.disabled = !available || !!stage.querySelector("canvas");
-    });
-    observe.observe(stage.querySelector(".player") ?? stage, { childList: true });
-  });
-  return box;
-}
-
 export function graphicsSettings(item) {
   const box = document.createElement("div");
   box.className = "device-requirement";

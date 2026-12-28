@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { reimport } from "../public/asset-folders.js";
 import { interfacePictures } from "../public/interface-pictures.js";
-import { pictureParts } from "../public/interface-paint.js";
 import { library } from "../public/model-data.js";
 import starter from "../src/starter.json" with { type: "json" };
 
@@ -31,15 +30,4 @@ test("pictures the screens and touch buttons show are found and follow a reimpor
   assert.equal(packed, screen.replace(pressed, "image-" + "e".repeat(32)));
   reimport(project, entry(touch), fresh("f"));
   assert.equal(project.settings.input.actions[0].touch_image, "image-" + "f".repeat(32));
-});
-
-test("a picture stretches, fits inside or keeps its corners", () => {
-  const size = [40, 20];
-  assert.deepEqual(pictureParts(null, size, [100, 100], 1), [[0, 0, 40, 20, -50, -50, 100, 100]]);
-  assert.deepEqual(pictureParts("Contain", size, [100, 100], 1), [[0, 0, 40, 20, -50, -25, 100, 50]]);
-  const sliced = pictureParts({ Sliced: { border: [4, 6, 5, 5] } }, size, [200, 100], 2);
-  assert.equal(sliced.length, 9);
-  assert.deepEqual(sliced[0], [0, 0, 4, 5, -100, -50, 8, 10]);
-  assert.deepEqual(sliced[4], [4, 5, 30, 10, -92, -40, 180, 80]);
-  assert.deepEqual(sliced[8], [34, 15, 6, 5, 88, 40, 12, 10]);
 });

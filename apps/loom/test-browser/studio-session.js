@@ -3,8 +3,10 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import { local } from "../scripts/local.js";
 
+import { gpuOptions, stageEngine } from "./hosted-fixture.js";
+
 export async function launch(t, options) {
-  const { origin, close, sessions, db } = await local(0, options);
+  const { origin, close, sessions, db, mf } = await local(0, options);
   let browser;
   t.after(async () => {
     try {
@@ -13,7 +15,9 @@ export async function launch(t, options) {
       await close();
     }
   });
-  browser = await chromium.launch({
+  const build = process.env.LOOM_TEST_BUILD;
+  if (build) await stageEngine(mf, build);
+  browser = await chromium.launch(build ? gpuOptions : {
     executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
     args: [
       "--enable-unsafe-swiftshader",

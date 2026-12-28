@@ -450,7 +450,7 @@
   }
 }
 @media (max-width: 1279px) {
-  #studio-header:has(#pause:not([hidden])) #create-menu {
+  #studio-header:has(#run[data-running="true"]) #create-menu {
     display: none;
   }
 }
@@ -548,10 +548,6 @@
   #studio-header .project-title {
     flex: 1;
   }
-  #studio-header #playback #pause {
-    font-size: 0;
-    gap: 0;
-  }
   #studio-header #run {
     width: 60px;
     gap: 4px;
@@ -570,7 +566,7 @@
   #scene svg:first-child {
     display: none;
   }
-  #studio-header:has(#pause:not([hidden])) #actions {
+  #studio-header:has(#run[data-running="true"]) #actions {
     display: none;
   }
   #studio-header #actions button.history-tool[aria-label="Redo"] {
@@ -666,6 +662,7 @@
   border-top: var(--rule);
 }
 .agent-preview {
+  position: relative;
   aspect-ratio: 16 / 9;
   max-height: 46vh;
   width: 100%;

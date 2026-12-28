@@ -58,13 +58,18 @@ export function exportGame(dir, { name, project, components = [], actors, files 
   return join(dir, name + " (Web)");
 }
 
-export async function hostedSite(t, build) {
-  const { origin, sessions, mf, close } = await local();
-  t.after(close);
+export async function stageEngine(mf, build) {
   const bucket = await mf.getR2Bucket("PROJECTS", "loom");
   for (const [key, data] of engineFiles(build)) await bucket.put(key, data);
   const { player } = JSON.parse(readFileSync(join(build, "scenes.json")));
   await bucket.put("engines/current.json", JSON.stringify(player));
+  return bucket;
+}
+
+export async function hostedSite(t, build) {
+  const { origin, sessions, mf, close } = await local();
+  t.after(close);
+  const bucket = await stageEngine(mf, build);
   const cookie = "session=" + sessions.creator;
   const { csrf } = await (await fetch(origin + "/api/session", { headers: { cookie } })).json();
   async function upload(path, body, method = "POST") {

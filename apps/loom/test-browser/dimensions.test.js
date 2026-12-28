@@ -88,7 +88,7 @@ test("Mixed scene creation, undo during GPU startup, GLB editing and reopening k
   assert.equal(await page.locator(".game-error").innerText(), "");
 });
 
-test("Studio follows Switch scene blocks in both directions and restores the edited 2D scene on Stop", async (t) => {
+test("Studio follows Switch scene blocks in both directions and restores the edited 2D scene on Stop", { skip: !process.env.LOOM_TEST_BUILD }, async (t) => {
   const { page, origin, read, ready, click } = await launch(t);
   page.setDefaultTimeout(16000);
   await page.goto(origin + "/studio?view=game");
@@ -104,10 +104,13 @@ test("Studio follows Switch scene blocks in both directions and restores the edi
   });
   for (const scene of project.scenes) {
     const actor = scene.actors[0];
+    actor.name = "In " + scene.name;
     const other = project.scenes.find((s) => s !== scene);
     actor.components = actor.components.filter((c) => c.component !== "Body");
-    // With one actor in the 2D scene, fit centers it on every screen.
-    if (scene.world.mode === "TwoD") scene.actors = [actor];
+    if (scene.world.mode === "TwoD") {
+      scene.actors = [actor];
+      actor.components.find((c) => c.placement).placement.position = [0, 0, 0];
+    }
     actor.strands = [
       stack({ type: "WhenSceneStarts" }, { type: "Say", text: text("In " + scene.name) }),
       stack({ type: "WhenClicked" }, { type: "SwitchScene", scene: text(other.name), transition: text("Cut") }),
@@ -132,32 +135,31 @@ test("Studio follows Switch scene blocks in both directions and restores the edi
   await ready();
   const canvas = page.locator(".game-stage canvas[tabindex]");
   const original = await canvas.elementHandle();
-  async function check(name, key) {
-    if (key) await page.keyboard.press(key, { delay: 250 });
-    await page
-      .locator(".game-bubbles")
-      .getByText("In " + name, { exact: true })
-      .waitFor();
-    assert.equal(await page.locator("#scene").getAttribute("data-name"), name);
-    assert.equal(await page.locator("#selection").textContent(), "Playing " + name);
-    assert.equal(await canvas.count(), 1);
-    assert.ok(await canvas.evaluate((c) => c === document.activeElement));
-    assert.equal(await original.evaluate((c) => c.isConnected), name === flat.name);
-    assert.equal(await page.locator(".game-error").innerText(), "");
-    return canvas.screenshot();
-  }
   await click("Play");
+  const frame = page.locator(".game-stage .draft-player iframe");
+  const game = await (await frame.elementHandle()).contentFrame();
+  async function check(name, key) {
+    if (key) await game.locator("#blockloom-canvas").press(key, { delay: 250 });
+    await game.waitForFunction(
+      (target) => window.blockloom?.game_ready() &&
+        Object.values(JSON.parse(blockloom.game_actors())).some((actor) => actor.name === target),
+      "In " + name,
+    );
+    assert.equal(await page.locator(".game-error").innerText(), "");
+    return frame.screenshot();
+  }
   const first = await check(flat.name);
   const second = await check("Atrium", "Space");
   assert.ok(!first.equals(second));
   await check(flat.name, "a");
-  await canvas.click();
+  await game.locator("#blockloom-canvas").click({ delay: 200 });
   await check("Atrium");
   await click("Stop");
   assert.equal(await page.locator("#scene").getAttribute("data-name"), flat.name);
   assert.equal(await page.locator("#selection").textContent(), "Selected actor: " + flat.actors[0].name);
   await click("Run log");
-  await page.getByRole("log").getByText("Switched to Atrium", { exact: true }).first().waitFor();
+  await page.getByRole("log").getByText("Playing " + project.name, { exact: true }).waitFor();
+  await page.getByRole("log").getByText("Stopped", { exact: true }).waitFor();
   assert.ok(await original.evaluate((c) => c.isConnected));
   assert.deepEqual(await read(), project);
 });

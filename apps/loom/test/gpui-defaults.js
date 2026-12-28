@@ -1,4 +1,5 @@
 export function addGpuiDefaults(world) {
+  world.soundscape.reverb_buses = ["Sfx"];
   Object.assign(world.lighting2d, { bounce: 0, bounce_color: "#B4B4B4", bounce_cell: 8 });
   Object.assign(world.clouds, {
     blockiness: 0,
@@ -10,4 +11,10 @@ export function addGpuiDefaults(world) {
     reuse: false,
   });
   return world;
+}
+
+export function addGpuiProjectDefaults(project) {
+  project.android.headset = false;
+  Object.assign(project.settings.quality, { vr_edges: "Full", vr_mode: "Default", vr_refresh_hz: 0 });
+  for (const { world } of [project, ...project.scenes]) addGpuiDefaults(world);
 }

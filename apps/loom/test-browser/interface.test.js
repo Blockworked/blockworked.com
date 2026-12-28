@@ -98,13 +98,4 @@ test("GPUI aligns a mixed selection and spaces widgets with one undo per gesture
   await page.reload();
   await ready();
   assert.deepEqual(await read(), spaced);
-  await click("Game");
-  const widgets = page.locator("#stage .interface-layer > div > div");
-  await widgets.nth(3).waitFor();
-  const boxes = await widgets.evaluateAll((nodes) => nodes.map((el) => el.getBoundingClientRect().toJSON()));
-  assert.equal(boxes.length, 4);
-  for (const [i, box] of boxes.entries()) {
-    assert.equal(box.x, boxes[0].x);
-    assert.ok(Math.abs(box.y - boxes[0].y - i * box.height * 1.2) < 0.1);
-  }
 });

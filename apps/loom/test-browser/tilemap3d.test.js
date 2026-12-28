@@ -88,7 +88,9 @@ test("Paint a 3D floor and wall through the game camera, then open the published
   const cover = await page.request.get(origin + "/preview/game/" + game + ".png");
   assert.equal(cover.status(), 200);
   assert.equal(decode(await cover.body()).width, 960);
+  if (!process.env.LOOM_TEST_BUILD) return;
   await click("Play");
+  await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ timeout: 30000 });
   const guest = page.getByLabel("Playing project");
   for (let i = 0; i < 32; i++) {
     if ((await green(guest)) > 500) return;

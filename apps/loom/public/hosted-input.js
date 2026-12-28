@@ -2,7 +2,7 @@ import { touchFirst } from "./ui.js";
 
 // Only the page receives the Play and Fullscreen gestures. Canvas clicks lock inside the frame.
 export function hostedInput(scene, frame, channel, signal) {
-  const stage = scene.closest(".play-stage");
+  const stage = scene.closest(".play-stage") ?? scene;
   const locked = () => document.pointerLockElement === frame;
   const full = () => document.fullscreenElement === stage || stage.classList.contains("filled");
   let wanted = false,

@@ -1,7 +1,5 @@
-import { roomOutput } from "./audio-room.js";
-import { soundControls } from "./audio-controls.js";
 import { reference } from "./media.js";
-import { library, pack, unpack } from "./model-data.js";
+import { pack, unpack } from "./model-data.js";
 import { prefabScenes } from "./prefab.js";
 
 // The decoder only sees files the author picks. Shared projects carry mono PCM.
@@ -185,13 +183,6 @@ function makeBuffer(context, item) {
   return buffer;
 }
 
-function pcmBuffer(context, samples) {
-  const buffer = context.createBuffer(1, samples.length, rate);
-  const channel = buffer.getChannelData(0);
-  for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
-  return { samples, buffer };
-}
-
 export function soundPreview(button) {
   let context, current;
   function stop() {
@@ -231,166 +222,24 @@ export function soundPreview(button) {
   };
 }
 
-function parseState(json) {
-  if (typeof json !== "string" || json.length > 16384) throw Error("Invalid audio frame.");
-  const frame = JSON.parse(json);
-  const timed = Array.isArray(frame) && frame.length === 2 && frame[0] === 2;
-  const state = timed ? frame[1] : frame;
-  if (!Array.isArray(state) || state.length > 32) throw Error("Invalid audio frame.");
-  const seen = new Set();
-  for (const row of state) {
-    if (!Array.isArray(row) || row.length !== (timed ? 7 : 6)) throw Error("Invalid voice.");
-    const [id, name, gain, pitch, loop, pan, cursor] = row;
-    if (
-      !Number.isInteger(id) ||
-      id < 0 ||
-      id > 0xffffffff ||
-      seen.has(id) ||
-      typeof name !== "string" ||
-      name.length > 64 ||
-      !Number.isFinite(gain) ||
-      gain < 0 ||
-      gain > 8 ||
-      !Number.isFinite(pitch) ||
-      pitch < 0.125 ||
-      pitch > 4 ||
-      typeof loop !== "boolean" ||
-      !Number.isFinite(pan) ||
-      Math.abs(pan) > 1 ||
-      (timed && (!Number.isFinite(cursor) || cursor < 0 || cursor > Number.MAX_SAFE_INTEGER))
-    )
-      throw Error("Invalid voice.");
-    seen.add(id);
-  }
-  return state;
-}
-
-// A snapshot can start only sounds in this project. No URLs or audio bytes cross the port.
-export function gameAudio(project, stage) {
-  const assets = new Map(
-    Object.values(library(project))
-      .filter((v) => v.audio)
-      .map((v) => [v.name, v]),
-  );
-  const active = new Map(),
-    buffers = new Map(),
-    waiting = new Set();
-  let context, output, thunder;
-  let unavailable = false, destroyed = false, paused = false, quiet = false;
-  const interrupted = () => context?.state === "suspended" || context?.state === "interrupted";
-  const room = roomOutput();
-  const controls = stage && soundControls(stage, project, () => paused ? undefined : context?.resume());
-  // A paused game is silent on purpose, so it never offers to resume audio.
-  function refreshResume() {
-    controls?.resume(!quiet && interrupted() && (active.size > 0 || waiting.size > 0));
-  }
-  function pause(value) {
-    paused = value;
-    if (paused || !context) quiet = paused;
-    refreshResume();
-    if (!context) return;
-    if (paused) return void context.suspend().catch(() => {});
-    context.resume().catch(() => {}).finally(() => {
-      if (paused) return;
-      quiet = false;
-      refreshResume();
-    });
-  }
-  function close() {
-    room.close(active);
-    active.clear();
-    waiting.clear();
-    buffers.clear();
-    if (context) {
-      context.onstatechange = null;
-      context.close().catch(() => {});
-      context = null;
-    }
-    output = null;
-  }
-  function destroy() {
-    destroyed = true;
-    close();
-    thunder = null;
-    controls?.destroy();
-  }
-  function stop(id, voice) {
-    voice.node.stop();
-    voice.pan.disconnect();
-    voice.send?.disconnect();
-    active.delete(id);
-  }
-  function buffer(name) {
-    if (name === "") {
-      if (buffers.get("")?.samples !== thunder) buffers.set("", pcmBuffer(context, thunder));
-      return buffers.get("").buffer;
-    }
-    if (!buffers.has(name)) buffers.set(name, makeBuffer(context, assets.get(name)));
-    return buffers.get(name);
-  }
-  function sync(json, thunderSamples, captions, roomUpdate) {
-    if (destroyed) return;
-    controls?.captions(captions);
-    if (unavailable) return;
-    room.update(roomUpdate, active);
-    if (thunderSamples) thunder = thunderSamples;
-    if (json == null) return;
-    const state = parseState(json).filter(([, name]) => name === "" ? thunder?.length : assets.has(name));
-    const keep = new Set(state.map(([id]) => id));
-    for (const id of waiting) if (!keep.has(id)) waiting.delete(id);
-    for (const [id, voice] of active) if (!keep.has(id)) stop(id, voice);
-    if (state.length && !context) {
-      try {
-        context = new AudioContext();
-        context.onstatechange = refreshResume;
-        if (paused) pause(true);
-        output = context.createDynamicsCompressor();
-        output.connect(context.destination);
-      } catch {
-        unavailable = true;
-        close();
-        return;
-      }
-    }
-    const held = interrupted();
-    for (const [id, name, gain, pitch, loop, pan, cursor] of state) {
-      let voice = active.get(id);
-      if (voice && (voice.name !== name || voice.node.loop !== loop)) {
-        stop(id, voice);
-        voice = null;
-      }
-      // Drop a frozen source only once the simulation actually advances.
-      // The next running snapshot decides which voices still exist.
-      if (held && cursor !== undefined && (!voice || voice.cursor !== cursor)) {
-        room.reset(active);
-        if (voice) stop(id, voice);
-        waiting.add(id);
-        continue;
-      }
-      const fresh = !voice;
-      let offset = 0;
-      if (fresh) {
-        const clip = buffer(name);
-        if (waiting.has(id) && cursor !== undefined) {
-          if (!loop && cursor >= clip.duration) continue;
-          offset = loop ? cursor % clip.duration : cursor;
-        }
-        waiting.delete(id);
-        const node = context.createBufferSource();
-        voice = { name, node, gain: context.createGain(), pan: context.createStereoPanner() };
-        node.buffer = clip;
-        node.loop = loop;
-        node.connect(voice.gain).connect(voice.pan).connect(output);
-        active.set(id, voice);
-      }
-      voice.cursor = cursor;
-      if (voice.gain.gain.value !== Math.fround(gain)) voice.gain.gain.value = gain;
-      if (voice.node.playbackRate.value !== Math.fround(pitch)) voice.node.playbackRate.value = pitch;
-      if (voice.pan.pan.value !== Math.fround(pan)) voice.pan.pan.value = pan;
-      if (!held) room.route(context, output, voice, id);
-      if (fresh) voice.node.start(0, offset);
-    }
-    refreshResume();
-  }
-  return { sync, pause, destroy };
+// Studio stores 16-bit mono PCM at a fixed sample rate.
+export function waveFile(item) {
+  const pcm = unpack(item.audio, Uint8Array);
+  const bytes = new Uint8Array(44 + pcm.length);
+  const header = new DataView(bytes.buffer);
+  const text = (at, value) => bytes.set(new TextEncoder().encode(value), at);
+  text(0, "RIFF");
+  header.setUint32(4, bytes.length - 8, true);
+  text(8, "WAVEfmt ");
+  header.setUint32(16, 16, true);
+  header.setUint16(20, 1, true);
+  header.setUint16(22, 1, true);
+  header.setUint32(24, rate, true);
+  header.setUint32(28, rate * 2, true);
+  header.setUint16(32, 2, true);
+  header.setUint16(34, 16, true);
+  text(36, "data");
+  header.setUint32(40, pcm.length, true);
+  bytes.set(pcm, 44);
+  return bytes;
 }

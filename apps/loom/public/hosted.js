@@ -91,6 +91,7 @@ export function playHosted(scene, item, draft, signal, ready, failed, retrying, 
   }
   const frame = document.createElement("iframe");
   frame.title = item.title;
+  frame.setAttribute("aria-label", "Playing project");
   frame.sandbox = "allow-scripts allow-pointer-lock";
   frame.allow = "autoplay; gamepad; xr-spatial-tracking; focus-without-user-activation *";
   frame.src = player + "/frame";
@@ -114,6 +115,7 @@ export function playHosted(scene, item, draft, signal, ready, failed, retrying, 
   };
   port1.onmessage = async ({ data, ports }) => {
     if (signal.aborted) return;
+    if (data === "escape") item.stopPreview?.();
     if (typeof data === "string") input(data);
     if (room && data === "room" && ports.length === 1) return room.connect(ports[0]);
     if (data === "started") {

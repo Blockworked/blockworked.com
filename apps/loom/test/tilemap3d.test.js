@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+
 import test from "node:test";
-import { gunzipSync } from "node:zlib";
+
 import { Mesh, Ray, Vector3 } from "three/webgpu";
 import { library } from "../public/model-data.js";
 import { start3D } from "../public/scene.js";
@@ -110,77 +110,3 @@ test("Map snapshots keep the 3D rotation, light and camera fields in their norma
   }
   assert.deepEqual(readMapFrame(encoded, map), next);
 });
-
-const bundle = new URL("../public/blockloom_web.bin", import.meta.url);
-test(
-  "Wasm turns 3D tile sensors, merged Rapier shapes and region respawns with the floor",
-  { skip: !existsSync(bundle) },
-  async (t) => {
-    globalThis.document = { getElementById: () => null };
-    t.after(() => delete globalThis.document);
-    const wasm = await import("../public/blockloom_web.js");
-    await wasm.default({ module_or_path: gunzipSync(readFileSync(bundle)) });
-    function run(p) {
-      validateProject(p, { publish: true });
-      const vm = new wasm.Preview(JSON.stringify(p));
-      t.after(() => vm.free());
-      return (ticks, keys = []) => {
-        let frame;
-        for (let i = 0; i < ticks; i++) frame = JSON.parse(vm.step(1 / 60, JSON.stringify(keys)));
-        return frame;
-      };
-    }
-    const num = (value) => ({ kind: "Number", value });
-    const name = { kind: "Text", value: "Ground" };
-    const script = (id, ...blocks) => ({
-      id,
-      x: 0,
-      y: 0,
-      instructions: blocks.map((kind, i) => ({ id: id + i, kind })),
-    });
-    const { p, map, player } = floor();
-    map.animations = [{ tile: 0, frames: [0, 1], fps: 2 }];
-    player.strands = [
-      script(
-        "dig",
-        { type: "WhenKeyPressed", key: "space" },
-        { type: "PaintTile", map: name, tile: num(-1), x: num(0), y: num(0), z: num(0) },
-      ),
-      script(
-        "read",
-        { type: "WhenStarted" },
-        {
-          type: "Say",
-          text: { kind: "Op", op: "TileAt", args: [num(0), num(0), num(2), name], saved: num(0) },
-        },
-      ),
-    ];
-    const step = run(p);
-    const [ball, layer] = step(90);
-    assert.equal(ball.say, "1");
-    assert.ok(Math.abs(place(ball).position[1] - 0.6) < 0.015);
-    assert.ok(Math.abs(layer.tileTime - 1.5) < 1e-5);
-    const [fallen, changed] = step(50, ["Space"]);
-    assert.equal(look(changed).tilemap.tiles[1], -1);
-    assert.ok(place(fallen).position[1] < 0);
-    assert.equal(map.tiles[1], 0);
-    for (const z of [-2, 2]) {
-      const { p, player } = floor();
-      place(player).position[2] = z;
-      assert.ok(place(run(p)(90)[0]).position[1] < 0);
-    }
-    for (const y of [0.7, 2.2]) {
-      const { p, map, player } = floor();
-      p.world.gravity = [0, 0, 0];
-      map.tiles = [0, -1, 1];
-      map.regions = [
-        { tile: 0, kind: "Spawn" },
-        { tile: 1, kind: "Kill" },
-      ];
-      place(player).position = [0, y, 2];
-      const [respawn] = run(p)(2);
-      assert.ok(Math.abs(place(respawn).position[2] - (y === 0.7 ? -2 : 2)) < 0.01);
-      assert.ok(Math.abs(place(respawn).position[1] - y) < 0.01);
-    }
-  },
-);

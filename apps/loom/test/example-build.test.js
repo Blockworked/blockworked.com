@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { decode } from "fast-png";
 import { library, unpack } from "../public/model-data.js";
-import { exampleBuild } from "../public/example-build.js";
+import { projectBuild } from "../public/project-build.js";
 import { buildExample, examples } from "../src/examples.js";
 import { validateBuild } from "../src/hosted-build.js";
 import starter from "../src/starter.json" with { type: "json" };
@@ -15,7 +15,7 @@ test("starter packs keep source projects editable and contain only game data", a
   for (const { id, player_world } of [...examples, ...previous]) {
     const source = buildExample(id, starter);
     const before = structuredClone(source);
-    const { data, build } = await exampleBuild(source, player, player_world);
+    const { data, build } = await projectBuild(source, player, player_world ?? {});
     assert.deepEqual(source, before);
     validateBuild(build, (_, error) => assert.fail(error));
     assert.equal(build.player, player);

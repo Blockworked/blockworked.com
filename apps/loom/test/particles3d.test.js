@@ -11,7 +11,7 @@ const camera = () => {
   return c;
 };
 
-test("particles draw one camera-facing quad each with the VM's color", () => {
+test("particles draw one camera-facing quad each with the authored color", () => {
   const geometry = new BufferGeometry();
   geometry.userData.capacity = 0;
   const mesh = new Mesh(geometry);

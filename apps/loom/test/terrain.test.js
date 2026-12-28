@@ -8,7 +8,7 @@ import { grassLayer } from "../public/terrain.js";
 import { terrainGeometry, terrainPoint, updateGrass, syncGrass } from "../src/terrain3d.js";
 import { validTerrain } from "../src/validate-terrain.js";
 import { validateProject } from "../src/validate.js";
-import { playbackScenes } from "../public/playback.js";
+
 import starter from "../src/starter.json" with { type: "json" };
 
 const bundle = new URL("../public/blockloom_web.bin", import.meta.url);
@@ -18,7 +18,7 @@ test(
   async (t) => {
     globalThis.document = { getElementById: () => null };
     t.after(() => delete globalThis.document);
-    const { default: init, web_terrain, TerrainBrush, Preview } = await import("../public/blockloom_web.js");
+    const { default: init, web_terrain, TerrainBrush } = await import("../public/blockloom_web.js");
     await init({ module_or_path: gunzipSync(readFileSync(bundle)) });
     const p = start3D(structuredClone(starter));
     p.scenes[0].actors = p.actors;
@@ -40,21 +40,6 @@ test(
         brush.free();
       }
     }
-    function fallingPlayer() {
-      const vm = new Preview(JSON.stringify(p));
-      try {
-        let frame;
-        for (let i = 0; i < 90; i++) frame = JSON.parse(vm.step(1 / 60, "[]"));
-        const restored = playbackScenes(p).actors(0, JSON.stringify(frame));
-        assert.deepEqual(
-          restored[1].components.filter((c) => c.component === "Terrain"),
-          [c],
-        );
-        return frame[0].components[0].placement.position[1];
-      } finally {
-        vm.free();
-      }
-    }
     terrain.heights = stroke("Raise", { kind: "Heights" }, Array(16).fill(0));
     terrain.splat = stroke("Paint", { kind: "Layer", layer: 2 }, [0, 0]);
     terrain.grass = [grassLayer()];
@@ -72,16 +57,13 @@ test(
     assert.ok(mesh.children[0].geometry.attributes.position.count > 0);
     const ray = new Raycaster(new Vector3(0, 6, 0), new Vector3(0, -1, 0));
     assert.equal(terrainPoint(ray, mesh).x, 0);
-    assert.ok(Math.abs(fallingPlayer() - 1.7) < 0.01);
     terrain.holes = stroke("Paint", { kind: "Holes" }, [0, 0]);
     assert.ok(valid());
     validateProject(p, { publish: true });
     const cut = terrainGeometry(terrain);
     assert.ok(cut.index.count < g.index.count);
     assert.equal(terrainPoint(ray, new Mesh(cut)).z, 0);
-    assert.ok(fallingPlayer() < 0);
     terrain.holes = stroke("Erase", { kind: "Holes" }, [0, 0]);
-    assert.ok(Math.abs(fallingPlayer() - 1.7) < 0.01);
     terrain.splat = "";
     terrain.layers[2].rules.enabled = true;
     terrain.layers[2].rules.slope = [-0, 90];

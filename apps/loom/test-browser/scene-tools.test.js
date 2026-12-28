@@ -66,37 +66,20 @@ test("Game transforms 2D actors, cancels gestures and keeps the tools available 
   assert.equal((await pose()).rotation[2], 90);
 });
 
-test("Preview pauses the real VM, advances one fixed tick, then resumes without a time jump", async (t) => {
+test("Preview resizes and restores the edited scene on Stop", { skip: !process.env.LOOM_TEST_BUILD }, async (t) => {
   const { origin, page, ready, click, read } = await launch(t);
   page.setDefaultTimeout(18000);
   await page.goto(origin + "/studio?view=game");
   await ready();
   await page.getByRole("button", { name: "Play", exact: true }).waitFor();
   const initial = await read();
-  await page.evaluate(async () => {
-    const { Preview } = await import("/blockloom_web.js");
-    const step = Preview.prototype.step;
-    window.timings = [];
-    Preview.prototype.step = function (seconds, keys) {
-      window.timings.push(seconds);
-      return step.call(this, seconds, keys);
-    };
-  });
   await click("Play");
-  await page.waitForFunction(() => window.timings.length >= 2);
+  const frame = page.locator(".game-stage .draft-player iframe");
+  await frame.waitFor();
   assert.ok(await page.locator(".game-properties").isHidden());
   assert.equal((await page.locator("#stage").boundingBox()).width, page.viewportSize().width);
-  await click("Pause");
-  const atPause = await page.evaluate(() => window.timings.length);
   await page.setViewportSize({ width: 1260, height: 880 });
-  await page.waitForTimeout(150);
-  assert.equal(await page.evaluate(() => window.timings.length), atPause);
-  await click("Step");
-  await page.waitForFunction((n) => window.timings.length > n, atPause);
-  assert.deepEqual(await page.evaluate((n) => window.timings.slice(n), atPause), [1 / Math.fround(initial.world.fixed_rate)]);
-  await click("Resume");
-  await page.waitForFunction((n) => window.timings.length > n + 2, atPause);
-  assert.equal(await page.evaluate((n) => window.timings[n + 1], atPause), 0);
+  await page.waitForFunction(() => document.querySelector(".draft-player iframe")?.clientWidth === 1260);
   await click("Stop");
   await page.locator(".game-properties").waitFor();
   assert.equal(await page.locator("#panel-tools [aria-label=Actors]").getAttribute("aria-pressed"), "true");

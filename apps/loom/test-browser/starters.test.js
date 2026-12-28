@@ -1,3 +1,4 @@
+import { stageEngine, gpuOptions } from "./hosted-fixture.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright";
@@ -5,9 +6,11 @@ import { local } from "../scripts/local.js";
 import { validateProject } from "../src/validate.js";
 
 test("Discover starters open as editable 3D projects with independent drafts", async (t) => {
-  const { origin, close } = await local();
+  const { origin, close, mf } = await local();
   t.after(close);
-  const browser = await chromium.launch({
+  const build = process.env.LOOM_TEST_BUILD;
+  if (build) await stageEngine(mf, build);
+  const browser = await chromium.launch(build ? gpuOptions : {
     executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
     args: [
       "--enable-unsafe-swiftshader",
@@ -40,7 +43,7 @@ test("Discover starters open as editable 3D projects with independent drafts", a
     }
     await edit.click();
     await ready();
-    await page.getByText(process.env.LOOM_3D_WEBGPU ? "WebGPU" : "WebGL2", { exact: true }).waitFor();
+    await page.getByText(build ? /^Web(GPU|GL2)$/ : process.env.LOOM_3D_WEBGPU ? "WebGPU" : "WebGL2", { exact: true }).waitFor();
     const original = await read();
     assert.equal(original.world.mode, "ThreeD");
     assert.ok(original.actors[0].strands.length > 0);
@@ -53,9 +56,11 @@ test("Discover starters open as editable 3D projects with independent drafts", a
     const changed = await read();
     assert.equal(changed.actors[0].name, "Edited " + id);
     validateProject(changed, { publish: true });
-    await click("Play");
-    await page.waitForTimeout(450);
-    await click("Stop");
+    if (build) {
+      await click("Play");
+      await page.getByLabel("Playing project").waitFor();
+      await click("Stop");
+    }
     await page.reload();
     await ready();
     assert.deepEqual(await read(), changed);

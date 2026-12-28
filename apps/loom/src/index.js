@@ -884,16 +884,7 @@ export default {
         return page;
       }
       if (providerDocument(req, env, url)) return await providerStudio(req, env);
-      const asset = await env.ASSETS.fetch(new Request(url, req));
-      if (url.pathname === "/player-frame" || url.pathname === "/player-frame.html") {
-        const frame = new Response(asset.body, asset);
-        frame.headers.set(
-          "Content-Security-Policy",
-          "default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts",
-        );
-        return frame;
-      }
-      return asset;
+      return await env.ASSETS.fetch(new Request(url, req));
     } catch (error) {
       if (error instanceof Response) return error;
       return json({ error: "Service unavailable. Retry in a moment." }, 503);

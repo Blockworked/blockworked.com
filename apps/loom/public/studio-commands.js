@@ -181,8 +181,6 @@ export function mountCommands({ assets, tray, scene, actor, gameAction, section,
       button("Project", control, glyph, glyph === "download" ? "Export a .blockloom file" : "", keys[glyph]);
     }
     button("Playback", $("#run"), playing ? "square" : "play");
-    button("Playback", $("#pause"), "pause");
-    button("Playback", $("#step"), "step-forward");
     if (ready && !playing) {
       for (const label of sections)
         add("Appearance", "Edit " + label, "sliders-horizontal", () => section(label));

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { launch } from "./studio-session.js";
-import { addGpuiDefaults } from "../test/gpui-defaults.js";
+import { addGpuiProjectDefaults } from "../test/gpui-defaults.js";
 import { library, pack } from "../public/model-data.js";
 import { validateProject } from "../src/validate.js";
 
@@ -30,20 +30,22 @@ test("Lily Pad Launch keeps both editable assets and plays across dimensions in 
   assert.ok(items.find((item) => item.name === "Rocket").builder.parts.length > 1);
   await click("Game");
   await page.locator(".game-stage > canvas").waitFor();
-  await click("Play");
-  const message = (text) => page.locator(".game-bubbles").getByText(text, { exact: true }).waitFor();
-  await message("Space to launch!");
-  await page.keyboard.press("Space", { delay: 210 });
-  await message("R to return!");
-  assert.equal(await page.locator("#scene").getAttribute("data-name"), "Launch");
-  // A short tap can begin and end between two frames while the model loads.
-  await page.evaluate(() => {
-    for (const type of ["keydown", "keyup"]) {
-      document.activeElement.dispatchEvent(new KeyboardEvent(type, { code: "KeyR", key: "r", bubbles: true }));
-    }
-  });
-  await message("Space to launch!");
-  await click("Stop");
+  if (process.env.LOOM_TEST_BUILD) {
+    await click("Play");
+    const frame = page.locator(".game-stage .draft-player iframe");
+    const game = await (await frame.elementHandle()).contentFrame();
+    const check = (name) => game.waitForFunction(
+      (name) => window.blockloom?.game_ready() && Object.values(JSON.parse(blockloom.game_actors())).some((a) => a.name === name),
+      name,
+    );
+    await check(project.scenes[0].actors[0].name);
+    const canvas = game.locator("#blockloom-canvas");
+    await canvas.press("Space", { delay: 300 });
+    await check(project.scenes[1].actors[0].name);
+    await canvas.press("r", { delay: 300 });
+    await check(project.scenes[0].actors[0].name);
+    await click("Stop");
+  }
   assert.deepEqual(await read(), project);
 });
 
@@ -57,7 +59,7 @@ test("Project menu opens a validated download in its own browser draft and keeps
   await page.goto(origin + "/studio?view=game");
   await ready();
   const original = await read();
-  for (const { world } of [original, ...original.scenes]) addGpuiDefaults(world);
+  addGpuiProjectDefaults(original);
   const menu = page.locator("#projects");
   await click("Project menu");
   await click("Rename project");

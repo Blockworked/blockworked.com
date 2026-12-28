@@ -70,8 +70,11 @@ test("prefab authoring, placement, per-property undo, Apply and Unpack share GPU
   assert.deepEqual(look(unpacked.actors[2]), look(applied.actors[2]));
   await click("Undo");
   assert.deepEqual(await read(), applied);
-  await click("Play");
-  await click("Stop");
+  if (process.env.LOOM_TEST_BUILD) {
+    await click("Play");
+    await page.getByLabel("Playing project").waitFor();
+    await click("Stop");
+  }
   assert.deepEqual(await read(), applied);
 });
 

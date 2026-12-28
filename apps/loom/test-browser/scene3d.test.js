@@ -1,3 +1,4 @@
+import { stageEngine, gpuOptions } from "./hosted-fixture.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { decode } from "fast-png";
@@ -30,10 +31,12 @@ async function waitForBlue(canvas, check) {
   assert.fail("Expected the 3D player to move on screen");
 }
 
-test("create, edit, publish, and join a 3D project", async (t) => {
-  const { origin, sessions, close } = await local();
+test("create, edit and publish a 3D project", async (t) => {
+  const { origin, sessions, close, mf } = await local();
   t.after(close);
-  const browser = await chromium.launch({
+  const build = process.env.LOOM_TEST_BUILD;
+  if (build) await stageEngine(mf, build);
+  const browser = await chromium.launch(build ? gpuOptions : {
     executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
     args: [
       "--enable-unsafe-swiftshader",
@@ -77,7 +80,7 @@ test("create, edit, publish, and join a 3D project", async (t) => {
   const game = host.getByLabel("Game view", { exact: true });
   const field = (name) =>
     host.locator('.game-properties [aria-label="Actor and world"] [name="' + name + '"]');
-  await host.getByText(process.env.LOOM_3D_WEBGPU ? "WebGPU" : "WebGL2", { exact: true }).waitFor();
+  await host.getByText(build ? /^Web(GPU|GL2)$/ : process.env.LOOM_3D_WEBGPU ? "WebGPU" : "WebGL2", { exact: true }).waitFor();
   const start = await waitForBlue(game, () => true);
   const box = await game.boundingBox();
   // A free move from the center and a drag on the X arrow should both move right.
@@ -115,14 +118,16 @@ test("create, edit, publish, and join a 3D project", async (t) => {
   assert.deepEqual(edited.actors[0].components[0].placement.rotation, [0, 30, 0]);
   assert.equal(edited.actors[0].components[1].visual.size[2], 1.5);
   validateProject(edited, { publish: true });
-  await click(host, "Play");
-  await waitForBlue(game, ({ y, height }) => y > height * 0.4);
-  await click(host, "Stop");
+  if (build) {
+    await click(host, "Play");
+    await waitForBlue(host.getByLabel("Playing project"), ({ y, height }) => y > height * 0.4);
+    await click(host, "Stop");
+  }
   await click(host, "Devices");
   await waitForBlue(host.locator(".device-screen canvas[tabindex]"), () => true);
   await click(host, "Game");
   await click(host, "Multiplayer");
-  await host.getByLabel("Allow online play").check();
+  await host.getByLabel("Enable multiplayer blocks").check();
   await host.getByLabel(/Add movement blocks/).selectOption("2");
   await click(host, "Apply");
   const authored = await read();
@@ -141,26 +146,9 @@ test("create, edit, publish, and join a 3D project", async (t) => {
   const link = await host.getByRole("link", { name: "Share", exact: true }).getAttribute("href");
   const visitor = await page();
   await visitor.goto(origin + link);
-  await click(visitor, "Play solo");
-  assert.equal(await visitor.locator(".device-requirement").count(), 0);
-  const playing = (p) => p.getByLabel("Playing project");
-  await waitForBlue(playing(visitor), ({ y, height }) => y > height * 0.4);
-  assert.equal(await visitor.locator('iframe[sandbox="allow-scripts"]').count(), 1);
+  await visitor.getByRole("button", { name: "Play", exact: true }).waitFor();
+  assert.equal(await visitor.locator("iframe").count(), 0);
   await visitor.close();
-  await host.goto(origin + link);
-  await click(host, "Play online");
-  await host.getByText("Waiting for the other player", { exact: true }).waitFor();
-  const guest = await page("other");
-  await guest.goto(host.url());
-  await click(guest, "Join room");
-  await guest.getByText("You’re player 2", { exact: true }).waitFor();
-  const initial = await waitForBlue(playing(guest), ({ y, height }) => y > height * 0.4);
-  await playing(guest).focus();
-  await guest.keyboard.down("ArrowRight");
-  await waitForBlue(playing(guest), ({ x }) => x > initial.x + 20);
-  await guest.keyboard.up("ArrowRight");
-  await waitForBlue(playing(host), ({ x }) => x > initial.x + 20);
-  await click(guest, "Leave room");
   await host.goto(origin + "/?tab=mine");
   await click(host, "Upload");
   const copy = structuredClone(authored);
@@ -188,10 +176,6 @@ test("create, edit, publish, and join a 3D project", async (t) => {
   await click(host.locator("dialog"), "Upload");
   await ready();
   await click(host, "Game");
-  await click(host, "Play");
-  const target = await waitForBlue(game, ({ y, height }) => y > height * 0.48);
-  await game.click({ position: { x: target.x, y: target.y } });
-  await host.getByText("Picked", { exact: true }).waitFor();
-  await click(host, "Stop");
+  await host.locator(".game-stage canvas").waitFor();
   assert.deepEqual(errors, []);
 });
